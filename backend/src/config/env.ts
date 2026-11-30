@@ -53,6 +53,10 @@ const schema = z.object({
   GEOCODE_URL: z.string().url().default("https://nominatim.openstreetmap.org/reverse"),
   GEOCODE_API_KEY: z.string().min(1).optional(),
   GEOCODE_TIMEOUT_MS: z.coerce.number().int().positive().default(2500), // kept short: saving a referral waits on it
+  // CGreen's MySQL, for the landing page's live collection figures: mysql://user:password@host:port (password URL-encoded).
+  // The login only needs SELECT on the cgreeninternalworkdb.public_collection_* views. Locally that's the SSH tunnel
+  // (`ssh -N cgreen-db` -> 127.0.0.1:33306). Unset = the section is hidden.
+  CGREEN_DB_URL: z.string().url().optional(),
   // Set by the root `npm run dev` (scripts/dev.mjs): in development, sessions from earlier runs are ignored.
   RELIVE_DEV_RUN_STARTED_AT: z.coerce.number().int().positive().optional(),
 }).superRefine((value, ctx) => {

@@ -26,6 +26,7 @@ import { getDashboardInsight } from "./services/dashboard-insight.js";
 import { emailLead } from "./services/lead-email.js";
 import { echoedRequestIdentity, extractReportIdentity, matchReportIdentity } from "./services/report-identity.js";
 import { reportPdfLink, saveReportPdf } from "./services/report-pdf.js";
+import { collectionsSummary } from "./services/collections.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -62,6 +63,17 @@ function userContext(req: Request) {
 app.get("/health", async (_req, res) => {
   await Promise.all([production.$queryRaw`SELECT 1`, import("./database/clients.js").then(({ audit }) => audit.$queryRaw`SELECT 1`)]);
   res.json({ status: "ok", services: { api: "ok", productionDatabase: "ok", auditDatabase: "ok" }, providers: { otp: env.OTP_PROVIDER, pan: env.PAN_PROVIDER, bureau: env.BUREAU_PROVIDER } });
+});
+
+// Landing page "Resolution in action": CGreen's latest payments and totals, live from its collections database.
+// { summary: null } = not configured or unreachable right now; the page then hides the section.
+app.get("/api/v1/public/collections", async (_req, res) => {
+  try {
+    res.json({ summary: await collectionsSummary() });
+  } catch (error) {
+    console.warn("Collection figures unavailable:", error instanceof Error ? error.message : error);
+    res.json({ summary: null });
+  }
 });
 
 const OTP_TTL_MS = 5 * 60_000;
