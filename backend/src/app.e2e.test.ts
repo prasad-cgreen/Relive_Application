@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "./app.js";
 import { audit, production } from "./database/clients.js";
 import { encrypt, hashMobile, hashPan } from "./lib/crypto.js";
@@ -80,6 +80,28 @@ describe("Relive end-to-end member workflow", () => {
     expect(statuses.map((entry) => entry.status)).toEqual(expect.arrayContaining(["SUCCESS", "BUSINESS_FAILURE", "TECHNICAL_FAILURE", "TIMEOUT"]));
   }, 15_000);
 
+  it("keeps the provider's whole answer with each call, successful or not", async () => {
+    const accepted = { data: { verify: { ok: true, message: "verified", result: { provider: "test", otpValidate: true } } } };
+    const answers = [new Response(JSON.stringify(accepted), { status: 200 }), new Response("upstream down", { status: 502 })];
+    const realFetch = globalThis.fetch;
+    // Only the provider's endpoint is faked: anything else (the database driver) goes out as usual.
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("/idverifygr/verification") ? Promise.resolve(answers.shift()!) : realFetch(input, init));
+    try {
+      await providers.verifyOtp(userId, "request-1", "123456");
+      await expect(providers.verifyOtp(userId, "request-1", "123456")).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const rows = await production.apiTransaction.findMany({
+      where: { userId, operation: "VERIFY_OTP" }, orderBy: { createdAt: "asc" }, select: { status: true, rawResponse: true },
+    });
+    expect(rows).toEqual([
+      { status: "SUCCESS", rawResponse: [{ httpStatus: 200, body: accepted }] },
+      { status: "TECHNICAL_FAILURE", rawResponse: [{ httpStatus: 502, body: "upstream down" }] },
+    ]);
+  }, 15_000);
+
   it("lets a user without PAN reach an Experian report via manual details", async () => {
     const noPanMobile = "9123456782";
     const agent = request.agent(app);
@@ -140,7 +162,7 @@ describe("Relive end-to-end member workflow", () => {
 
       // An agent's QR code carries their id, not their number; signed-in onboarding fetches the number to show it.
       await request(app).get(`/api/v1/referral/agents/${agentRow.id}`).expect(401);
-      expect((await a.client.get(`/api/v1/referral/agents/${agentRow.id}`).expect(200)).body).toEqual({ mobile: agentMobile });
+      expect((await a.client.get(`/api/v1/referral/agents/${agentRow.id}`).expect(200)).body).toEqual({ mobile: agentMobile, name: "E2E Agent" });
       await a.client.get("/api/v1/referral/agents/00000000-0000-4000-8000-000000000000").expect(404);
       // An unknown id is rejected.
       const gone = await a.client.post("/api/v1/profile/manual").send({ ...details, referral: { agentId: "00000000-0000-4000-8000-000000000000", source: "QR" } }).expect(422);
@@ -364,6 +386,14 @@ describe("Relive end-to-end member workflow", () => {
     const kyc = await agent.post("/api/v1/kyc/verify").send({ pan: "ABCDE1234F" }).expect(200);
     expect(kyc.body.stage).toBe("REPORT");
     expect(kyc.body.profile).toMatchObject({ firstName: "Aarav", source: "NSDL", verified: true });
+    // NSDL's answer is kept on the lookup itself, and the number is stored readable next to its hash.
+    expect(await production.kycVerification.findFirst({ where: { userId, status: "VERIFIED" } }))
+      .toMatchObject({ nameOnPan: "Aarav Sharma", dobOnPan: new Date("1992-06-14") });
+    expect(await production.user.findUnique({ where: { id: userId }, select: { mobile: true } })).toEqual({ mobile });
+    // NSDL's details win: details typed by hand cannot replace them.
+    const typed = await agent.post("/api/v1/profile/manual").send({ firstName: "Someone", lastName: "Else" }).expect(409);
+    expect(typed.body.error.code).toBe("PROFILE_VERIFIED");
+    expect(await production.userProfile.findUnique({ where: { userId } })).toMatchObject({ firstName: "Aarav", source: "NSDL", verified: true });
 
     const idempotencyKey = randomUUID();
     // Experian fails (mock business failure) -> CRIF fallback is used.

@@ -30,6 +30,8 @@ export type KycVerificationMinAggregateOutputType = {
   panHash: string | null
   panLast4: string | null
   panEncrypted: string | null
+  nameOnPan: string | null
+  dobOnPan: Date | null
   status: $Enums.KycStatus | null
   providerRef: string | null
   failureReason: string | null
@@ -43,6 +45,8 @@ export type KycVerificationMaxAggregateOutputType = {
   panHash: string | null
   panLast4: string | null
   panEncrypted: string | null
+  nameOnPan: string | null
+  dobOnPan: Date | null
   status: $Enums.KycStatus | null
   providerRef: string | null
   failureReason: string | null
@@ -56,6 +60,8 @@ export type KycVerificationCountAggregateOutputType = {
   panHash: number
   panLast4: number
   panEncrypted: number
+  nameOnPan: number
+  dobOnPan: number
   status: number
   providerRef: number
   failureReason: number
@@ -71,6 +77,8 @@ export type KycVerificationMinAggregateInputType = {
   panHash?: true
   panLast4?: true
   panEncrypted?: true
+  nameOnPan?: true
+  dobOnPan?: true
   status?: true
   providerRef?: true
   failureReason?: true
@@ -84,6 +92,8 @@ export type KycVerificationMaxAggregateInputType = {
   panHash?: true
   panLast4?: true
   panEncrypted?: true
+  nameOnPan?: true
+  dobOnPan?: true
   status?: true
   providerRef?: true
   failureReason?: true
@@ -97,6 +107,8 @@ export type KycVerificationCountAggregateInputType = {
   panHash?: true
   panLast4?: true
   panEncrypted?: true
+  nameOnPan?: true
+  dobOnPan?: true
   status?: true
   providerRef?: true
   failureReason?: true
@@ -183,6 +195,8 @@ export type KycVerificationGroupByOutputType = {
   panHash: string
   panLast4: string
   panEncrypted: string | null
+  nameOnPan: string | null
+  dobOnPan: Date | null
   status: $Enums.KycStatus
   providerRef: string | null
   failureReason: string | null
@@ -217,6 +231,8 @@ export type KycVerificationWhereInput = {
   panHash?: Prisma.StringFilter<"KycVerification"> | string
   panLast4?: Prisma.StringFilter<"KycVerification"> | string
   panEncrypted?: Prisma.StringNullableFilter<"KycVerification"> | string | null
+  nameOnPan?: Prisma.StringNullableFilter<"KycVerification"> | string | null
+  dobOnPan?: Prisma.DateTimeNullableFilter<"KycVerification"> | Date | string | null
   status?: Prisma.EnumKycStatusFilter<"KycVerification"> | $Enums.KycStatus
   providerRef?: Prisma.StringNullableFilter<"KycVerification"> | string | null
   failureReason?: Prisma.StringNullableFilter<"KycVerification"> | string | null
@@ -231,6 +247,8 @@ export type KycVerificationOrderByWithRelationInput = {
   panHash?: Prisma.SortOrder
   panLast4?: Prisma.SortOrder
   panEncrypted?: Prisma.SortOrderInput | Prisma.SortOrder
+  nameOnPan?: Prisma.SortOrderInput | Prisma.SortOrder
+  dobOnPan?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   providerRef?: Prisma.SortOrderInput | Prisma.SortOrder
   failureReason?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -248,6 +266,8 @@ export type KycVerificationWhereUniqueInput = Prisma.AtLeast<{
   panHash?: Prisma.StringFilter<"KycVerification"> | string
   panLast4?: Prisma.StringFilter<"KycVerification"> | string
   panEncrypted?: Prisma.StringNullableFilter<"KycVerification"> | string | null
+  nameOnPan?: Prisma.StringNullableFilter<"KycVerification"> | string | null
+  dobOnPan?: Prisma.DateTimeNullableFilter<"KycVerification"> | Date | string | null
   status?: Prisma.EnumKycStatusFilter<"KycVerification"> | $Enums.KycStatus
   providerRef?: Prisma.StringNullableFilter<"KycVerification"> | string | null
   failureReason?: Prisma.StringNullableFilter<"KycVerification"> | string | null
@@ -262,6 +282,8 @@ export type KycVerificationOrderByWithAggregationInput = {
   panHash?: Prisma.SortOrder
   panLast4?: Prisma.SortOrder
   panEncrypted?: Prisma.SortOrderInput | Prisma.SortOrder
+  nameOnPan?: Prisma.SortOrderInput | Prisma.SortOrder
+  dobOnPan?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   providerRef?: Prisma.SortOrderInput | Prisma.SortOrder
   failureReason?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -281,6 +303,8 @@ export type KycVerificationScalarWhereWithAggregatesInput = {
   panHash?: Prisma.StringWithAggregatesFilter<"KycVerification"> | string
   panLast4?: Prisma.StringWithAggregatesFilter<"KycVerification"> | string
   panEncrypted?: Prisma.StringNullableWithAggregatesFilter<"KycVerification"> | string | null
+  nameOnPan?: Prisma.StringNullableWithAggregatesFilter<"KycVerification"> | string | null
+  dobOnPan?: Prisma.DateTimeNullableWithAggregatesFilter<"KycVerification"> | Date | string | null
   status?: Prisma.EnumKycStatusWithAggregatesFilter<"KycVerification"> | $Enums.KycStatus
   providerRef?: Prisma.StringNullableWithAggregatesFilter<"KycVerification"> | string | null
   failureReason?: Prisma.StringNullableWithAggregatesFilter<"KycVerification"> | string | null
@@ -293,6 +317,8 @@ export type KycVerificationCreateInput = {
   panHash: string
   panLast4: string
   panEncrypted?: string | null
+  nameOnPan?: string | null
+  dobOnPan?: Date | string | null
   status: $Enums.KycStatus
   providerRef?: string | null
   failureReason?: string | null
@@ -307,6 +333,8 @@ export type KycVerificationUncheckedCreateInput = {
   panHash: string
   panLast4: string
   panEncrypted?: string | null
+  nameOnPan?: string | null
+  dobOnPan?: Date | string | null
   status: $Enums.KycStatus
   providerRef?: string | null
   failureReason?: string | null
@@ -319,6 +347,8 @@ export type KycVerificationUpdateInput = {
   panHash?: Prisma.StringFieldUpdateOperationsInput | string
   panLast4?: Prisma.StringFieldUpdateOperationsInput | string
   panEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameOnPan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  dobOnPan?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   status?: Prisma.EnumKycStatusFieldUpdateOperationsInput | $Enums.KycStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   failureReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -333,6 +363,8 @@ export type KycVerificationUncheckedUpdateInput = {
   panHash?: Prisma.StringFieldUpdateOperationsInput | string
   panLast4?: Prisma.StringFieldUpdateOperationsInput | string
   panEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameOnPan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  dobOnPan?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   status?: Prisma.EnumKycStatusFieldUpdateOperationsInput | $Enums.KycStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   failureReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -346,6 +378,8 @@ export type KycVerificationCreateManyInput = {
   panHash: string
   panLast4: string
   panEncrypted?: string | null
+  nameOnPan?: string | null
+  dobOnPan?: Date | string | null
   status: $Enums.KycStatus
   providerRef?: string | null
   failureReason?: string | null
@@ -358,6 +392,8 @@ export type KycVerificationUpdateManyMutationInput = {
   panHash?: Prisma.StringFieldUpdateOperationsInput | string
   panLast4?: Prisma.StringFieldUpdateOperationsInput | string
   panEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameOnPan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  dobOnPan?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   status?: Prisma.EnumKycStatusFieldUpdateOperationsInput | $Enums.KycStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   failureReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -371,6 +407,8 @@ export type KycVerificationUncheckedUpdateManyInput = {
   panHash?: Prisma.StringFieldUpdateOperationsInput | string
   panLast4?: Prisma.StringFieldUpdateOperationsInput | string
   panEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameOnPan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  dobOnPan?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   status?: Prisma.EnumKycStatusFieldUpdateOperationsInput | $Enums.KycStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   failureReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -394,6 +432,8 @@ export type KycVerificationCountOrderByAggregateInput = {
   panHash?: Prisma.SortOrder
   panLast4?: Prisma.SortOrder
   panEncrypted?: Prisma.SortOrder
+  nameOnPan?: Prisma.SortOrder
+  dobOnPan?: Prisma.SortOrder
   status?: Prisma.SortOrder
   providerRef?: Prisma.SortOrder
   failureReason?: Prisma.SortOrder
@@ -407,6 +447,8 @@ export type KycVerificationMaxOrderByAggregateInput = {
   panHash?: Prisma.SortOrder
   panLast4?: Prisma.SortOrder
   panEncrypted?: Prisma.SortOrder
+  nameOnPan?: Prisma.SortOrder
+  dobOnPan?: Prisma.SortOrder
   status?: Prisma.SortOrder
   providerRef?: Prisma.SortOrder
   failureReason?: Prisma.SortOrder
@@ -420,6 +462,8 @@ export type KycVerificationMinOrderByAggregateInput = {
   panHash?: Prisma.SortOrder
   panLast4?: Prisma.SortOrder
   panEncrypted?: Prisma.SortOrder
+  nameOnPan?: Prisma.SortOrder
+  dobOnPan?: Prisma.SortOrder
   status?: Prisma.SortOrder
   providerRef?: Prisma.SortOrder
   failureReason?: Prisma.SortOrder
@@ -478,6 +522,8 @@ export type KycVerificationCreateWithoutUserInput = {
   panHash: string
   panLast4: string
   panEncrypted?: string | null
+  nameOnPan?: string | null
+  dobOnPan?: Date | string | null
   status: $Enums.KycStatus
   providerRef?: string | null
   failureReason?: string | null
@@ -490,6 +536,8 @@ export type KycVerificationUncheckedCreateWithoutUserInput = {
   panHash: string
   panLast4: string
   panEncrypted?: string | null
+  nameOnPan?: string | null
+  dobOnPan?: Date | string | null
   status: $Enums.KycStatus
   providerRef?: string | null
   failureReason?: string | null
@@ -532,6 +580,8 @@ export type KycVerificationScalarWhereInput = {
   panHash?: Prisma.StringFilter<"KycVerification"> | string
   panLast4?: Prisma.StringFilter<"KycVerification"> | string
   panEncrypted?: Prisma.StringNullableFilter<"KycVerification"> | string | null
+  nameOnPan?: Prisma.StringNullableFilter<"KycVerification"> | string | null
+  dobOnPan?: Prisma.DateTimeNullableFilter<"KycVerification"> | Date | string | null
   status?: Prisma.EnumKycStatusFilter<"KycVerification"> | $Enums.KycStatus
   providerRef?: Prisma.StringNullableFilter<"KycVerification"> | string | null
   failureReason?: Prisma.StringNullableFilter<"KycVerification"> | string | null
@@ -544,6 +594,8 @@ export type KycVerificationCreateManyUserInput = {
   panHash: string
   panLast4: string
   panEncrypted?: string | null
+  nameOnPan?: string | null
+  dobOnPan?: Date | string | null
   status: $Enums.KycStatus
   providerRef?: string | null
   failureReason?: string | null
@@ -556,6 +608,8 @@ export type KycVerificationUpdateWithoutUserInput = {
   panHash?: Prisma.StringFieldUpdateOperationsInput | string
   panLast4?: Prisma.StringFieldUpdateOperationsInput | string
   panEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameOnPan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  dobOnPan?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   status?: Prisma.EnumKycStatusFieldUpdateOperationsInput | $Enums.KycStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   failureReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -568,6 +622,8 @@ export type KycVerificationUncheckedUpdateWithoutUserInput = {
   panHash?: Prisma.StringFieldUpdateOperationsInput | string
   panLast4?: Prisma.StringFieldUpdateOperationsInput | string
   panEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameOnPan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  dobOnPan?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   status?: Prisma.EnumKycStatusFieldUpdateOperationsInput | $Enums.KycStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   failureReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -580,6 +636,8 @@ export type KycVerificationUncheckedUpdateManyWithoutUserInput = {
   panHash?: Prisma.StringFieldUpdateOperationsInput | string
   panLast4?: Prisma.StringFieldUpdateOperationsInput | string
   panEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameOnPan?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  dobOnPan?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   status?: Prisma.EnumKycStatusFieldUpdateOperationsInput | $Enums.KycStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   failureReason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -595,6 +653,8 @@ export type KycVerificationSelect<ExtArgs extends runtime.Types.Extensions.Inter
   panHash?: boolean
   panLast4?: boolean
   panEncrypted?: boolean
+  nameOnPan?: boolean
+  dobOnPan?: boolean
   status?: boolean
   providerRef?: boolean
   failureReason?: boolean
@@ -609,6 +669,8 @@ export type KycVerificationSelectCreateManyAndReturn<ExtArgs extends runtime.Typ
   panHash?: boolean
   panLast4?: boolean
   panEncrypted?: boolean
+  nameOnPan?: boolean
+  dobOnPan?: boolean
   status?: boolean
   providerRef?: boolean
   failureReason?: boolean
@@ -623,6 +685,8 @@ export type KycVerificationSelectUpdateManyAndReturn<ExtArgs extends runtime.Typ
   panHash?: boolean
   panLast4?: boolean
   panEncrypted?: boolean
+  nameOnPan?: boolean
+  dobOnPan?: boolean
   status?: boolean
   providerRef?: boolean
   failureReason?: boolean
@@ -637,6 +701,8 @@ export type KycVerificationSelectScalar = {
   panHash?: boolean
   panLast4?: boolean
   panEncrypted?: boolean
+  nameOnPan?: boolean
+  dobOnPan?: boolean
   status?: boolean
   providerRef?: boolean
   failureReason?: boolean
@@ -644,7 +710,7 @@ export type KycVerificationSelectScalar = {
   verifiedAt?: boolean
 }
 
-export type KycVerificationOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "panHash" | "panLast4" | "panEncrypted" | "status" | "providerRef" | "failureReason" | "createdAt" | "verifiedAt", ExtArgs["result"]["kycVerification"]>
+export type KycVerificationOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "panHash" | "panLast4" | "panEncrypted" | "nameOnPan" | "dobOnPan" | "status" | "providerRef" | "failureReason" | "createdAt" | "verifiedAt", ExtArgs["result"]["kycVerification"]>
 export type KycVerificationInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }
@@ -666,6 +732,8 @@ export type $KycVerificationPayload<ExtArgs extends runtime.Types.Extensions.Int
     panHash: string
     panLast4: string
     panEncrypted: string | null
+    nameOnPan: string | null
+    dobOnPan: Date | null
     status: $Enums.KycStatus
     providerRef: string | null
     failureReason: string | null
@@ -1100,6 +1168,8 @@ export interface KycVerificationFieldRefs {
   readonly panHash: Prisma.FieldRef<"KycVerification", 'String'>
   readonly panLast4: Prisma.FieldRef<"KycVerification", 'String'>
   readonly panEncrypted: Prisma.FieldRef<"KycVerification", 'String'>
+  readonly nameOnPan: Prisma.FieldRef<"KycVerification", 'String'>
+  readonly dobOnPan: Prisma.FieldRef<"KycVerification", 'DateTime'>
   readonly status: Prisma.FieldRef<"KycVerification", 'KycStatus'>
   readonly providerRef: Prisma.FieldRef<"KycVerification", 'String'>
   readonly failureReason: Prisma.FieldRef<"KycVerification", 'String'>

@@ -281,7 +281,11 @@ app.post("/api/v1/auth/request-otp", authLimiter, async (req, res) => {
   await assertHuman(data.turnstileToken, req.requestId);
   const mobileHash = hashMobile(data.mobile);
   // New numbers are allowed: the "existing user?" decision happens after OTP verification.
-  const user = await production.user.upsert({ where: { mobileHash }, update: { mobileEncrypted: encrypt(data.mobile) }, create: { mobileHash, mobileLast4: data.mobile.slice(-4), mobileEncrypted: encrypt(data.mobile) } });
+  const user = await production.user.upsert({
+    where: { mobileHash },
+    update: { mobile: data.mobile, mobileEncrypted: encrypt(data.mobile) },
+    create: { mobileHash, mobile: data.mobile, mobileLast4: data.mobile.slice(-4), mobileEncrypted: encrypt(data.mobile) },
+  });
   assertNotLocked(user);
 
   await assertCanSendOtp(user.id);
@@ -380,6 +384,12 @@ app.get("/api/v1/referral/agents/:id", requireAuth, async (req, res) => {
 app.post("/api/v1/profile/manual", requireAuth, sensitiveLimiter, async (req, res) => {
   const userId = userContext(req);
   const { referral: referralInput, ...data } = manualProfileSchema.parse(req.body);
+  // NSDL's answer wins over anything typed by hand: once a PAN is verified, the name and date of birth are NSDL's.
+  // (The other way round still works: verifying a PAN later replaces hand-typed details.)
+  const verified = await production.userProfile.findFirst({ where: { userId, source: "NSDL", verified: true }, select: { id: true } });
+  if (verified) {
+    throw new HttpError(409, "PROFILE_VERIFIED", "Your name and date of birth are already verified from your PAN, so they can't be changed here");
+  }
   const referral = await resolveReferral(userId, referralInput);
   const dateOfBirth = data.dateOfBirth ? new Date(data.dateOfBirth) : null; // optional
   const profile = await production.userProfile.upsert({
@@ -433,10 +443,13 @@ app.post("/api/v1/kyc/verify", requireAuth, sensitiveLimiter, async (req, res) =
   // IndiConnect masks the middle ("91XXXXXX81"): compare only the digits it shows. null = no mobile on the PAN record.
   const panMobileMatched = phone ? ownMobiles.some((mobile) => panPhoneMatches(phone, mobile)) : null;
   const panPhoneLog = { panPhone: phone ? maskPanPhone(phone) : null, panMobileMatched };
+  // NSDL's answer is kept on the lookup row itself, so it survives later profile edits. On a mobile mismatch it is
+  // stored for staff review only and never sent to the browser: the PAN may be someone else's.
+  const fromNsdl = { nameOnPan: `${identity.firstName} ${identity.lastName}`.trim(), dobOnPan: new Date(identity.dateOfBirth) };
   // Anyone can type any PAN: when the PAN record names a mobile that isn't one this user proved by OTP,
   // don't reveal or adopt that identity (name, DOB, email); a person reviews it instead.
   if (panMobileMatched === false) {
-    await production.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), status: "MANUAL_REVIEW", providerRef, failureReason: "PAN_MOBILE_MISMATCH" } });
+    await production.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), ...fromNsdl, status: "MANUAL_REVIEW", providerRef, failureReason: "PAN_MOBILE_MISMATCH" } });
     await trackJourney({
       userRef: userId, eventType: "PAN_MOBILE_MISMATCH", step: "PAN", outcome: "MANUAL_REVIEW", requestId: req.requestId,
       metadata: { panLast4: pan.slice(-4), provider: env.PAN_PROVIDER, loginMobileLast4: user.mobileLast4, ...panPhoneLog }, increment: ["panAttempts"],
@@ -451,7 +464,7 @@ app.post("/api/v1/kyc/verify", requireAuth, sensitiveLimiter, async (req, res) =
       create: { userId, ...fields, email },
       update: { ...fields, ...(email && { email }) },
     }),
-    production.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), panEncrypted: encrypt(pan), status: "VERIFIED", providerRef, verifiedAt: new Date() } }),
+    production.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), panEncrypted: encrypt(pan), ...fromNsdl, status: "VERIFIED", providerRef, verifiedAt: new Date() } }),
   ]);
   await trackJourney({
     userRef: userId, eventType: "PAN_VERIFIED", step: "REPORT", outcome: "SUCCESS", requestId: req.requestId,
@@ -550,7 +563,7 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
       });
       if (noRecord) {
         throw new HttpError(422, "NO_CREDIT_RECORD",
-          `We couldn't find a credit record for "${input.name}" with the mobile number ending ${mobile.slice(-4)}. Bureaus match on the number you gave your bank or lender, so try that number, or check your name matches your PAN`,
+          `We couldn't find a credit record for "${input.name}" with the mobile number ending ${mobile.slice(-4)}. Bureaus match on the number you gave your bank or lender, so try that number${input.pan ? "" : ", or check your name matches your PAN"}`,
           false, { mobileLast4: mobile.slice(-4), triedAlternate: Boolean(user.bureauMobileEncrypted) });
       }
       throw new HttpError(503, "REPORT_UNAVAILABLE", "Credit bureaus aren't responding right now. Please try again in a few minutes", true);
@@ -566,7 +579,8 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
         hashPan,
       );
       if (verdict !== "MATCH") {
-        // Not stored: the report may be someone else's. The billed call itself is already in apiTransaction.
+        // Not saved as this user's report: it may be someone else's. The bureau's answer is still kept with the
+        // billed call itself (api_transactions.raw_response), never shown to the user.
         await trackJourney({
           userRef: userId, eventType: "REPORT_IDENTITY_MISMATCH", step: "REPORT", outcome: verdict, requestId: req.requestId, transactionId: idempotencyKey,
           metadata: { bureau: pull.bureau, panVerified: Boolean(verifiedKyc), mobileLast4: mobile.slice(-4), usingAlternateMobile: Boolean(user.bureauMobileEncrypted) },
@@ -653,7 +667,8 @@ app.post("/api/v1/credit/no-history", requireAuth, sensitiveLimiter, async (req,
   const userId = userContext(req);
   const since = new Date(Date.now() - DAY_MS);
   const [experian, crif] = await Promise.all(["CREDIT_REPORT_EXPERIAN", "CREDIT_REPORT_CRIF"].map((operation) =>
-    production.apiTransaction.findFirst({ where: { userId, operation, createdAt: { gt: since } }, orderBy: { createdAt: "desc" } })));
+    // Only the status: the row also carries the provider's whole answer (raw_response), which this does not need.
+    production.apiTransaction.findFirst({ where: { userId, operation, createdAt: { gt: since } }, orderBy: { createdAt: "desc" }, select: { status: true } })));
   // Only allowed right after both bureaus said "no record" (not after an outage).
   if (experian?.status !== "BUSINESS_FAILURE" || crif?.status !== "BUSINESS_FAILURE") {
     throw new HttpError(409, "NO_RECORD_UNCONFIRMED", "Please fetch your credit report first", false);

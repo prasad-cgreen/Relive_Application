@@ -15,7 +15,7 @@ async function resetUser(mobile: string) {
 
 async function createUser(mobile: string) {
   await resetUser(mobile);
-  return production.user.create({ data: { mobileHash: hashMobile(mobile), mobileLast4: mobile.slice(-4), mobileEncrypted: encrypt(mobile) } });
+  return production.user.create({ data: { mobileHash: hashMobile(mobile), mobile, mobileLast4: mobile.slice(-4), mobileEncrypted: encrypt(mobile) } });
 }
 
 // 1. Existing user, profile complete -> straight to the dashboard

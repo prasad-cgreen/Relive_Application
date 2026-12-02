@@ -2,8 +2,8 @@
 //   npm run export-users -w backend                 every user
 //   npm run export-users -w backend -- today        signed up today (Indian time)
 //   npm run export-users -w backend -- 2026-11-19   signed up on that day (Indian time)
-// The number stays encrypted in the database (users.mobile_encrypted); it is decrypted only into the file,
-// so this needs the same DATA_ENCRYPTION_KEY the live server uses. Each export is written to the audit log.
+// The number comes from users.mobile_encrypted, decrypted into the file, so this needs the same DATA_ENCRYPTION_KEY
+// the live server uses (users.mobile holds the same number readable). Each export is written to the audit log.
 // The file holds personal data: files land in backend/exports/, which Git ignores.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

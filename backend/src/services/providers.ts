@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomInt, randomUUID } from "node:crypto";
 import { env } from "../config/env.js";
 import { production } from "../database/clients.js";
@@ -33,6 +34,26 @@ type Service = "otp" | "pan" | "bureau";
 const live = (service: Service) =>
   ({ otp: env.OTP_PROVIDER, pan: env.PAN_PROVIDER, bureau: env.BUREAU_PROVIDER })[service] === "indiconnect";
 
+/**
+ * Everything a provider answered during the call now running. execute() stores it with that call's api_transactions
+ * row (raw_response), whether the call succeeded or not. One entry per HTTP exchange: a bureau pull can make two.
+ */
+type Answer = { httpStatus: number; body: unknown };
+const received = new AsyncLocalStorage<Answer[]>();
+
+/** The response body as JSON, or as text when it isn't JSON; noted for the call's api_transactions row either way. */
+async function readBody(response: Response): Promise<unknown> {
+  const text = await response.text().catch(() => "");
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = text.slice(0, 20_000); // an error page, not an API answer
+  }
+  received.getStore()?.push({ httpStatus: response.status, body });
+  return body;
+}
+
 async function execute<T>(options: {
   provider: string;
   operation: string;
@@ -49,6 +70,10 @@ async function execute<T>(options: {
   for (let attempt = 1; attempt <= retries + 1; attempt += 1) {
     const started = Date.now();
     let timer: NodeJS.Timeout | undefined;
+    const answers: Answer[] = [];
+    // As stored: unchanged, except that jsonb cannot hold the NUL character.
+    const rawResponse = () =>
+      answers.length ? (JSON.parse(JSON.stringify(answers, (_key, value) => (typeof value === "string" ? value.replaceAll("\u0000", "") : value))) as object) : undefined;
     try {
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(
@@ -56,10 +81,10 @@ async function execute<T>(options: {
           timeoutMs,
         );
       });
-      const result = await Promise.race([options.action(attempt), timeout]);
+      const result = await Promise.race([received.run(answers, () => options.action(attempt)), timeout]);
       await production.apiTransaction.create({ data: {
         provider: options.provider, operation: options.operation, userId: options.userId,
-        idempotencyKey: options.idempotencyKey, status: "SUCCESS", attempt, durationMs: Date.now() - started,
+        idempotencyKey: options.idempotencyKey, status: "SUCCESS", attempt, durationMs: Date.now() - started, rawResponse: rawResponse(),
       }});
       return result;
     } catch (error) {
@@ -70,7 +95,7 @@ async function execute<T>(options: {
       await production.apiTransaction.create({ data: {
         provider: options.provider, operation: options.operation, userId: options.userId,
         idempotencyKey: options.idempotencyKey, status: normalized.kind, attempt,
-        errorCode: normalized.code, durationMs: Date.now() - started,
+        errorCode: normalized.code, durationMs: Date.now() - started, rawResponse: rawResponse(),
       }});
       if (!normalized.retryable || attempt > retries) throw normalized;
       await wait(100 * attempt);
@@ -108,16 +133,15 @@ async function indiconnect(path: string, body: unknown, timeoutMs = env.INDICONN
     if ((error as Error).name === "TimeoutError") throw new ProviderError("TIMEOUT", "PROVIDER_TIMEOUT", "Verification service timed out", true);
     throw new ProviderError("TECHNICAL_FAILURE", "PROVIDER_UNAVAILABLE", "Verification service is temporarily unavailable", true);
   }
+  const answer = await readBody(response);
   // 4xx means our credentials/payload are wrong: retrying will not help.
   if (!response.ok) {
     const code = response.status >= 500 ? "PROVIDER_UNAVAILABLE" : response.status === 401 || response.status === 403 ? "PROVIDER_AUTH_FAILED" : "PROVIDER_REQUEST_REJECTED";
     throw new ProviderError("TECHNICAL_FAILURE", code, "Verification service is temporarily unavailable", response.status >= 500);
   }
-  try {
-    return await response.json();
-  } catch {
-    throw new ProviderError("TECHNICAL_FAILURE", "INVALID_PROVIDER_RESPONSE", "Provider returned an invalid response", false);
-  }
+  // Text means the body was not JSON.
+  if (typeof answer === "string") throw new ProviderError("TECHNICAL_FAILURE", "INVALID_PROVIDER_RESPONSE", "Provider returned an invalid response", false);
+  return answer;
 }
 
 /** Runs an IndiConnect GraphQL `verify` mutation and returns `result`, or throws a business failure. */
@@ -256,11 +280,12 @@ async function smartpingSendOtp(mobile: string, otp: string, corelationId: strin
     if ((error as Error).name === "TimeoutError") throw new ProviderError("TIMEOUT", "PROVIDER_TIMEOUT", "SMS service timed out", false);
     throw new ProviderError("TECHNICAL_FAILURE", "PROVIDER_UNAVAILABLE", "SMS service is temporarily unavailable", false);
   }
+  const body = await readBody(response);
   if (!response.ok) {
     const code = response.status === 401 || response.status === 403 ? "PROVIDER_AUTH_FAILED" : response.status >= 500 ? "PROVIDER_UNAVAILABLE" : "PROVIDER_REQUEST_REJECTED";
     throw new ProviderError("TECHNICAL_FAILURE", code, "We could not send the OTP right now. Please try again later", false);
   }
-  return smartpingResult(await response.json().catch(() => null));
+  return smartpingResult(body);
 }
 
 // OTP calls never retry: a retried send texts the user twice, a retried verify can burn the OTP.

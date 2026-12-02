@@ -1583,6 +1583,7 @@ export type TransactionIsolationLevel = (typeof TransactionIsolationLevel)[keyof
 export const UserScalarFieldEnum = {
   id: 'id',
   mobileHash: 'mobileHash',
+  mobile: 'mobile',
   mobileLast4: 'mobileLast4',
   mobileEncrypted: 'mobileEncrypted',
   bureauMobileEncrypted: 'bureauMobileEncrypted',
@@ -1705,6 +1706,8 @@ export const KycVerificationScalarFieldEnum = {
   panHash: 'panHash',
   panLast4: 'panLast4',
   panEncrypted: 'panEncrypted',
+  nameOnPan: 'nameOnPan',
+  dobOnPan: 'dobOnPan',
   status: 'status',
   providerRef: 'providerRef',
   failureReason: 'failureReason',
@@ -1774,6 +1777,7 @@ export const ApiTransactionScalarFieldEnum = {
   idempotencyKey: 'idempotencyKey',
   errorCode: 'errorCode',
   durationMs: 'durationMs',
+  rawResponse: 'rawResponse',
   createdAt: 'createdAt'
 } as const
 

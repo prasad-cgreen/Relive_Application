@@ -438,7 +438,8 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
               <Smartphone className="size-4" /> Try another mobile number
             </button>
           )}
-          {error?.actions.includes("details") && (
+          {/* Not after a verified PAN: the name and date of birth are NSDL's then, and the API refuses to replace them. */}
+          {error?.actions.includes("details") && workflow.profile?.source !== "NSDL" && (
             <button type="button" onClick={() => switchView("details")} className={secondaryButton}>
               Edit my name as on PAN
             </button>

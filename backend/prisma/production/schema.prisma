@@ -63,7 +63,10 @@ enum TransactionStatus {
 
 model User {
   id                    String            @id @default(uuid()) @db.Uuid
-  mobileHash            String            @unique @map("mobile_hash")
+  mobileHash            String            @unique @map("mobile_hash") // the lookup key at login and for referrals
+  // The number itself, readable (not hashed or encrypted) at the owner's request: anyone who can read this database
+  // can read it. Null only for accounts from before the column that `npm run backfill-mobile -w backend` has not filled.
+  mobile                String?
   mobileLast4           String            @map("mobile_last4")
   mobileEncrypted       String?           @map("mobile_encrypted") // AES-256-GCM; bureau APIs need the raw number
   bureauMobileEncrypted String?           @map("bureau_mobile_encrypted") // OTP-verified alternate number used for bureau pulls
@@ -220,6 +223,10 @@ model KycVerification {
   panHash       String    @map("pan_hash")
   panLast4      String    @map("pan_last4")
   panEncrypted  String?   @map("pan_encrypted") // AES-256-GCM, VERIFIED rows only: bureau pulls send the verified PAN
+  // What NSDL answered, kept on the lookup itself so it survives later profile edits. Set whenever NSDL returned a
+  // record (VERIFIED and MANUAL_REVIEW). On MANUAL_REVIEW the PAN may be someone else's: for staff review only.
+  nameOnPan     String?   @map("name_on_pan")
+  dobOnPan      DateTime? @map("dob_on_pan") @db.Date
   status        KycStatus
   providerRef   String?   @map("provider_ref")
   failureReason String?   @map("failure_reason")
@@ -289,6 +296,10 @@ model DashboardInsight {
 }
 
 /// Every external provider call (OTP, PAN, bureau): the billing and outage record.
+// rawResponse is everything the provider answered, kept for every call, successful or not: an array with one
+// { httpStatus, body } per HTTP exchange (a bureau pull can make two). It holds personal data (the NSDL record, whole
+// bureau reports, including ones rejected because they may be someone else's), so select it only when it is needed.
+// Null for mock providers and for calls that got no answer (timeout, network error).
 model ApiTransaction {
   id             String            @id @default(uuid()) @db.Uuid
   userId         String?           @map("user_id") @db.Uuid
@@ -299,6 +310,7 @@ model ApiTransaction {
   idempotencyKey String?           @map("idempotency_key")
   errorCode      String?           @map("error_code")
   durationMs     Int               @map("duration_ms")
+  rawResponse    Json?             @map("raw_response")
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   user           User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
 

@@ -37,6 +37,7 @@ export type UserSumAggregateOutputType = {
 export type UserMinAggregateOutputType = {
   id: string | null
   mobileHash: string | null
+  mobile: string | null
   mobileLast4: string | null
   mobileEncrypted: string | null
   bureauMobileEncrypted: string | null
@@ -52,6 +53,7 @@ export type UserMinAggregateOutputType = {
 export type UserMaxAggregateOutputType = {
   id: string | null
   mobileHash: string | null
+  mobile: string | null
   mobileLast4: string | null
   mobileEncrypted: string | null
   bureauMobileEncrypted: string | null
@@ -67,6 +69,7 @@ export type UserMaxAggregateOutputType = {
 export type UserCountAggregateOutputType = {
   id: number
   mobileHash: number
+  mobile: number
   mobileLast4: number
   mobileEncrypted: number
   bureauMobileEncrypted: number
@@ -92,6 +95,7 @@ export type UserSumAggregateInputType = {
 export type UserMinAggregateInputType = {
   id?: true
   mobileHash?: true
+  mobile?: true
   mobileLast4?: true
   mobileEncrypted?: true
   bureauMobileEncrypted?: true
@@ -107,6 +111,7 @@ export type UserMinAggregateInputType = {
 export type UserMaxAggregateInputType = {
   id?: true
   mobileHash?: true
+  mobile?: true
   mobileLast4?: true
   mobileEncrypted?: true
   bureauMobileEncrypted?: true
@@ -122,6 +127,7 @@ export type UserMaxAggregateInputType = {
 export type UserCountAggregateInputType = {
   id?: true
   mobileHash?: true
+  mobile?: true
   mobileLast4?: true
   mobileEncrypted?: true
   bureauMobileEncrypted?: true
@@ -224,6 +230,7 @@ export type UserGroupByArgs<ExtArgs extends runtime.Types.Extensions.InternalArg
 export type UserGroupByOutputType = {
   id: string
   mobileHash: string
+  mobile: string | null
   mobileLast4: string
   mobileEncrypted: string | null
   bureauMobileEncrypted: string | null
@@ -262,6 +269,7 @@ export type UserWhereInput = {
   NOT?: Prisma.UserWhereInput | Prisma.UserWhereInput[]
   id?: Prisma.UuidFilter<"User"> | string
   mobileHash?: Prisma.StringFilter<"User"> | string
+  mobile?: Prisma.StringNullableFilter<"User"> | string | null
   mobileLast4?: Prisma.StringFilter<"User"> | string
   mobileEncrypted?: Prisma.StringNullableFilter<"User"> | string | null
   bureauMobileEncrypted?: Prisma.StringNullableFilter<"User"> | string | null
@@ -288,6 +296,7 @@ export type UserWhereInput = {
 export type UserOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   mobileHash?: Prisma.SortOrder
+  mobile?: Prisma.SortOrderInput | Prisma.SortOrder
   mobileLast4?: Prisma.SortOrder
   mobileEncrypted?: Prisma.SortOrderInput | Prisma.SortOrder
   bureauMobileEncrypted?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -318,6 +327,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   AND?: Prisma.UserWhereInput | Prisma.UserWhereInput[]
   OR?: Prisma.UserWhereInput[]
   NOT?: Prisma.UserWhereInput | Prisma.UserWhereInput[]
+  mobile?: Prisma.StringNullableFilter<"User"> | string | null
   mobileLast4?: Prisma.StringFilter<"User"> | string
   mobileEncrypted?: Prisma.StringNullableFilter<"User"> | string | null
   bureauMobileEncrypted?: Prisma.StringNullableFilter<"User"> | string | null
@@ -343,6 +353,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
 export type UserOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   mobileHash?: Prisma.SortOrder
+  mobile?: Prisma.SortOrderInput | Prisma.SortOrder
   mobileLast4?: Prisma.SortOrder
   mobileEncrypted?: Prisma.SortOrderInput | Prisma.SortOrder
   bureauMobileEncrypted?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -366,6 +377,7 @@ export type UserScalarWhereWithAggregatesInput = {
   NOT?: Prisma.UserScalarWhereWithAggregatesInput | Prisma.UserScalarWhereWithAggregatesInput[]
   id?: Prisma.UuidWithAggregatesFilter<"User"> | string
   mobileHash?: Prisma.StringWithAggregatesFilter<"User"> | string
+  mobile?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
   mobileLast4?: Prisma.StringWithAggregatesFilter<"User"> | string
   mobileEncrypted?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
   bureauMobileEncrypted?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
@@ -381,6 +393,7 @@ export type UserScalarWhereWithAggregatesInput = {
 export type UserCreateInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -407,6 +420,7 @@ export type UserCreateInput = {
 export type UserUncheckedCreateInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -433,6 +447,7 @@ export type UserUncheckedCreateInput = {
 export type UserUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -459,6 +474,7 @@ export type UserUpdateInput = {
 export type UserUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -485,6 +501,7 @@ export type UserUncheckedUpdateInput = {
 export type UserCreateManyInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -500,6 +517,7 @@ export type UserCreateManyInput = {
 export type UserUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -515,6 +533,7 @@ export type UserUpdateManyMutationInput = {
 export type UserUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -530,6 +549,7 @@ export type UserUncheckedUpdateManyInput = {
 export type UserCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   mobileHash?: Prisma.SortOrder
+  mobile?: Prisma.SortOrder
   mobileLast4?: Prisma.SortOrder
   mobileEncrypted?: Prisma.SortOrder
   bureauMobileEncrypted?: Prisma.SortOrder
@@ -549,6 +569,7 @@ export type UserAvgOrderByAggregateInput = {
 export type UserMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   mobileHash?: Prisma.SortOrder
+  mobile?: Prisma.SortOrder
   mobileLast4?: Prisma.SortOrder
   mobileEncrypted?: Prisma.SortOrder
   bureauMobileEncrypted?: Prisma.SortOrder
@@ -564,6 +585,7 @@ export type UserMaxOrderByAggregateInput = {
 export type UserMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   mobileHash?: Prisma.SortOrder
+  mobile?: Prisma.SortOrder
   mobileLast4?: Prisma.SortOrder
   mobileEncrypted?: Prisma.SortOrder
   bureauMobileEncrypted?: Prisma.SortOrder
@@ -779,6 +801,7 @@ export type UserUpdateOneRequiredWithoutSupportRequestsNestedInput = {
 export type UserCreateWithoutReferredByInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -804,6 +827,7 @@ export type UserCreateWithoutReferredByInput = {
 export type UserUncheckedCreateWithoutReferredByInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -834,6 +858,7 @@ export type UserCreateOrConnectWithoutReferredByInput = {
 export type UserCreateWithoutReferralsMadeInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -859,6 +884,7 @@ export type UserCreateWithoutReferralsMadeInput = {
 export type UserUncheckedCreateWithoutReferralsMadeInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -900,6 +926,7 @@ export type UserUpdateToOneWithWhereWithoutReferredByInput = {
 export type UserUpdateWithoutReferredByInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -925,6 +952,7 @@ export type UserUpdateWithoutReferredByInput = {
 export type UserUncheckedUpdateWithoutReferredByInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -961,6 +989,7 @@ export type UserUpdateToOneWithWhereWithoutReferralsMadeInput = {
 export type UserUpdateWithoutReferralsMadeInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -986,6 +1015,7 @@ export type UserUpdateWithoutReferralsMadeInput = {
 export type UserUncheckedUpdateWithoutReferralsMadeInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1011,6 +1041,7 @@ export type UserUncheckedUpdateWithoutReferralsMadeInput = {
 export type UserCreateWithoutProfileInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1036,6 +1067,7 @@ export type UserCreateWithoutProfileInput = {
 export type UserUncheckedCreateWithoutProfileInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1077,6 +1109,7 @@ export type UserUpdateToOneWithWhereWithoutProfileInput = {
 export type UserUpdateWithoutProfileInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1102,6 +1135,7 @@ export type UserUpdateWithoutProfileInput = {
 export type UserUncheckedUpdateWithoutProfileInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1127,6 +1161,7 @@ export type UserUncheckedUpdateWithoutProfileInput = {
 export type UserCreateWithoutConsentsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1152,6 +1187,7 @@ export type UserCreateWithoutConsentsInput = {
 export type UserUncheckedCreateWithoutConsentsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1193,6 +1229,7 @@ export type UserUpdateToOneWithWhereWithoutConsentsInput = {
 export type UserUpdateWithoutConsentsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1218,6 +1255,7 @@ export type UserUpdateWithoutConsentsInput = {
 export type UserUncheckedUpdateWithoutConsentsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1243,6 +1281,7 @@ export type UserUncheckedUpdateWithoutConsentsInput = {
 export type UserCreateWithoutOtpsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1268,6 +1307,7 @@ export type UserCreateWithoutOtpsInput = {
 export type UserUncheckedCreateWithoutOtpsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1309,6 +1349,7 @@ export type UserUpdateToOneWithWhereWithoutOtpsInput = {
 export type UserUpdateWithoutOtpsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1334,6 +1375,7 @@ export type UserUpdateWithoutOtpsInput = {
 export type UserUncheckedUpdateWithoutOtpsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1359,6 +1401,7 @@ export type UserUncheckedUpdateWithoutOtpsInput = {
 export type UserCreateWithoutSessionsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1384,6 +1427,7 @@ export type UserCreateWithoutSessionsInput = {
 export type UserUncheckedCreateWithoutSessionsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1425,6 +1469,7 @@ export type UserUpdateToOneWithWhereWithoutSessionsInput = {
 export type UserUpdateWithoutSessionsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1450,6 +1495,7 @@ export type UserUpdateWithoutSessionsInput = {
 export type UserUncheckedUpdateWithoutSessionsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1475,6 +1521,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
 export type UserCreateWithoutKycsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1500,6 +1547,7 @@ export type UserCreateWithoutKycsInput = {
 export type UserUncheckedCreateWithoutKycsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1541,6 +1589,7 @@ export type UserUpdateToOneWithWhereWithoutKycsInput = {
 export type UserUpdateWithoutKycsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1566,6 +1615,7 @@ export type UserUpdateWithoutKycsInput = {
 export type UserUncheckedUpdateWithoutKycsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1591,6 +1641,7 @@ export type UserUncheckedUpdateWithoutKycsInput = {
 export type UserCreateWithoutReportsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1616,6 +1667,7 @@ export type UserCreateWithoutReportsInput = {
 export type UserUncheckedCreateWithoutReportsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1657,6 +1709,7 @@ export type UserUpdateToOneWithWhereWithoutReportsInput = {
 export type UserUpdateWithoutReportsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1682,6 +1735,7 @@ export type UserUpdateWithoutReportsInput = {
 export type UserUncheckedUpdateWithoutReportsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1707,6 +1761,7 @@ export type UserUncheckedUpdateWithoutReportsInput = {
 export type UserCreateWithoutConcernInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1732,6 +1787,7 @@ export type UserCreateWithoutConcernInput = {
 export type UserUncheckedCreateWithoutConcernInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1773,6 +1829,7 @@ export type UserUpdateToOneWithWhereWithoutConcernInput = {
 export type UserUpdateWithoutConcernInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1798,6 +1855,7 @@ export type UserUpdateWithoutConcernInput = {
 export type UserUncheckedUpdateWithoutConcernInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1823,6 +1881,7 @@ export type UserUncheckedUpdateWithoutConcernInput = {
 export type UserCreateWithoutTransactionsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1848,6 +1907,7 @@ export type UserCreateWithoutTransactionsInput = {
 export type UserUncheckedCreateWithoutTransactionsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1889,6 +1949,7 @@ export type UserUpdateToOneWithWhereWithoutTransactionsInput = {
 export type UserUpdateWithoutTransactionsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1914,6 +1975,7 @@ export type UserUpdateWithoutTransactionsInput = {
 export type UserUncheckedUpdateWithoutTransactionsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1939,6 +2001,7 @@ export type UserUncheckedUpdateWithoutTransactionsInput = {
 export type UserCreateWithoutSupportRequestsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -1964,6 +2027,7 @@ export type UserCreateWithoutSupportRequestsInput = {
 export type UserUncheckedCreateWithoutSupportRequestsInput = {
   id?: string
   mobileHash: string
+  mobile?: string | null
   mobileLast4: string
   mobileEncrypted?: string | null
   bureauMobileEncrypted?: string | null
@@ -2005,6 +2069,7 @@ export type UserUpdateToOneWithWhereWithoutSupportRequestsInput = {
 export type UserUpdateWithoutSupportRequestsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2030,6 +2095,7 @@ export type UserUpdateWithoutSupportRequestsInput = {
 export type UserUncheckedUpdateWithoutSupportRequestsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2149,6 +2215,7 @@ export type UserCountOutputTypeCountReferralsMadeArgs<ExtArgs extends runtime.Ty
 export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   mobileHash?: boolean
+  mobile?: boolean
   mobileLast4?: boolean
   mobileEncrypted?: boolean
   bureauMobileEncrypted?: boolean
@@ -2176,6 +2243,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
 export type UserSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   mobileHash?: boolean
+  mobile?: boolean
   mobileLast4?: boolean
   mobileEncrypted?: boolean
   bureauMobileEncrypted?: boolean
@@ -2191,6 +2259,7 @@ export type UserSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
 export type UserSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   mobileHash?: boolean
+  mobile?: boolean
   mobileLast4?: boolean
   mobileEncrypted?: boolean
   bureauMobileEncrypted?: boolean
@@ -2206,6 +2275,7 @@ export type UserSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
 export type UserSelectScalar = {
   id?: boolean
   mobileHash?: boolean
+  mobile?: boolean
   mobileLast4?: boolean
   mobileEncrypted?: boolean
   bureauMobileEncrypted?: boolean
@@ -2218,7 +2288,7 @@ export type UserSelectScalar = {
   updatedAt?: boolean
 }
 
-export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "mobileHash" | "mobileLast4" | "mobileEncrypted" | "bureauMobileEncrypted" | "bureauMobileLast4" | "referralCode" | "status" | "failedOtpWindow" | "blockedUntil" | "createdAt" | "updatedAt", ExtArgs["result"]["user"]>
+export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "mobileHash" | "mobile" | "mobileLast4" | "mobileEncrypted" | "bureauMobileEncrypted" | "bureauMobileLast4" | "referralCode" | "status" | "failedOtpWindow" | "blockedUntil" | "createdAt" | "updatedAt", ExtArgs["result"]["user"]>
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   profile?: boolean | Prisma.User$profileArgs<ExtArgs>
   consents?: boolean | Prisma.User$consentsArgs<ExtArgs>
@@ -2254,6 +2324,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
     mobileHash: string
+    mobile: string | null
     mobileLast4: string
     mobileEncrypted: string | null
     bureauMobileEncrypted: string | null
@@ -2700,6 +2771,7 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
 export interface UserFieldRefs {
   readonly id: Prisma.FieldRef<"User", 'String'>
   readonly mobileHash: Prisma.FieldRef<"User", 'String'>
+  readonly mobile: Prisma.FieldRef<"User", 'String'>
   readonly mobileLast4: Prisma.FieldRef<"User", 'String'>
   readonly mobileEncrypted: Prisma.FieldRef<"User", 'String'>
   readonly bureauMobileEncrypted: Prisma.FieldRef<"User", 'String'>
