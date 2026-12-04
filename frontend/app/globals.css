@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../vendor/shadcn-tailwind-4.13.0.css";
+@import "./landing.css";
 
 /* The app is light-only (theme-provider forces "light"), so `dark:` styles never apply; they follow a .dark class on <html>, not the OS setting. */
 @custom-variant dark (&:where(.dark, .dark *));

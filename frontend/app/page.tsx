@@ -1,25 +1,10 @@
 "use client";
 
-import {
-  ArrowRight,
-  BadgeCheck,
-  Check,
-  ChevronRight,
-  FileSearch,
-  Fingerprint,
-  Info,
-  LockKeyhole,
-  Menu,
-  ShieldCheck,
-  Sparkles,
-  X,
-} from "lucide-react";
-import { SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_TEL } from "../lib/contact";
-import Link from "next/link";
+import { ArrowRight, ChevronRight, FileSearch, Fingerprint, LockKeyhole, ShieldCheck, Sparkles, X } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
-import { HeroCarousel } from "../components/hero-carousel";
+import { FinalCta, HowItWorks, LandingFooter, LandingHero, Security } from "../components/landing";
 import { OnboardingFlow, type Workflow } from "../components/onboarding-flow";
-import { ResolutionImpact } from "../components/resolution-impact";
+import { money, useCollections } from "../components/resolution-impact";
 import { preloadTurnstile, Turnstile, TURNSTILE_SITE_KEY, type CaptchaState } from "../components/turnstile";
 import { api, apiErrorCode, apiMessage, apiRetryAfter } from "../lib/api";
 import { captureScanLocation, rememberQrReferral } from "../lib/referral";
@@ -30,54 +15,12 @@ type LoginStep = "mobile" | "otp" | "onboarding";
 // Bump when the consent text below changes: the backend stores which version each user agreed to.
 const CONSENT_VERSION = "relive-consent-v3"; // v3: links to the full Terms and Privacy Policy, adds the AI summary
 
-// Same list the backend accepts (CONCERN_OPTIONS in @relive/shared); the answers personalise the dashboard summary.
-const concerns = [
-  "I am struggling with overdue payments",
-  "I want to explore closing my debts",
-  "My monthly repayments are too high",
-  "Something in my report looks wrong",
-  "I need help speaking to my lenders",
-  "I am not sure where to start",
-];
-
-const steps = [
-  {
-    title: "Tell us what is weighing on you",
-    text: "Choose your main concern, then verify your mobile number and PAN. It takes about three minutes.",
-  },
-  {
-    title: "See your debt clearly",
-    text: "We fetch your credit report with a soft enquiry, so your score is not affected, and arrange your accounts by what needs attention first.",
-  },
-  {
-    title: "Get help moving forward",
-    text: "Request a call from the Relive team about any account, and prepare for the conversation with your lender.",
-  },
-];
-
-const trust = ["No impact on your credit score", "About three minutes", "Real people to help"];
-
-const privacyPoints = [
-  { icon: LockKeyhole, title: "Encrypted end to end", text: "Your data is encrypted in transit and at rest." },
-  { icon: ShieldCheck, title: "Your consent, every time", text: "We only fetch your report with your explicit, time-stamped consent." },
-  { icon: BadgeCheck, title: "Never sold", text: "We do not sell your data to telemarketers or lenders." },
-  { icon: FileSearch, title: "Full audit trail", text: "Every access to your report is logged." },
-];
-
-function Brand() {
-  return (
-    <Link href="/" className="inline-flex items-center" aria-label="Relive home">
-      {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing for next/image to optimise */}
-      <img src="/relive-logo.svg" alt="Relive" width={112} height={32} className="h-7 w-auto sm:h-8 dark:hidden" />
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/relive-logo-light.svg" alt="Relive" width={112} height={32} className="hidden h-7 w-auto sm:h-8 dark:block" />
-    </Link>
-  );
-}
+// The landing page's typefaces (app/landing.css). Loaded here, not in the layout, so the portal keeps its system font.
+const LANDING_FONTS = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap";
 
 export default function Home() {
+  const summary = useCollections();
   const [loginOpen, setLoginOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [step, setStep] = useState<LoginStep>("mobile");
   const [mobile, setMobile] = useState("");
   const [consent, setConsent] = useState(false);
@@ -159,7 +102,6 @@ export default function Home() {
   };
 
   const openLogin = () => {
-    setMenuOpen(false);
     void resumeSession().then((resumed) => resumed || setLoginOpen(true));
   };
 
@@ -320,294 +262,73 @@ export default function Home() {
   };
 
   return (
-    <main className="landing-root min-h-screen overflow-hidden bg-[#f8faf9] text-[#0c1a13] transition-colors dark:bg-[#070e0a] dark:text-[#f0fdf4]">
-      {/* Navigation Bar */}
-      <header className="sticky top-0 z-40 border-b border-[#e5ede7] bg-white/90 backdrop-blur-md dark:border-[#14261c] dark:bg-[#070e0a]/90">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-8 md:h-20">
-          <Brand />
+    // overflow-x-clip, not overflow-hidden: hidden would turn <main> into a scroll container and stop the sticky header
+    // and dock sticking. Styles: app/landing.css (.lp); "fit" makes the hero, live strip included, fill one screen.
+    <main id="top" className="landing-root lp fit min-h-screen overflow-x-clip">
+      <link rel="preconnect" href="https://fonts.googleapis.com" />
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+      <link rel="stylesheet" href={LANDING_FONTS} precedence="default" />
 
-          <nav className="hidden items-center gap-8 text-sm font-medium text-[#4f6358] md:flex dark:text-[#90a89b]" aria-label="Main navigation">
-            <a href="#how-it-works" className="transition hover:text-[#216b49] dark:hover:text-emerald-400">
-              How it works
+      {/* Header: a dark floating pill over the hero, with a scroll-progress line along its bottom */}
+      <div className="hdrW">
+        <div className="wrap">
+          <header className="hdr">
+            <a href="#top" className="hlogo" aria-label="Relive home">
+              {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing for next/image to optimise */}
+              <img src="/relive-logo-light.svg" alt="Relive" width={98} height={28} />
             </a>
-            <a href="#security" className="transition hover:text-[#216b49] dark:hover:text-emerald-400">
-              Security
-            </a>
-          </nav>
-
-          <div className="hidden items-center gap-3 md:flex">
-            <button
-              onClick={openLogin}
-              className="h-10 rounded-xl border border-[#d2ded6] px-4 text-sm font-semibold text-[#183b2f] transition hover:bg-[#f1f6f3] dark:border-[#1a3827] dark:text-white dark:hover:bg-[#0e2116]"
-            >
-              Log in
-            </button>
-            <button
-              type="button"
-              onClick={openLogin}
-              className="group inline-flex h-10 items-center gap-2 rounded-xl bg-[#216b49] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#155438] dark:bg-emerald-500 dark:text-[#07130c] dark:hover:bg-emerald-400"
-            >
-              Get started
-              <ArrowRight className="size-4 transition group-hover:translate-x-0.5" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2 md:hidden">
-            <button
-              onClick={() => setMenuOpen((value) => !value)}
-              className="grid size-9 place-items-center rounded-xl border border-[#d2ded6] text-[#4d6356] dark:border-[#1a3827] dark:text-[#a0b8ab]"
-              aria-label="Toggle navigation"
-              aria-expanded={menuOpen}
-            >
-              {menuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
-            </button>
-          </div>
-        </div>
-
-        {/* Mobile Navigation Drawer */}
-        {menuOpen && (
-          <div className="animate-in fade-in slide-in-from-top-2 duration-200 border-t border-[#e2ebe4] bg-white px-5 pb-5 pt-2 shadow-lg shadow-black/5 md:hidden dark:border-[#14261c] dark:bg-[#070e0a]">
-            <nav className="mx-auto flex max-w-7xl flex-col text-sm font-medium text-[#35483d] dark:text-[#c3d6cb]">
-              {[
-                ["#how-it-works", "How it works"],
-                ["#security", "Security"],
-              ].map(([href, label]) => (
-                <a
-                  key={href}
-                  href={href}
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center justify-between border-b border-[#eef3f0] py-3.5 dark:border-[#14261c]"
-                >
-                  {label}
-                  <ChevronRight className="size-4 text-[#9aaba1]" aria-hidden="true" />
-                </a>
-              ))}
-              <button
-                type="button"
-                onClick={openLogin}
-                className="mt-4 grid h-12 w-full place-items-center rounded-xl bg-[#216b49] text-sm font-semibold text-white transition hover:bg-[#155438] dark:bg-emerald-500 dark:text-[#07130c]"
-              >
-                Get started
-              </button>
-              <button
-                onClick={openLogin}
-                className="mt-2.5 h-12 w-full rounded-xl border border-[#d2ded6] text-sm font-semibold text-[#183b2f] transition hover:bg-[#f1f6f3] dark:border-[#1a3827] dark:text-white"
-              >
+            <nav className="nav" aria-label="Main navigation">
+              <a className="navl" href="#how-it-works">
+                How it works
+              </a>
+              <a className="navl" href="#security">
+                Security
+              </a>
+            </nav>
+            <div className="hbtns">
+              <button type="button" className="btn btnW hideS" onClick={openLogin}>
                 Log in
               </button>
-            </nav>
-          </div>
-        )}
-      </header>
-
-      {/* Hero: intro + concern form */}
-      {/* Fills exactly one screen below the 5rem header on desktop */}
-      <section className="relative overflow-hidden py-8 lg:flex lg:min-h-[calc(100svh-5rem)] lg:items-center lg:py-6">
-        {/* Glow ambient background accents */}
-        <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 size-[650px] rounded-full bg-emerald-400/10 blur-[120px] dark:bg-emerald-500/10" />
-
-        <div className="relative mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-8 px-4 sm:px-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-6 xl:items-stretch 2xl:max-w-[1500px]">
-          {/* Hero slides (text + photo, changing together) with the trust points under them. Left 60% on desktop, the form the
-              narrower 40%; full width above the form on phones and tablets */}
-          <HeroCarousel className="animate-in fade-in slide-in-from-bottom-3 min-w-0 duration-500 lg:self-stretch">
-            <ul className="mt-4 flex flex-col gap-2 text-xs font-medium text-[#3f5447] sm:text-[clamp(0.75rem,2cqw,0.9375rem)] lg:text-xs xl:text-[clamp(0.75rem,2cqw,0.9375rem)]">
-              {trust.map((item) => (
-                <li key={item} className="inline-flex items-center gap-1.5">
-                  <Check className="size-3.5 stroke-[3] text-emerald-600" aria-hidden="true" />
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </HeroCarousel>
-
-          {/* Concern form: every field optional; submitting starts the normal login/signup flow */}
-          <form
-            id="start"
-            onSubmit={(e) => {
-              e.preventDefault();
-              openLogin();
-            }}
-            className="animate-in fade-in slide-in-from-bottom-3 fill-mode-both delay-150 duration-500 relative scroll-mt-24 rounded-[22px] border border-[#d9e3d3] bg-white p-5 shadow-[0_10px_35px_rgba(28,62,44,0.06)] sm:px-6 sm:py-5 xl:flex xl:flex-col dark:border-[#162a1f] dark:bg-[#0c1a12]"
-          >
-            <span className="absolute -top-px left-7 h-[3px] w-12 rounded-full bg-[#8db66b]" aria-hidden="true" />
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-[10px] font-bold uppercase tracking-[1.5px] text-emerald-700 dark:text-emerald-400">Your starting point</p>
-              <span className="rounded-full border border-[#e7ecdf] bg-[#f2f5ee] px-2.5 py-0.5 text-[10px] text-[#63776b] dark:border-[#1a3827] dark:bg-[#07120b] dark:text-[#8ba295]">
-                Step 1 of 3
-              </span>
-            </div>
-
-            <fieldset className="mt-3">
-              <legend className="text-[17px] font-semibold tracking-tight text-[#183b2f] dark:text-white">What brings you to Relive today?</legend>
-              <p className="mt-0.5 text-xs text-[#63776b] dark:text-[#8ba295]">Choose what fits best. You do not need to have all the answers.</p>
-              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {concerns.map((option) => (
-                  <label
-                    key={option}
-                    className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[10px] border border-[#e0e7dc] px-3 py-2 text-xs font-medium leading-snug text-[#465a50] transition hover:border-[#b8cdb0] hover:bg-[#f7faf3] has-[:checked]:border-[#709e60] has-[:checked]:bg-[#edf5e7] has-[:checked]:text-[#183b2f] dark:border-[#1a3827] dark:text-[#c3d6cb] dark:hover:bg-[#0e2116] dark:has-[:checked]:border-emerald-500 dark:has-[:checked]:bg-emerald-950/40"
-                  >
-                    <input
-                      type="radio"
-                      name="concern"
-                      value={option}
-                      checked={concern === option}
-                      onChange={() => setConcern(option)}
-                      className="size-4 shrink-0 accent-emerald-700"
-                    />
-                    {option}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            <label htmlFor="concern-details" className="mt-3.5 block text-xs font-semibold text-[#183b2f] dark:text-white">
-              Tell us in your own words <span className="ml-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">Optional</span>
-            </label>
-            <textarea
-              id="concern-details"
-              rows={2}
-              value={concernDetails}
-              onChange={(e) => setConcernDetails(e.target.value)}
-              placeholder="For example: I want to close my debts, but I do not know which lender to approach first."
-              maxLength={800}
-              className="mt-1.5 block w-full resize-y rounded-[10px] border border-[#dce5d8] bg-white px-3.5 py-2.5 text-xs xl:min-h-16 xl:flex-1 leading-relaxed outline-none transition placeholder:text-[#a3b8ad] focus:border-emerald-500 focus:ring-3 focus:ring-emerald-100 dark:border-[#1e3829] dark:bg-[#07120b] dark:text-white dark:focus:ring-emerald-950"
-            />
-
-            <div className="mt-4 grid gap-2">
-              <button
-                type="submit"
-                className="group inline-flex h-11 w-full items-center justify-between rounded-[10px] bg-[#216b49] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#155438] dark:bg-emerald-500 dark:text-[#07130c] dark:hover:bg-emerald-400"
-              >
-                Start My Journey
-                <ArrowRight className="size-4 transition group-hover:translate-x-0.5" />
+              <button type="button" className="btn btnE" onClick={openLogin}>
+                Get started
+                <ArrowRight className="ico arw" size={16} aria-hidden="true" />
               </button>
-              <Link
-                href="/privacy-policy"
-                className="inline-flex items-center justify-center gap-1.5 text-xs text-[#465a50] underline-offset-4 hover:underline dark:text-[#a0b8ab]"
-              >
-                How my information is used
-                <Info className="size-3.5" aria-hidden="true" />
-              </Link>
             </div>
-          </form>
+            <span className="prog" aria-hidden="true" />
+          </header>
         </div>
-      </section>
+      </div>
 
-      {/* How it works */}
-      <section id="how-it-works" className="scroll-mt-20 border-t border-[#e5ece7] bg-white py-14 sm:py-20 dark:border-[#14261c] dark:bg-[#09150f]">
-        <div className="mx-auto max-w-7xl px-4 sm:px-8">
-          <div className="reveal max-w-2xl">
-            <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[1.5px] text-emerald-700 dark:text-emerald-400">
-              <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-              A practical path forward
-            </p>
-            <h2 className="mt-3 text-[28px] font-bold leading-tight tracking-[-0.02em] text-[#183b2f] sm:text-4xl dark:text-white">How Relive works</h2>
-            <p className="mt-3 text-sm leading-relaxed text-[#4f6358] sm:text-base dark:text-[#8ba295]">
-              From the first worry to a clear next step. No passwords, no unwanted agent calls, no hidden sign-ups.
-            </p>
-          </div>
+      <LandingHero
+        concern={concern}
+        onConcern={setConcern}
+        details={concernDetails}
+        onDetails={setConcernDetails}
+        onStart={openLogin}
+        summary={summary}
+      />
+      <HowItWorks />
+      <Security />
+      <FinalCta />
+      <LandingFooter />
 
-          {/* Numbered steps joined by a line: down the left on phones, across on larger screens */}
-          <ol className="mt-10 grid gap-8 sm:mt-12 md:grid-cols-3 md:gap-8">
-            {steps.map((step, i) => (
-              <li
-                key={step.title}
-                className="reveal relative pl-14 not-last:after:absolute not-last:after:-bottom-6 not-last:after:left-5 not-last:after:top-12 not-last:after:w-px not-last:after:bg-[#d5e2cd] md:pl-0 md:not-last:after:-right-4 md:not-last:after:bottom-auto md:not-last:after:left-14 md:not-last:after:top-5 md:not-last:after:h-px md:not-last:after:w-auto dark:not-last:after:bg-[#1a3827]"
-              >
-                <span className="absolute left-0 top-0 grid size-10 place-items-center rounded-full border border-[#cbdcc1] bg-[#edf3e6] text-sm font-semibold text-[#216b49] md:static dark:border-[#1e3829] dark:bg-emerald-950 dark:text-emerald-300">
-                  {i + 1}
-                </span>
-                <h3 className="text-base font-semibold text-[#183b2f] md:mt-5 dark:text-white">{step.title}</h3>
-                <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-[#5c7366] dark:text-[#8ba295]">{step.text}</p>
-              </li>
-            ))}
-          </ol>
-
-          <aside className="reveal mt-12 flex flex-col gap-5 rounded-2xl bg-[#163e2d] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8 dark:bg-[#0c1a12] dark:ring-1 dark:ring-[#1a3827]">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[1.5px] text-[#c4dba6]">One step at a time</p>
-              <p className="mt-2 max-w-2xl text-lg leading-snug text-[#f0f7e9] sm:text-xl">
-                You do not have to decide which lender to pay first today. <strong className="font-semibold text-[#d5e9b9]">Start by understanding your situation.</strong>
-              </p>
-            </div>
-            <a
-              href="#start"
-              className="group inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#d5e9b9] px-5 text-sm font-semibold text-[#193e29] transition hover:bg-[#e3f1ce]"
-            >
-              Let&rsquo;s get started
-              <ArrowRight className="size-4 transition group-hover:translate-x-0.5" aria-hidden="true" />
-            </a>
-          </aside>
+      {/* Dock: slides up once the hero has scrolled away (app/landing.css) */}
+      <div className="dockW">
+        <div className="dock">
+          <span className="ldot" aria-hidden="true" />
+          {summary?.totals.today ? (
+            <span>
+              <strong>{money(summary.totals.today.pos)}</strong> resolved today
+            </span>
+          ) : (
+            <span>No impact on your credit score</span>
+          )}
+          <button type="button" className="btn btnE" onClick={openLogin}>
+            Start My Journey
+            <ArrowRight className="ico arw" size={16} aria-hidden="true" />
+          </button>
         </div>
-      </section>
-
-      <ResolutionImpact />
-
-      {/* Security & privacy */}
-      <section id="security" className="scroll-mt-20 border-t border-[#e5ece7] py-14 sm:py-20 dark:border-[#14261c]">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 sm:px-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-center lg:gap-16">
-          <div className="reveal">
-            <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[1.5px] text-emerald-700 dark:text-emerald-400">
-              <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-              Security &amp; privacy
-            </p>
-            <h2 className="mt-3 text-balance text-[28px] font-bold leading-tight tracking-[-0.02em] text-[#183b2f] sm:text-4xl dark:text-white">
-              Your financial privacy is non-negotiable
-            </h2>
-            <p className="mt-3 max-w-md text-sm leading-relaxed text-[#4f6358] sm:text-base dark:text-[#8ba295]">
-              Debt is personal. Your report and what you tell us are used only to help you, and only with your permission.
-            </p>
-          </div>
-
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {privacyPoints.map(({ icon: Icon, title, text }) => (
-              <li key={title} className="reveal flex gap-3.5 rounded-2xl border border-[#e1e9e4] bg-white p-4 sm:p-5 dark:border-[#162a1f] dark:bg-[#0c1a12]">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#e9f1e2] text-[#216b49] dark:bg-emerald-950 dark:text-emerald-300">
-                  <Icon className="size-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-[#183b2f] dark:text-white">{title}</h3>
-                  <p className="mt-1 text-[13px] leading-relaxed text-[#5c7366] dark:text-[#8ba295]">{text}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="border-t border-[#e5ece7] bg-white dark:border-[#14261c] dark:bg-[#070e0a]">
-        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-8">
-          <div className="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
-            <div className="max-w-sm">
-              <Brand />
-              <p className="mt-3 text-sm leading-relaxed text-[#5c7366] dark:text-[#8ba295]">
-                Relive helps you understand your debt and find a practical way forward.
-              </p>
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium">
-                <a href={`mailto:${SUPPORT_EMAIL}`} className="text-[#216b49] hover:underline dark:text-emerald-400">
-                  {SUPPORT_EMAIL}
-                </a>
-                <a href={`tel:${SUPPORT_TEL}`} className="whitespace-nowrap text-[#216b49] hover:underline dark:text-emerald-400">
-                  {SUPPORT_PHONE}
-                </a>
-              </div>
-            </div>
-            <nav aria-label="Footer" className="grid grid-cols-2 gap-x-10 gap-y-2.5 text-sm text-[#4f6358] sm:flex sm:gap-8 dark:text-[#a0b8ab]">
-              <a href="#how-it-works" className="hover:text-[#216b49] dark:hover:text-emerald-400">How it works</a>
-              <a href="#security" className="hover:text-[#216b49] dark:hover:text-emerald-400">Security</a>
-              <Link href="/privacy-policy" className="hover:text-[#216b49] dark:hover:text-emerald-400">Privacy Policy</Link>
-              <Link href="/terms-conditions" className="hover:text-[#216b49] dark:hover:text-emerald-400">Terms of Service</Link>
-            </nav>
-          </div>
-          <div className="mt-8 flex flex-col gap-3 border-t border-[#eef3f0] pt-6 text-xs text-[#6e8577] md:flex-row md:justify-between dark:border-[#14261c] dark:text-[#8ba295]">
-            <p>© 2026 Relive Inc. All rights reserved.</p>
-            <p className="max-w-xl md:text-right">
-              Relive does not guarantee a settlement, reduced dues or a score increase. Any arrangement needs your lender&rsquo;s approval.
-            </p>
-          </div>
-        </div>
-      </footer>
+      </div>
 
       {/* Auth / OTP Modal: clicking the backdrop does nothing; only the Close button (or success) closes it */}
       {loginOpen && (
@@ -709,13 +430,13 @@ export default function Home() {
                     />
                     <span className="text-xs leading-5 text-[#3f5447] dark:text-[#a0b8ab]">
                       I agree to the{" "}
-                      <Link href="/terms-conditions" target="_blank" className="font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400">
+                      <a href="/terms-conditions" target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400">
                         Terms of Use
-                      </Link>{" "}
+                      </a>{" "}
                       and{" "}
-                      <Link href="/privacy-policy" target="_blank" className="font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400">
+                      <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400">
                         Privacy Policy
-                      </Link>
+                      </a>
                       , and consent to Relive fetching my credit report and contacting me.
                     </span>
                   </label>

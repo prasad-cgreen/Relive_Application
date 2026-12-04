@@ -23,6 +23,13 @@ const eslintConfig = defineConfig([
       "react-hooks/set-state-in-effect": "off",
     },
   },
+  {
+    rules: {
+      // next/link's client-side navigation is broken in the deployed vinext build ("RSC prefetch setup error: f is not
+      // a function"; a click does nothing), so pages link to each other with plain <a> (a full page load).
+      "@next/next/no-html-link-for-pages": "off",
+    },
+  },
 ]);
 
 export default eslintConfig;

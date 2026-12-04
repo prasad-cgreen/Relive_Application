@@ -1,15 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { api } from "../lib/api";
 
-type PeriodTotal = { amount: number; accounts: number };
-/** GET /public/collections: CGreen's latest payments and totals. Masked names ("Ka••••"), no loan numbers or lenders. */
-type CollectionsSummary = {
-  feed: { maskedName: string | null; product: string; amount: number; collectedAt: string }[];
-  totals: { today: PeriodTotal; month: PeriodTotal; year: PeriodTotal };
+/** POS resolved in a period, and the accounts it came from. */
+type PeriodTotal = { pos: number; accounts: number };
+type Payment = { maskedName: string | null; product: string; amount: number; collectedAt: string };
+/** GET /public/collections: CGreen's latest payments and resolved POS. Masked names ("Ka••••"), no loan numbers or lenders. */
+export type CollectionsSummary = {
+  feed: Payment[];
+  /** null = not known yet (shown as "—"). */
+  totals: { today: PeriodTotal | null; month: PeriodTotal | null; year: PeriodTotal | null; all: PeriodTotal | null };
 };
+/** undefined = still loading; null = unavailable (not configured, or CGreen's database unreachable). */
+export type LiveSummary = CollectionsSummary | null | undefined;
 
 const REFRESH_MS = 15_000; // matches the API's 15 s cache: polling faster shows nothing new
 
@@ -20,7 +25,7 @@ function financialYear(now: Date) {
   return `FY ${fy}-${String(fy + 1).slice(-2)}`;
 }
 
-const money = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+export const money = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
 const shortMoney = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : money(n));
 
 function timeAgo(at: string, now: Date) {
@@ -31,82 +36,209 @@ function timeAgo(at: string, now: Date) {
   return new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 }
 
-/** "Resolution in action" on the landing page: the latest payments collected and the totals for today, this month and this financial year. */
-export function ResolutionImpact() {
-  const [summary, setSummary] = useState<CollectionsSummary | null>(null);
-
+/** The live figures, refreshed every 15 s. A failed refresh keeps the last figures on screen. */
+export function useCollections() {
+  const [summary, setSummary] = useState<LiveSummary>();
   useEffect(() => {
-    // A failed refresh keeps the last figures on screen: the feed's "x min ago" still tells how fresh they are.
-    const load = () => api.get<{ summary: CollectionsSummary | null }>("/public/collections").then(({ data }) => data.summary && setSummary(data.summary)).catch(() => undefined);
+    const load = () =>
+      api
+        .get<{ summary: CollectionsSummary | null }>("/public/collections")
+        .then(({ data }) => setSummary((last) => data.summary ?? last ?? null))
+        .catch(() => setSummary((last) => last ?? null));
     void load();
     const timer = setInterval(load, REFRESH_MS);
     return () => clearInterval(timer);
   }, []);
+  return summary;
+}
 
-  // Until figures arrive (loading, not configured, or CGreen's database unreachable) the section shows placeholders,
-  // never stale or made-up numbers.
-  const now = new Date();
-  const cards = [
+/** `target`, counted up to (easing out) from the last value shown whenever it changes; reduced motion jumps straight there. */
+function useCountUp(target: number | undefined) {
+  const [shown, setShown] = useState<number>();
+  const from = useRef(0);
+  useEffect(() => {
+    if (target === undefined) return;
+    const start = from.current;
+    from.current = target;
+    const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1200;
+    const t0 = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const progress = duration ? Math.min(1, (now - t0) / duration) : 1;
+      setShown(start + (target - start) * (1 - (1 - progress) ** 3));
+      if (progress < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
+  return shown;
+}
+
+/** Counts rises of `amount` (newly resolved POS) and the latest amount added. Counted while rendering: the first figure is not a rise. */
+function useRises(amount: number | undefined) {
+  const [seen, setSeen] = useState({ amount, rises: 0, added: 0 });
+  if (amount !== seen.amount) {
+    // A drop is the day rolling over, not a resolution.
+    const added = seen.amount !== undefined && amount !== undefined && amount > seen.amount ? amount - seen.amount : 0;
+    setSeen({ amount, rises: seen.rises + (added ? 1 : 0), added: added || seen.added });
+  }
+  return seen;
+}
+
+const paymentKey = (p: Payment) => `${p.collectedAt}|${p.amount}|${p.maskedName}`;
+
+/** One cell per character; a digit's cell slides its 0-9 column to the digit. Keyed from the right, like a real odometer. */
+function Odometer({ text, ready }: { text: string; ready: boolean }) {
+  return (
+    <div className="odo" aria-hidden="true">
+      {[...text].map((ch, i) => {
+        const digit = ch >= "0" && ch <= "9";
+        return (
+          <span key={text.length - i} className={digit ? `oc n${ready ? ch : 0}` : "oc sep"}>
+            <span className="ocol">
+              <span>{digit ? 0 : ch}</span>
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => (
+                <span key={d}>{d}</span>
+              ))}
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function TodayCard({ today }: { today: PeriodTotal | null | undefined }) {
+  const rise = useRises(today?.pos);
+  // The counter shows the figure at zero first, then rolls up to it.
+  const hasFigure = today != null;
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!hasFigure) return;
+    const timer = setTimeout(() => setReady(true), 400);
+    return () => clearTimeout(timer);
+  }, [hasFigure]);
+  const text = today ? money(today.pos) : "—";
+  return (
+    <div className="fl fl2">
+      <p className="plabel">
+        <span className="ldot" aria-hidden="true" />
+        POS resolved today
+      </p>
+      {/* Re-mounted (key) on each rise, so the "+₹" floats up every time. */}
+      {rise.rises > 0 && (
+        <span key={rise.rises} className="plus" aria-hidden="true">
+          +{money(rise.added)}
+        </span>
+      )}
+      <p className="vh">{text} POS resolved today</p>
+      <Odometer text={text} ready={ready} />
+      <p className="psub">
+        <strong>{today ? today.accounts.toLocaleString("en-IN") : "—"}</strong> {today?.accounts === 1 ? "account" : "accounts"}
+      </p>
+    </div>
+  );
+}
+
+const waiting = (summary: LiveSummary) => (summary === undefined ? "Loading live payments…" : "Live payments will appear here shortly.");
+
+/**
+ * The two cards floating on the hero's picture deck: the latest payment and the POS resolved today. Always shown, like the strip:
+ * "—" and a short note until figures arrive, never made-up numbers.
+ */
+export function LiveCards({ summary }: { summary: LiveSummary }) {
+  const last = summary?.feed[0];
+  return (
+    <>
+      <div className="fl fl1">
+        <span className="av" aria-hidden="true">
+          {last?.maskedName?.[0] ?? <Check size={16} strokeWidth={3} />}
+        </span>
+        {last ? (
+          // Re-mounted (key) for each new payment, so it pops in.
+          <div key={paymentKey(last)} className="sx" style={{ minWidth: 0 }}>
+            <p className="fl1t">
+              <strong>{last.maskedName ?? "A customer"}</strong> paid <strong>{money(last.amount)}</strong>
+            </p>
+            <p className="fl1s">
+              {last.product} · {timeAgo(last.collectedAt, new Date())}
+            </p>
+          </div>
+        ) : (
+          <div style={{ minWidth: 0 }}>
+            <p className="fl1t">
+              <strong>Latest payment</strong>
+            </p>
+            <p className="fl1s">{waiting(summary)}</p>
+          </div>
+        )}
+        <span className="ldot fdot" aria-hidden="true" />
+      </div>
+      <TodayCard today={summary?.totals.today} />
+    </>
+  );
+}
+
+function Stat({ label, total }: { label: string; total: PeriodTotal | null | undefined }) {
+  const shown = useCountUp(total?.pos);
+  return (
+    <div>
+      <p className="slab">{label}</p>
+      <p className="sval dsp">{total && shown !== undefined ? shortMoney(shown) : "—"}</p>
+    </div>
+  );
+}
+
+/**
+ * "Resolution in action": the strip along the bottom of the hero, with the POS resolved today, this month, this
+ * financial year and till date, and the latest payments scrolling past. Until figures arrive (loading, not configured,
+ * or CGreen's database unreachable) it shows "—" placeholders, never made-up numbers.
+ */
+export function LiveStrip({ summary }: { summary: LiveSummary }) {
+  const feed = summary?.feed ?? [];
+  // The feed is short (a few rows): repeat it so one copy outruns the strip, then twice for a seamless loop.
+  const copy = feed.length ? Array.from({ length: Math.ceil(8 / feed.length) }, () => feed).flat() : [];
+  const stats = [
     ["Today", summary?.totals.today],
-    ["This month / MTD", summary?.totals.month],
-    [`${financialYear(now)} / YTD`, summary?.totals.year],
+    ["This month", summary?.totals.month],
+    [financialYear(new Date()), summary?.totals.year],
+    ["Till date", summary?.totals.all],
   ] as const;
 
   return (
-    <section id="resolutions" className="scroll-mt-20 border-t border-[#e5ece7] bg-white py-14 sm:py-20 dark:border-[#14261c] dark:bg-[#09150f]">
-      <div className="mx-auto max-w-7xl px-4 sm:px-8">
-        <div className="reveal">
-          <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[1.5px] text-emerald-700 dark:text-emerald-400">
-            <Check className="size-4" aria-hidden="true" />
-            Resolution in action
-          </p>
-          <h2 className="mt-3 text-[28px] font-bold leading-tight tracking-[-0.02em] text-[#183b2f] sm:text-4xl dark:text-white">Progress, as it is confirmed.</h2>
+    <div className="strip">
+      <div className="wrap stripIn">
+        <p className="live">
+          <span className="ldot" aria-hidden="true" />
+          Resolution in action · Live
+        </p>
+        <div className="sfix">
+          {stats.map(([label, total]) => (
+            <Stat key={label} label={label} total={total} />
+          ))}
         </div>
-
-        <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-          <div className="reveal">
-            <ul className="divide-y divide-[#e5ece7] rounded-2xl border border-[#e1e9e4] bg-white px-5 dark:divide-[#162a1f] dark:border-[#162a1f] dark:bg-[#0c1a12]">
-              {!summary?.feed.length && <li className="py-5 text-sm text-[#5c7366] dark:text-[#8ba295]">Live payments will appear here shortly.</li>}
-              {summary?.feed.map((row, index) => (
-                <li key={`${index}-${row.collectedAt}`} className="flex items-center gap-3.5 py-5">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#e9f1e2] text-sm font-semibold text-[#216b49]" aria-hidden="true">
-                    {row.maskedName?.[0] ?? <Check className="size-4" />}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm text-[#5c7366] dark:text-[#8ba295]">
-                      {row.maskedName && <><span className="font-semibold text-[#183b2f] dark:text-white">{row.maskedName}</span> · </>}
-                      {row.maskedName ? row.product : <span className="font-semibold text-[#183b2f] dark:text-white">{row.product}</span>}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-[#5c7366] dark:text-[#8ba295]">Payment collected</p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-base font-bold text-[#183b2f] dark:text-white">{money(row.amount)}</p>
-                    <p className="mt-0.5 text-[11px] text-[#5c7366] dark:text-[#8ba295]">{timeAgo(row.collectedAt, now)}</p>
-                  </div>
-                </li>
+        {copy.length ? (
+          <div className="mq" aria-hidden="true">
+            <div className="mqT">
+              {[...copy, ...copy].map((row, i) => (
+                <span key={i} className="tkt">
+                  <span className="tav">{row.maskedName?.[0] ?? <Check size={13} strokeWidth={3} />}</span>
+                  {row.maskedName ? (
+                    <>
+                      <strong>{row.maskedName}</strong> paid
+                    </>
+                  ) : (
+                    "Paid"
+                  )}{" "}
+                  <span className="amt">{money(row.amount)}</span> · {row.product}
+                </span>
               ))}
-            </ul>
-            <p className="mt-3 text-[11px] text-[#6e8577] dark:text-[#8ba295]">Latest payments collected by CGreen. Names are masked; loan numbers and lenders are never shown.</p>
+            </div>
           </div>
-
-          <div className="reveal">
-            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {cards.map(([label, total]) => (
-                <li key={label} className="rounded-2xl border border-[#e1e9e4] bg-[#f5f8f2] p-4 dark:border-[#162a1f] dark:bg-[#0c1a12]">
-                  <p className="text-[10px] font-bold uppercase tracking-[1.2px] text-[#5c7366] dark:text-[#8ba295]">{label}</p>
-                  <p className="mt-3 text-2xl font-bold tracking-tight text-[#183b2f] dark:text-white">{total ? shortMoney(total.amount) : "—"}</p>
-                  <p className="mt-1 text-xs text-[#5c7366] dark:text-[#8ba295]">collected</p>
-                  <p className="mt-3 text-[11px] text-[#5c7366] dark:text-[#8ba295]">
-                    <strong className="font-semibold text-[#183b2f] dark:text-white">{total ? total.accounts.toLocaleString("en-IN") : "—"}</strong>{" "}
-                    {total?.accounts === 1 ? "account" : "accounts"}
-                  </p>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-[11px] text-[#6e8577] dark:text-[#8ba295]">Live from CGreen&apos;s collections · IST · financial year from 1 April.</p>
-          </div>
-        </div>
+        ) : (
+          <p className="lnote">{waiting(summary)}</p>
+        )}
       </div>
-    </section>
+    </div>
   );
 }

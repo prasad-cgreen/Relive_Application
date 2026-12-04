@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import type { ComponentType } from "react";
 import { LEGAL } from "../lib/legal";
@@ -20,19 +19,19 @@ export function LegalPage({ title, intro, sections }: LegalPageProps) {
     <main className="min-h-screen bg-white text-[#183b2f] dark:bg-[#070e0a] dark:text-[#f0fdf4]">
       <header className="sticky top-0 z-10 border-b border-[#e5ede7] bg-white/90 backdrop-blur-md dark:border-[#14261c] dark:bg-[#070e0a]/90">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:h-20 sm:px-8">
-          <Link href="/" aria-label="Relive home">
+          <a href="/" aria-label="Relive home">
             {/* eslint-disable-next-line @next/next/no-img-element -- static SVG */}
             <img src="/relive-logo.svg" alt="Relive" width={112} height={32} className="h-7 w-auto sm:h-8 dark:hidden" />
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/relive-logo-light.svg" alt="Relive" width={112} height={32} className="hidden h-7 w-auto sm:h-8 dark:block" />
-          </Link>
+          </a>
           <div className="flex items-center gap-3">
-            <Link
+            <a
               href="/"
               className="hidden rounded-full bg-[#216b49] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1b5a3d] sm:inline-flex dark:bg-emerald-500 dark:text-[#04130b] dark:hover:bg-emerald-400"
             >
               Get started
-            </Link>
+            </a>
           </div>
         </div>
       </header>
@@ -40,9 +39,9 @@ export function LegalPage({ title, intro, sections }: LegalPageProps) {
       {/* Breadcrumb */}
       <div className="border-b border-[#e5ede7] bg-[#f4f8f1] dark:border-[#14261c] dark:bg-[#0a160f]">
         <nav aria-label="Breadcrumb" className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-4 text-sm font-semibold sm:px-8">
-          <Link href="/" className="text-[#216b49] hover:underline dark:text-emerald-400">
+          <a href="/" className="text-[#216b49] hover:underline dark:text-emerald-400">
             Home
-          </Link>
+          </a>
           <ChevronRight className="size-3.5 text-[#8aa395]" aria-hidden="true" />
           <span aria-current="page" className="text-[#183b2f] dark:text-white">
             {title}

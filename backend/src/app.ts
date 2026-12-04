@@ -65,8 +65,8 @@ app.get("/health", async (_req, res) => {
   res.json({ status: "ok", services: { api: "ok", productionDatabase: "ok", auditDatabase: "ok" }, providers: { otp: env.OTP_PROVIDER, pan: env.PAN_PROVIDER, bureau: env.BUREAU_PROVIDER } });
 });
 
-// Landing page "Resolution in action": CGreen's latest payments and totals, live from its collections database.
-// { summary: null } = not configured or unreachable right now; the page then hides the section.
+// Landing page "Resolution in action": CGreen's latest payments and resolved POS, live from its collections database.
+// { summary: null } = not configured or unreachable right now; the page then shows "—" placeholders.
 app.get("/api/v1/public/collections", async (_req, res) => {
   try {
     res.json({ summary: await collectionsSummary() });
