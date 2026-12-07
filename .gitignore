@@ -8,3 +8,11 @@ coverage/
 .DS_Store
 # User exports hold personal data (full mobile numbers): never commit them
 backend/exports/
+
+# Data exports (payments, dossiers): never commit them
+*.xlsx
+# Design mock-ups kept locally, outside the repo
+/Relive_Hero_Live_Options.html
+/Relive_Landing_Options.html
+/Relive_Landing_Preview.html
+/Relive_Live_Bar_Demo.html

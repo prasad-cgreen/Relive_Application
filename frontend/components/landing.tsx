@@ -5,7 +5,7 @@ import { ArrowRight, Check, CircleCheck, FileSearch, Lock, Phone, ShieldCheck, U
 import { SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_TEL } from "../lib/contact";
 import { LiveCards, LiveStrip, type LiveSummary } from "./resolution-impact";
 
-// The landing page's sections (styles: app/landing.css), from the design in Relive_Landing_Preview.html.
+// The landing page's sections (styles: app/landing.css).
 
 // Same list the backend accepts (CONCERN_OPTIONS in @relive/shared); the answers personalise the dashboard summary.
 const CONCERNS = [
