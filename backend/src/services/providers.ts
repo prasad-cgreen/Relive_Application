@@ -290,8 +290,11 @@ async function smartpingSendOtp(mobile: string, otp: string, corelationId: strin
 
 // OTP calls never retry: a retried send texts the user twice, a retried verify can burn the OTP.
 export const providers = {
-  /** `otp` is set when Relive checks the code itself (mock, Smartping); IndiConnect checks it on its side (providerRef). */
-  sendOtp: (userId: string, mobile: string, scenario: MockScenario, transactionId: string) => execute({
+  /**
+   * `otp` is set when Relive checks the code itself (mock, Smartping); IndiConnect checks it on its side (providerRef).
+   * `userId` (both OTP calls): the customer, for api_transactions; none for a merchant's login OTP.
+   */
+  sendOtp: (userId: string | undefined, mobile: string, scenario: MockScenario, transactionId: string) => execute({
     provider: live("otp") ? "INDICONNECT" : env.OTP_PROVIDER === "smartping" ? "SMARTPING" : "MOCK_OTP", operation: "SEND_OTP", userId, retries: 0,
     timeoutMs: env.OTP_PROVIDER === "smartping" ? SMS_TIMEOUT_MS + 1_000 : undefined,
     action: async (attempt): Promise<{ providerRef: string | null; otp: string | null }> => {
@@ -304,7 +307,7 @@ export const providers = {
       return { providerRef: null, otp: env.OTP_MOCK_CODE };
     },
   }),
-  verifyOtp: (userId: string, requestId: string, otp: string) => execute({
+  verifyOtp: (userId: string | undefined, requestId: string, otp: string) => execute({
     provider: "INDICONNECT", operation: "VERIFY_OTP", userId, retries: 0,
     action: () => indiconnectApi.verifyOtp(requestId, otp),
   }),

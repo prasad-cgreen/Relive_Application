@@ -1,59 +1,310 @@
 import QRCode from "qrcode";
-import type { referralSchema } from "@relive/shared";
+import { PAMPHLET_LIMIT, type referralSchema } from "@relive/shared";
 import type { z } from "zod";
 import { production } from "../database/clients.js";
+import type { PartnerKind } from "../generated/production/client.js";
 import { decrypt, encrypt, hashMobile } from "../lib/crypto.js";
 import { HttpError } from "../lib/errors.js";
 import { writeAudit } from "./audit.js";
 import { reverseGeocode } from "./geocode.js";
 
-/**
- * An agent's QR code link: the landing page opens the login with the agent locked in as the referrer. It carries the
- * agent's id, not their mobile number, so sharing the link doesn't share the number.
- */
-export const referralLink = (site: string, agentId: string) => `${site.replace(/\/+$/, "")}/?login=1&ref=${agentId}`;
-export const QR_OPTIONS = { width: 800, margin: 2 };
-/** The agent's QR code as a PNG data URL (shown and downloaded on the admin page). */
-export const agentQr = (site: string, agentId: string) => QRCode.toDataURL(referralLink(site, agentId), QR_OPTIONS);
+// Referral partners (agents and merchants) live in the agents table. Design: docs/referral-database-design.md.
 
-/** Adds an agent, or renames and reactivates the agent with that number. */
-export function saveAgent(name: string, mobile: string) {
+/**
+ * A partner's QR code link: the landing page opens the login with the partner locked in as the referrer. It carries the
+ * partner's id (and a pamphlet's, &qr=), never their mobile number. The default QR code's link has no &qr=, like every
+ * code printed before pamphlets existed; those count against the default QR code.
+ */
+export const referralLink = (site: string, agentId: string, qrCodeId?: string) =>
+  `${site.replace(/\/+$/, "")}/?login=1&ref=${agentId}${qrCodeId ? `&qr=${qrCodeId}` : ""}`;
+export const QR_OPTIONS = { width: 800, margin: 2 };
+/** A QR code as a PNG data URL (shown and downloaded on the admin and merchant pages). */
+export const agentQr = (site: string, agentId: string, qrCodeId?: string) => QRCode.toDataURL(referralLink(site, agentId, qrCodeId), QR_OPTIONS);
+
+/**
+ * Adds a partner with its default QR code, or renames, reactivates and unarchives the partner with that number: same
+ * row and id, so its history reconnects. No kind keeps the current one (a new partner is an AGENT). `publicPhone`: the
+ * number a merchant prints on their pamphlets; none keeps the current one.
+ */
+export function saveAgent(name: string, mobile: string, kind?: PartnerKind, publicPhone?: string) {
   const mobileHash = hashMobile(mobile);
   return production.agent.upsert({
     where: { mobileHash },
-    create: { name, mobileHash, mobileLast4: mobile.slice(-4), mobileEncrypted: encrypt(mobile) },
-    update: { name, active: true },
+    create: {
+      name, kind, mobileHash, mobileLast4: mobile.slice(-4), mobileEncrypted: encrypt(mobile), publicPhone,
+      qrCodes: { create: { label: "Default", isDefault: true } },
+    },
+    update: { name, active: true, archivedAt: null, ...(kind && { kind }), ...(publicPhone && { publicPhone }) },
   });
 }
 
 /**
- * Every agent, newest first, with the users they referred: referrals made with the agent's number since they were added
- * as an agent (earlier ones, from when the number was an ordinary user's, don't count), and how many came via their QR.
+ * What a customer may see of the partner whose QR code they scanned. An agent's number is their referral code, printed
+ * on their card, so it is shown. A merchant's is the number they sign in with: private, so only their name.
+ */
+export const publicPartner = (partner: { kind: PartnerKind; name: string; mobileEncrypted: string }) =>
+  partner.kind === "AGENT" ? { name: partner.name, mobile: decrypt(partner.mobileEncrypted) } : { name: partner.name };
+
+/** Sets (or, with null, removes) the contact number a merchant prints on their pamphlets. False: no such merchant. */
+export async function setPublicPhone(partnerId: string, publicPhone: string | null) {
+  const { count } = await production.agent.updateMany({ where: { id: partnerId, kind: "MERCHANT", archivedAt: null }, data: { publicPhone } });
+  return count > 0;
+}
+
+/**
+ * Removes a partner. One with no scans or referrals is deleted, with its unused QR codes. One with history is archived
+ * instead (the database refuses that delete), so its analytics stay; adding the number again brings it back. Null: no
+ * such partner, or already archived.
+ */
+export async function removeAgent(id: string) {
+  const agent = await production.agent.findFirst({ where: { id, archivedAt: null }, select: { mobileLast4: true, kind: true } });
+  if (!agent) return null;
+  try {
+    await production.agent.delete({ where: { id } });
+    return { ...agent, archived: false };
+  } catch (error) {
+    if ((error as { code?: string }).code !== "P2003") throw error; // P2003: a scan or referral refers to it
+    await production.agent.update({ where: { id }, data: { archivedAt: new Date(), active: false } });
+    return { ...agent, archived: true };
+  }
+}
+
+const status = (agent: { active: boolean; archivedAt: Date | null }) => (agent.archivedAt ? "ARCHIVED" : agent.active ? "ACTIVE" : "INACTIVE");
+
+/**
+ * Every agent and merchant, newest first (archived ones too: the page hides them by default), with scans and the
+ * customers credited to them (referrals.partner_id): how many came via a QR code and how many completed onboarding.
  */
 export async function listAgents() {
   const [agents, counts] = await Promise.all([
     production.agent.findMany({ orderBy: { createdAt: "desc" } }),
-    production.$queryRaw<{ id: string; referrals: number; via_qr: number }[]>`
-      SELECT a.id::text AS id, count(*)::int AS referrals, (count(*) FILTER (WHERE r.source = 'QR'))::int AS via_qr
-      FROM agents a JOIN referrals r ON r.agent_mobile_hash = a.mobile_hash AND r.created_at >= a.created_at
-      GROUP BY a.id`,
+    production.$queryRaw<{ id: string; scans: number; unique_scans: number; referrals: number; via_qr: number; onboarded: number }[]>`
+      WITH s AS (
+        SELECT partner_id, count(*)::int AS scans, count(DISTINCT coalesce(device_id, user_id, id))::int AS unique_scans
+        FROM referral_visits GROUP BY partner_id
+      ), r AS (
+        SELECT partner_id, count(*)::int AS referrals, (count(*) FILTER (WHERE source = 'QR'))::int AS via_qr,
+               (count(*) FILTER (WHERE onboarding_completed_at IS NOT NULL))::int AS onboarded
+        FROM referral_journeys WHERE referral_id IS NOT NULL AND partner_id IS NOT NULL GROUP BY partner_id
+      )
+      SELECT a.id::text AS id, coalesce(s.scans, 0) AS scans, coalesce(s.unique_scans, 0) AS unique_scans,
+             coalesce(r.referrals, 0) AS referrals, coalesce(r.via_qr, 0) AS via_qr, coalesce(r.onboarded, 0) AS onboarded
+      FROM agents a LEFT JOIN s ON s.partner_id = a.id LEFT JOIN r ON r.partner_id = a.id`,
   ]);
   const byAgent = new Map(counts.map((row) => [row.id, row]));
-  return agents.map((agent) => ({
-    id: agent.id, name: agent.name, mobile: decrypt(agent.mobileEncrypted), active: agent.active,
-    referrals: byAgent.get(agent.id)?.referrals ?? 0, viaQr: byAgent.get(agent.id)?.via_qr ?? 0, createdAt: agent.createdAt.toISOString(),
-  }));
+  return agents.map((agent) => {
+    const row = byAgent.get(agent.id);
+    return {
+      id: agent.id, name: agent.name, kind: agent.kind, mobile: decrypt(agent.mobileEncrypted), publicPhone: agent.publicPhone,
+      active: agent.active, status: status(agent),
+      scans: row?.scans ?? 0, uniqueScans: row?.unique_scans ?? 0, referrals: row?.referrals ?? 0, viaQr: row?.via_qr ?? 0,
+      onboarded: row?.onboarded ?? 0, createdAt: agent.createdAt.toISOString(), archivedAt: agent.archivedAt?.toISOString() ?? null,
+    };
+  });
+}
+
+/**
+ * One partner's numbers: totals, each QR code, and the latest 50 customers credited to them, masked (first letter of the
+ * name, last 4 digits of the mobile). Reads only scan counts and the masked view: what a merchant may see of their own.
+ * Signed in (mobileVerified) counts new customers only: people who weren't registered with Relive when they signed in
+ * on one of this partner's scans. Customers who were (returningCustomers) are counted apart; they are never credited
+ * (firstTouch), so they never show up in registrations either.
+ */
+export async function partnerPerformance(partnerId: string) {
+  const [[totals], qrCodes, recent] = await Promise.all([
+    production.$queryRaw<{ scans: number; unique_scans: number; mobile_verified: number; returning_customers: number; registrations: number; onboarded: number }[]>`
+      WITH signed_in AS (
+        SELECT bool_or(p.created_at IS NULL OR p.created_at >= v.mobile_verified_at) AS new_customer
+        FROM referral_visits v LEFT JOIN user_profiles p ON p.user_id = v.user_id
+        WHERE v.partner_id = ${partnerId}::uuid AND v.mobile_verified_at IS NOT NULL
+        GROUP BY coalesce(v.user_id, v.id)
+      )
+      SELECT
+        (SELECT count(*)::int FROM referral_visits WHERE partner_id = ${partnerId}::uuid) AS scans,
+        (SELECT count(DISTINCT coalesce(device_id, user_id, id))::int FROM referral_visits WHERE partner_id = ${partnerId}::uuid) AS unique_scans,
+        (SELECT (count(*) FILTER (WHERE new_customer))::int FROM signed_in) AS mobile_verified,
+        (SELECT (count(*) FILTER (WHERE NOT new_customer))::int FROM signed_in) AS returning_customers,
+        (SELECT count(*)::int FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid) AS registrations,
+        (SELECT count(*)::int FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid AND referral_status = 'COMPLETED') AS onboarded`,
+    production.$queryRaw<{ id: string; label: string; is_default: boolean; created_at: Date; scans: number; unique_scans: number; registrations: number; onboarded: number }[]>`
+      WITH v AS (
+        SELECT qr_code_id, count(*)::int AS scans, count(DISTINCT coalesce(device_id, user_id, id))::int AS unique_scans
+        FROM referral_visits WHERE partner_id = ${partnerId}::uuid GROUP BY qr_code_id
+      ), r AS (
+        SELECT qr_code_id, count(*)::int AS registrations, (count(*) FILTER (WHERE referral_status = 'COMPLETED'))::int AS onboarded
+        FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid GROUP BY qr_code_id
+      )
+      SELECT q.id::text AS id, q.label, q.is_default, q.created_at, coalesce(v.scans, 0) AS scans, coalesce(v.unique_scans, 0) AS unique_scans,
+             coalesce(r.registrations, 0) AS registrations, coalesce(r.onboarded, 0) AS onboarded
+      FROM qr_codes q LEFT JOIN v ON v.qr_code_id = q.id LEFT JOIN r ON r.qr_code_id = q.id
+      WHERE q.partner_id = ${partnerId}::uuid AND q.archived_at IS NULL
+      ORDER BY q.is_default DESC, q.created_at`,
+    production.$queryRaw<{ pan_completed_at: Date; customer_initial: string | null; customer_mobile_last4: string; qr_label: string | null; source: string; referral_status: string }[]>`
+      SELECT pan_completed_at, customer_initial, customer_mobile_last4, qr_label, source::text, referral_status
+      FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid
+      ORDER BY pan_completed_at DESC LIMIT 50`,
+  ]);
+  return {
+    totals: {
+      scans: totals!.scans, uniqueScans: totals!.unique_scans, mobileVerified: totals!.mobile_verified,
+      returningCustomers: totals!.returning_customers, registrations: totals!.registrations, onboarded: totals!.onboarded,
+    },
+    qrCodes: qrCodes.map((q) => ({
+      id: q.id, label: q.label, isDefault: q.is_default, createdAt: q.created_at.toISOString(),
+      scans: q.scans, uniqueScans: q.unique_scans, registrations: q.registrations, onboarded: q.onboarded,
+    })),
+    recent: recent.map((r) => ({
+      registeredAt: r.pan_completed_at.toISOString(), initial: r.customer_initial ?? "", mobileLast4: r.customer_mobile_last4,
+      qrLabel: r.qr_label, source: r.source, status: r.referral_status,
+    })),
+  };
+}
+
+/** A merchant's new QR pamphlet. Labels are unique per partner among undeleted ones, ignoring case (the database checks). */
+export async function createPamphlet(partnerId: string, label: string) {
+  if ((await production.qrCode.count({ where: { partnerId, archivedAt: null } })) >= PAMPHLET_LIMIT) {
+    throw new HttpError(409, "PAMPHLET_LIMIT", `You can have up to ${PAMPHLET_LIMIT} QR codes`);
+  }
+  try {
+    return await production.qrCode.create({ data: { partnerId, label }, select: { id: true, label: true } });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") throw new HttpError(409, "PAMPHLET_LABEL_TAKEN", "You already have a QR code with this label");
+    throw error;
+  }
+}
+
+/**
+ * Deletes one of a merchant's pamphlets. An unused one goes for good; one with scans or referrals is archived (the
+ * database refuses that delete), so its past numbers stay in the totals. Either way its label is free again, and copies
+ * already printed still work: their scans count on the main QR code. Null: no such pamphlet of this partner.
+ */
+export async function deletePamphlet(partnerId: string, id: string) {
+  const qr = await production.qrCode.findFirst({ where: { id, partnerId, archivedAt: null }, select: { isDefault: true } });
+  if (!qr) return null;
+  if (qr.isDefault) throw new HttpError(409, "QR_DEFAULT", "Your main QR code can't be deleted");
+  try {
+    await production.qrCode.delete({ where: { id } });
+    return { archived: false };
+  } catch (error) {
+    if ((error as { code?: string }).code !== "P2003") throw error; // P2003: a scan or referral refers to it
+    await production.qrCode.update({ where: { id }, data: { archivedAt: new Date() } });
+    return { archived: true };
+  }
+}
+
+// ---- QR scans (referral_visits): recorded in the background; nothing here may ever block a customer ----
+
+export type Visit = { visitId: string; deviceId?: string; partnerId: string; qrCodeId?: string };
+
+/**
+ * Records a QR scan once per visit id (the browser makes one per tab, so a refresh isn't a second scan). Not for
+ * archived partners. A QR code that isn't this partner's, or was deleted, counts against their default one. `userId`: the visitor is
+ * already signed in, so the scan is linked to them straight away. False: unknown or archived partner.
+ */
+export async function recordVisit(visit: Visit, userId?: string) {
+  const qr = await production.qrCode.findFirst({
+    where: { partnerId: visit.partnerId, partner: { archivedAt: null }, OR: [{ isDefault: true }, ...(visit.qrCodeId ? [{ id: visit.qrCodeId, archivedAt: null }] : [])] },
+    orderBy: { isDefault: "asc" }, // the pamphlet asked for, if it is this partner's
+    select: { id: true },
+  });
+  if (!qr) return false;
+  await production.referralVisit.createMany({
+    data: [{ id: visit.visitId, deviceId: visit.deviceId ?? null, partnerId: visit.partnerId, qrCodeId: qr.id, landedAt: new Date() }],
+    skipDuplicates: true,
+  });
+  if (userId) await linkVisit(visit.visitId, userId);
+  return true;
+}
+
+// Stage times use the API's clock, like every other timestamp Prisma writes (profiles, OTPs), so firstTouch can compare
+// them; greatest() keeps them from preceding the scan (a check in the database).
+
+/** "Login started" on a scan: the first OTP request only. */
+/**
+ * A scan's location, once the customer's phone gives it (they can refuse). Rounded to 3 decimals, about 100 m: enough
+ * to tell shops and areas apart, not to pinpoint anyone. The first reading stays.
+ */
+export async function setVisitLocation(visitId: string, lat: number, lng: number) {
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  await production.referralVisit.updateMany({ where: { id: visitId, scanLat: null }, data: { scanLat: round(lat), scanLng: round(lng) } });
+}
+
+/** Staff only: where a partner's QR codes were scanned, as scans per ~100 m area (the top 10), and how many scans had one. */
+export async function scanAreas(partnerId: string) {
+  const rows = await production.$queryRaw<{ lat: number; lng: number; scans: number; located: number }[]>`
+    SELECT scan_lat AS lat, scan_lng AS lng, count(*)::int AS scans, (sum(count(*)) OVER ())::int AS located
+    FROM referral_visits WHERE partner_id = ${partnerId}::uuid AND scan_lat IS NOT NULL
+    GROUP BY scan_lat, scan_lng ORDER BY scans DESC, lat, lng LIMIT 10`;
+  return { located: rows[0]?.located ?? 0, top: rows.map(({ lat, lng, scans }) => ({ lat, lng, scans })) };
+}
+
+export async function markOtpRequested(visitId: string) {
+  await production.$executeRaw`
+    UPDATE referral_visits SET otp_requested_at = greatest(${new Date()}::timestamptz, landed_at) WHERE id = ${visitId}::uuid AND otp_requested_at IS NULL`;
+}
+
+/**
+ * Mobile verification: links a scan to the signed-in customer, once. A scan already linked (or once linked to a
+ * customer since erased or anonymised) stays as it is, so nobody can take over someone else's. The scan keeps its
+ * anonymous device id, so signing in doesn't make the same browser count as a second unique visitor.
+ */
+export async function linkVisit(visitId: string, userId: string) {
+  await production.$executeRaw`
+    UPDATE referral_visits SET user_id = ${userId}::uuid, mobile_verified_at = greatest(${new Date()}::timestamptz, landed_at)
+    WHERE id = ${visitId}::uuid AND user_id IS NULL AND mobile_verified_at IS NULL`;
+}
+
+/**
+ * First touch (design 7.1): the partner of the first QR visit on which the customer signed in. touched false: no such
+ * visit, so today's rules apply (a typed code, or the partner in the link). credit null: nobody is credited, and nobody
+ * else can be: the partner is no longer active, it is the customer's own number, or they had registered before that visit.
+ */
+export async function firstTouch(userId: string) {
+  const visit = await production.referralVisit.findFirst({
+    where: { userId },
+    orderBy: [{ mobileVerifiedAt: "asc" }, { landedAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true, qrCodeId: true, mobileVerifiedAt: true,
+      partner: { select: { id: true, kind: true, name: true, active: true, mobileHash: true, mobileEncrypted: true } },
+    },
+  });
+  if (!visit) return { touched: false, credit: null };
+  const [self, profile] = await Promise.all([
+    production.user.findUnique({ where: { id: userId }, select: { mobileHash: true } }),
+    production.userProfile.findUnique({ where: { userId }, select: { createdAt: true } }),
+  ]);
+  const { partner } = visit;
+  const returning = Boolean(profile && visit.mobileVerifiedAt && profile.createdAt < visit.mobileVerifiedAt);
+  if (!partner.active || self?.mobileHash === partner.mobileHash || returning) return { touched: true, credit: null };
+  return { touched: true, credit: { partner, visitId: visit.id, qrCodeId: visit.qrCodeId } };
 }
 
 export type ScanLocation = z.infer<typeof referralSchema>["location"];
-export type ResolvedReferral = { mobile: string; agentUserId: string | null; isAgent: boolean; source: "QR" | "MANUAL"; location?: ScanLocation };
+export type ResolvedReferral = {
+  mobile: string; agentUserId: string | null; partner: { id: string; kind: PartnerKind } | null;
+  qrCodeId: string | null; visitId: string | null; source: "QR" | "MANUAL"; location?: ScanLocation;
+};
 
 /**
- * Checks a referral code (the referrer's mobile number) before the step that saves it, so a typo is caught before a
- * billed PAN lookup. An active agent's number earns the agent a benefit; any other Relive user's number is recorded
- * without one. A number that is neither, or the user's own, is rejected.
+ * Decides the referral before the step that saves it (so a typo is caught before a billed PAN lookup).
+ * - Signed in on a QR visit: the first touch is credited, whatever was typed or sent (or nobody, see firstTouch).
+ * - Otherwise, as before: a referral code (the referrer's mobile number) or the partner in the QR link. An active
+ *   partner's number earns them a benefit; any other Relive user's number is recorded without one. A number that is
+ *   neither, or the user's own, is rejected.
  */
 export async function resolveReferral(userId: string, input: z.infer<typeof referralSchema> | undefined): Promise<ResolvedReferral | null> {
+  // A scan the website couldn't link at sign-in is linked now (only if nobody has it yet).
+  if (input && "visitId" in input && input.visitId) await linkVisit(input.visitId, userId);
+  const touch = await firstTouch(userId);
+  if (touch.touched) {
+    if (!touch.credit) return null;
+    const { partner, visitId, qrCodeId } = touch.credit;
+    const referrer = await production.user.findUnique({ where: { mobileHash: partner.mobileHash }, select: { id: true } });
+    return {
+      mobile: decrypt(partner.mobileEncrypted), agentUserId: referrer?.id ?? null, partner: { id: partner.id, kind: partner.kind },
+      qrCodeId, visitId, source: "QR", location: input && "agentId" in input && input.agentId === partner.id ? input.location : undefined,
+    };
+  }
   if (!input) return null;
   let mobile: string;
   if ("agentId" in input) {
@@ -66,28 +317,35 @@ export async function resolveReferral(userId: string, input: z.infer<typeof refe
   const mobileHash = hashMobile(mobile);
   const [self, agent, referrer] = await Promise.all([
     production.user.findUnique({ where: { id: userId }, select: { mobileHash: true } }),
-    production.agent.findFirst({ where: { mobileHash, active: true }, select: { id: true } }),
+    production.agent.findFirst({ where: { mobileHash, active: true }, select: { id: true, kind: true } }),
     production.user.findUnique({ where: { mobileHash }, select: { id: true } }),
   ]);
   if (self?.mobileHash === mobileHash) throw new HttpError(422, "REFERRAL_SELF", "You can't use your own mobile number as a referral code");
   if (!agent && !referrer) throw new HttpError(422, "REFERRAL_NOT_FOUND", "We couldn't find this referral number. Check it, or leave the field blank");
-  return { mobile, agentUserId: referrer?.id ?? null, isAgent: Boolean(agent), source: input.source, location: input.location };
+  // Via a QR code: the pamphlet in the link if it is this partner's and not deleted, else their default QR code. Typed: none.
+  const wanted = "agentId" in input ? input.qrCodeId : undefined;
+  const qr = agent && input.source === "QR"
+    ? await production.qrCode.findFirst({
+      where: { partnerId: agent.id, OR: [{ isDefault: true }, ...(wanted ? [{ id: wanted, archivedAt: null }] : [])] }, orderBy: { isDefault: "asc" }, select: { id: true },
+    })
+    : null;
+  return { mobile, agentUserId: referrer?.id ?? null, partner: agent, qrCodeId: qr?.id ?? null, visitId: null, source: input.source, location: input.location };
 }
 
 /**
  * Records a user's referral once: the first accepted one stays, later ones are ignored. The referrer's number is stored
- * like a user's (hash, last 4, encrypted); an agent's referrals are the ones whose hash matches agents.mobile_hash.
+ * like a user's (hash, last 4, encrypted); the partner credited, the QR code and the scan are stored by id.
  */
 export async function saveReferral(userId: string, referral: ResolvedReferral | null, requestId?: string) {
   if (!referral) return;
-  const { mobile, agentUserId, isAgent, source, location } = referral;
+  const { mobile, agentUserId, partner, qrCodeId, visitId, source, location } = referral;
   // Scan location (best-effort): coordinates from the customer's phone, the place printed into the QR (label), and the
   // coordinates reverse-geocoded to a readable address. Geocoding is tolerant — a failure just leaves scanAddress null.
   const hasCoords = location?.lat !== undefined && location?.lng !== undefined;
   const scanAddress = hasCoords ? await reverseGeocode(location!.lat!, location!.lng!) : null;
   const { count } = await production.referral.createMany({
     data: [{
-      referredUserId: userId, agentUserId, source,
+      referredUserId: userId, agentUserId, source, partnerId: partner?.id ?? null, qrCodeId, visitId,
       agentMobileHash: hashMobile(mobile), agentMobileLast4: mobile.slice(-4), agentMobileEncrypted: encrypt(mobile),
       scanLat: location?.lat ?? null, scanLng: location?.lng ?? null,
       scanAccuracyM: location?.accuracy !== undefined ? Math.round(location.accuracy) : null,
@@ -98,7 +356,10 @@ export async function saveReferral(userId: string, referral: ResolvedReferral | 
   if (count) {
     await writeAudit({
       eventType: "REFERRAL_SAVED", userRef: userId, status: "SUCCESS", requestId,
-      metadata: { source, agent: isAgent, referrerLast4: mobile.slice(-4), scanned: hasCoords, scanLabel: location?.label ?? null },
+      metadata: {
+        source, agent: Boolean(partner), partnerId: partner?.id ?? null, partnerKind: partner?.kind ?? null, firstTouch: Boolean(visitId),
+        referrerLast4: mobile.slice(-4), scanned: hasCoords, scanLabel: location?.label ?? null,
+      },
     });
   }
 }

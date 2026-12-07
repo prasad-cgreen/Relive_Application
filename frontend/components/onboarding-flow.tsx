@@ -74,8 +74,11 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
   const [referralLocked, setReferralLocked] = useState(() => referral !== "");
   // The number shown in the locked field: the QR link carries the agent's id, so their number is fetched here.
   const [qrMobile, setQrMobile] = useState(() => (isReferralMobile(referral) ? referral : ""));
-  // The referrer's (agent's) name, fetched alongside their number for the "Referred by …" line under the field.
+  // The referrer's (agent's or merchant's) name, fetched alongside their number for the "Referred by …" line.
   const [referrerName, setReferrerName] = useState("");
+  // Signed in on a QR scan whose partner won't be credited (e.g. no longer active): no referral field at all, since the
+  // server credits nobody else (first touch).
+  const [referralHidden, setReferralHidden] = useState(false);
   // What was last typed in the PAN / details forms: they are replaced by a spinner while saving, so after an error
   // (e.g. a referral number not found) they come back with the user's input instead of empty.
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -93,21 +96,35 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
     setError({ code, message: apiMessage(requestError), actions: ACTIONS[code] ?? ["retry"] });
   };
   useEffect(() => {
-    if (!referralLocked || !isAgentId(referral)) return;
     let current = true;
-    api.get<{ mobile: string; name: string }>(`/referral/agents/${referral}`)
+    const showQrPartner = () => {
+      if (!current || !referralLocked || !isAgentId(referral)) return;
+      api.get<{ mobile?: string; name: string }>(`/referral/agents/${referral}`) // a merchant: no mobile (it's private)
+        .then(({ data }) => {
+          if (!current) return;
+          setQrMobile(data.mobile ?? "");
+          setReferrerName(data.name);
+        })
+        .catch((requestError) => current && apiErrorCode(requestError) === "REFERRAL_NOT_FOUND" && showError(requestError));
+    };
+    // First touch: once the customer has signed in on a QR scan, that scan's partner is the one credited, whichever
+    // QR code this tab opened with. Otherwise this tab's QR code's partner, as before.
+    api.get<{ touched: boolean; partner: { mobile?: string; name: string } | null }>("/referral/first-touch")
       .then(({ data }) => {
         if (!current) return;
-        setQrMobile(data.mobile);
-        setReferrerName(data.name);
+        if (!data.touched) return showQrPartner();
+        if (!data.partner) return setReferralHidden(true);
+        setReferralLocked(true);
+        setQrMobile(data.partner.mobile ?? "");
+        setReferrerName(data.partner.name);
       })
-      .catch((requestError) => current && apiErrorCode(requestError) === "REFERRAL_NOT_FOUND" && showError(requestError));
+      .catch(showQrPartner); // unknown: the server still applies first touch when the form is sent
     return () => { current = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the QR code this tab opened with
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, after sign-in
   }, []);
   /** The referral for a PAN / details request, or null (with the error shown) when the typed number isn't valid. */
   const referralBody = () => {
-    if (!referral) return {};
+    if (referralHidden || !referral) return {};
     if (referralLocked) return { referral: qrReferralBody(referral) };
     if (!isReferralMobile(referral)) {
       setError({ code: "REFERRAL_INVALID", message: "Enter the referrer's 10-digit mobile number, or leave the referral code blank", actions: ["retry"] });
@@ -168,7 +185,9 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
     if (extra) void run("details", () => api.post("/profile/manual", { ...details, ...extra }));
   };
 
-  const referralField = (
+  // A merchant's number is private: the locked field shows their name instead.
+  const showName = referralLocked && !qrMobile && referrerName !== "";
+  const referralField = referralHidden ? null : (
     <div>
       <label htmlFor="referral" className={labelClass}>
         Referral code <span className="font-normal text-[#71867a]">(optional)</span>
@@ -178,15 +197,15 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
           referralLocked ? "bg-[#f3f6f4] dark:bg-[#0c1a12]" : "bg-white focus-within:border-emerald-500 dark:bg-[#07120b]"
         }`}
       >
-        <span className="border-r border-[#e5ece7] px-3 text-xs font-bold text-[#556b5e] dark:border-[#1e3829] dark:text-[#8ba295]">+91</span>
+        {!showName && <span className="border-r border-[#e5ece7] px-3 text-xs font-bold text-[#556b5e] dark:border-[#1e3829] dark:text-[#8ba295]">+91</span>}
         {/* No name attribute: sent as { referral: {...} }, not as a form field. Locked (from a QR code): shows the
-            agent's number, but sends what the QR code carried. */}
+            agent's number (a merchant's name), but sends what the QR code carried. */}
         <input
           id="referral"
           inputMode="numeric"
           autoComplete="off"
-          maxLength={10}
-          value={referralLocked ? qrMobile : referral}
+          maxLength={showName ? undefined : 10}
+          value={showName ? referrerName : referralLocked ? qrMobile : referral}
           readOnly={referralLocked}
           onChange={(e) => setReferral(e.target.value.replace(/\D/g, ""))}
           placeholder="Mobile number of who referred you"
@@ -195,7 +214,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
         />
         {referralLocked && <Lock className="mr-3 size-4 shrink-0 text-[#71867a]" aria-label="Locked" />}
       </div>
-      {referralLocked && referrerName && (
+      {referralLocked && referrerName && !showName && (
         <p className="mt-1.5 text-xs text-[#07130c] dark:text-[#e1e9e4]">
           Referred by: <span className="font-bold text-[#216b49] dark:text-emerald-400">{referrerName}</span>
         </p>
@@ -308,7 +327,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
             placeholder="ABCDE1234F"
             className={`${inputClass} px-4 font-mono text-sm uppercase tracking-wider`}
           />
-          <div className="mt-4">{referralField}</div>
+          {referralField && <div className="mt-4">{referralField}</div>}
           {(!error || error.actions.includes("retry")) && (
             <button type="submit" className={`mt-5 ${primaryButton}`}>
               {error ? "Try again" : "Verify PAN"} <ArrowRight className="size-4" />

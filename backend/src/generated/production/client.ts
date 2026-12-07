@@ -58,6 +58,26 @@ export type AdminPassword = Prisma.AdminPasswordModel
  */
 export type Agent = Prisma.AgentModel
 /**
+ * Model QrCode
+ * 
+ */
+export type QrCode = Prisma.QrCodeModel
+/**
+ * Model ReferralVisit
+ * 
+ */
+export type ReferralVisit = Prisma.ReferralVisitModel
+/**
+ * Model PartnerOtpTransaction
+ * 
+ */
+export type PartnerOtpTransaction = Prisma.PartnerOtpTransactionModel
+/**
+ * Model PartnerSession
+ * 
+ */
+export type PartnerSession = Prisma.PartnerSessionModel
+/**
  * Model Referral
  * Who referred a user: given once, during onboarding. Either agentId (benefit) or referrerUserId (no benefit) is set.
  */

@@ -20,69 +20,117 @@ export type AgentModel = runtime.Types.Result.DefaultSelection<Prisma.$AgentPayl
 
 export type AggregateAgent = {
   _count: AgentCountAggregateOutputType | null
+  _avg: AgentAvgAggregateOutputType | null
+  _sum: AgentSumAggregateOutputType | null
   _min: AgentMinAggregateOutputType | null
   _max: AgentMaxAggregateOutputType | null
+}
+
+export type AgentAvgAggregateOutputType = {
+  otpFailedCount: number | null
+}
+
+export type AgentSumAggregateOutputType = {
+  otpFailedCount: number | null
 }
 
 export type AgentMinAggregateOutputType = {
   id: string | null
   name: string | null
+  kind: $Enums.PartnerKind | null
   mobileHash: string | null
   mobileLast4: string | null
   mobileEncrypted: string | null
   active: boolean | null
+  archivedAt: Date | null
+  otpFailedCount: number | null
+  otpBlockedUntil: Date | null
+  publicPhone: string | null
   createdAt: Date | null
 }
 
 export type AgentMaxAggregateOutputType = {
   id: string | null
   name: string | null
+  kind: $Enums.PartnerKind | null
   mobileHash: string | null
   mobileLast4: string | null
   mobileEncrypted: string | null
   active: boolean | null
+  archivedAt: Date | null
+  otpFailedCount: number | null
+  otpBlockedUntil: Date | null
+  publicPhone: string | null
   createdAt: Date | null
 }
 
 export type AgentCountAggregateOutputType = {
   id: number
   name: number
+  kind: number
   mobileHash: number
   mobileLast4: number
   mobileEncrypted: number
   active: number
+  archivedAt: number
+  otpFailedCount: number
+  otpBlockedUntil: number
+  publicPhone: number
   createdAt: number
   _all: number
 }
 
 
+export type AgentAvgAggregateInputType = {
+  otpFailedCount?: true
+}
+
+export type AgentSumAggregateInputType = {
+  otpFailedCount?: true
+}
+
 export type AgentMinAggregateInputType = {
   id?: true
   name?: true
+  kind?: true
   mobileHash?: true
   mobileLast4?: true
   mobileEncrypted?: true
   active?: true
+  archivedAt?: true
+  otpFailedCount?: true
+  otpBlockedUntil?: true
+  publicPhone?: true
   createdAt?: true
 }
 
 export type AgentMaxAggregateInputType = {
   id?: true
   name?: true
+  kind?: true
   mobileHash?: true
   mobileLast4?: true
   mobileEncrypted?: true
   active?: true
+  archivedAt?: true
+  otpFailedCount?: true
+  otpBlockedUntil?: true
+  publicPhone?: true
   createdAt?: true
 }
 
 export type AgentCountAggregateInputType = {
   id?: true
   name?: true
+  kind?: true
   mobileHash?: true
   mobileLast4?: true
   mobileEncrypted?: true
   active?: true
+  archivedAt?: true
+  otpFailedCount?: true
+  otpBlockedUntil?: true
+  publicPhone?: true
   createdAt?: true
   _all?: true
 }
@@ -125,6 +173,18 @@ export type AgentAggregateArgs<ExtArgs extends runtime.Types.Extensions.Internal
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
    * 
+   * Select which fields to average
+  **/
+  _avg?: AgentAvgAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   * 
+   * Select which fields to sum
+  **/
+  _sum?: AgentSumAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   * 
    * Select which fields to find the minimum value
   **/
   _min?: AgentMinAggregateInputType
@@ -155,6 +215,8 @@ export type AgentGroupByArgs<ExtArgs extends runtime.Types.Extensions.InternalAr
   take?: number
   skip?: number
   _count?: AgentCountAggregateInputType | true
+  _avg?: AgentAvgAggregateInputType
+  _sum?: AgentSumAggregateInputType
   _min?: AgentMinAggregateInputType
   _max?: AgentMaxAggregateInputType
 }
@@ -162,12 +224,19 @@ export type AgentGroupByArgs<ExtArgs extends runtime.Types.Extensions.InternalAr
 export type AgentGroupByOutputType = {
   id: string
   name: string
+  kind: $Enums.PartnerKind
   mobileHash: string
   mobileLast4: string
   mobileEncrypted: string
   active: boolean
+  archivedAt: Date | null
+  otpFailedCount: number
+  otpBlockedUntil: Date | null
+  publicPhone: string | null
   createdAt: Date
   _count: AgentCountAggregateOutputType | null
+  _avg: AgentAvgAggregateOutputType | null
+  _sum: AgentSumAggregateOutputType | null
   _min: AgentMinAggregateOutputType | null
   _max: AgentMaxAggregateOutputType | null
 }
@@ -193,21 +262,41 @@ export type AgentWhereInput = {
   NOT?: Prisma.AgentWhereInput | Prisma.AgentWhereInput[]
   id?: Prisma.UuidFilter<"Agent"> | string
   name?: Prisma.StringFilter<"Agent"> | string
+  kind?: Prisma.EnumPartnerKindFilter<"Agent"> | $Enums.PartnerKind
   mobileHash?: Prisma.StringFilter<"Agent"> | string
   mobileLast4?: Prisma.StringFilter<"Agent"> | string
   mobileEncrypted?: Prisma.StringFilter<"Agent"> | string
   active?: Prisma.BoolFilter<"Agent"> | boolean
+  archivedAt?: Prisma.DateTimeNullableFilter<"Agent"> | Date | string | null
+  otpFailedCount?: Prisma.IntFilter<"Agent"> | number
+  otpBlockedUntil?: Prisma.DateTimeNullableFilter<"Agent"> | Date | string | null
+  publicPhone?: Prisma.StringNullableFilter<"Agent"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Agent"> | Date | string
+  qrCodes?: Prisma.QrCodeListRelationFilter
+  visits?: Prisma.ReferralVisitListRelationFilter
+  referrals?: Prisma.ReferralListRelationFilter
+  otps?: Prisma.PartnerOtpTransactionListRelationFilter
+  sessions?: Prisma.PartnerSessionListRelationFilter
 }
 
 export type AgentOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  kind?: Prisma.SortOrder
   mobileHash?: Prisma.SortOrder
   mobileLast4?: Prisma.SortOrder
   mobileEncrypted?: Prisma.SortOrder
   active?: Prisma.SortOrder
+  archivedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  otpFailedCount?: Prisma.SortOrder
+  otpBlockedUntil?: Prisma.SortOrderInput | Prisma.SortOrder
+  publicPhone?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  qrCodes?: Prisma.QrCodeOrderByRelationAggregateInput
+  visits?: Prisma.ReferralVisitOrderByRelationAggregateInput
+  referrals?: Prisma.ReferralOrderByRelationAggregateInput
+  otps?: Prisma.PartnerOtpTransactionOrderByRelationAggregateInput
+  sessions?: Prisma.PartnerSessionOrderByRelationAggregateInput
 }
 
 export type AgentWhereUniqueInput = Prisma.AtLeast<{
@@ -217,23 +306,40 @@ export type AgentWhereUniqueInput = Prisma.AtLeast<{
   OR?: Prisma.AgentWhereInput[]
   NOT?: Prisma.AgentWhereInput | Prisma.AgentWhereInput[]
   name?: Prisma.StringFilter<"Agent"> | string
+  kind?: Prisma.EnumPartnerKindFilter<"Agent"> | $Enums.PartnerKind
   mobileLast4?: Prisma.StringFilter<"Agent"> | string
   mobileEncrypted?: Prisma.StringFilter<"Agent"> | string
   active?: Prisma.BoolFilter<"Agent"> | boolean
+  archivedAt?: Prisma.DateTimeNullableFilter<"Agent"> | Date | string | null
+  otpFailedCount?: Prisma.IntFilter<"Agent"> | number
+  otpBlockedUntil?: Prisma.DateTimeNullableFilter<"Agent"> | Date | string | null
+  publicPhone?: Prisma.StringNullableFilter<"Agent"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Agent"> | Date | string
+  qrCodes?: Prisma.QrCodeListRelationFilter
+  visits?: Prisma.ReferralVisitListRelationFilter
+  referrals?: Prisma.ReferralListRelationFilter
+  otps?: Prisma.PartnerOtpTransactionListRelationFilter
+  sessions?: Prisma.PartnerSessionListRelationFilter
 }, "id" | "mobileHash">
 
 export type AgentOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  kind?: Prisma.SortOrder
   mobileHash?: Prisma.SortOrder
   mobileLast4?: Prisma.SortOrder
   mobileEncrypted?: Prisma.SortOrder
   active?: Prisma.SortOrder
+  archivedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  otpFailedCount?: Prisma.SortOrder
+  otpBlockedUntil?: Prisma.SortOrderInput | Prisma.SortOrder
+  publicPhone?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.AgentCountOrderByAggregateInput
+  _avg?: Prisma.AgentAvgOrderByAggregateInput
   _max?: Prisma.AgentMaxOrderByAggregateInput
   _min?: Prisma.AgentMinOrderByAggregateInput
+  _sum?: Prisma.AgentSumOrderByAggregateInput
 }
 
 export type AgentScalarWhereWithAggregatesInput = {
@@ -242,171 +348,912 @@ export type AgentScalarWhereWithAggregatesInput = {
   NOT?: Prisma.AgentScalarWhereWithAggregatesInput | Prisma.AgentScalarWhereWithAggregatesInput[]
   id?: Prisma.UuidWithAggregatesFilter<"Agent"> | string
   name?: Prisma.StringWithAggregatesFilter<"Agent"> | string
+  kind?: Prisma.EnumPartnerKindWithAggregatesFilter<"Agent"> | $Enums.PartnerKind
   mobileHash?: Prisma.StringWithAggregatesFilter<"Agent"> | string
   mobileLast4?: Prisma.StringWithAggregatesFilter<"Agent"> | string
   mobileEncrypted?: Prisma.StringWithAggregatesFilter<"Agent"> | string
   active?: Prisma.BoolWithAggregatesFilter<"Agent"> | boolean
+  archivedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Agent"> | Date | string | null
+  otpFailedCount?: Prisma.IntWithAggregatesFilter<"Agent"> | number
+  otpBlockedUntil?: Prisma.DateTimeNullableWithAggregatesFilter<"Agent"> | Date | string | null
+  publicPhone?: Prisma.StringNullableWithAggregatesFilter<"Agent"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Agent"> | Date | string
 }
 
 export type AgentCreateInput = {
   id?: string
   name: string
+  kind?: $Enums.PartnerKind
   mobileHash: string
   mobileLast4: string
   mobileEncrypted: string
   active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
   createdAt?: Date | string
+  qrCodes?: Prisma.QrCodeCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
 }
 
 export type AgentUncheckedCreateInput = {
   id?: string
   name: string
+  kind?: $Enums.PartnerKind
   mobileHash: string
   mobileLast4: string
   mobileEncrypted: string
   active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
   createdAt?: Date | string
+  qrCodes?: Prisma.QrCodeUncheckedCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralUncheckedCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
 }
 
 export type AgentUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodes?: Prisma.QrCodeUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
 }
 
 export type AgentUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodes?: Prisma.QrCodeUncheckedUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUncheckedUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
 }
 
 export type AgentCreateManyInput = {
   id?: string
   name: string
+  kind?: $Enums.PartnerKind
   mobileHash: string
   mobileLast4: string
   mobileEncrypted: string
   active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
   createdAt?: Date | string
 }
 
 export type AgentUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type AgentUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
   mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
   mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
   mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type AgentCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  kind?: Prisma.SortOrder
   mobileHash?: Prisma.SortOrder
   mobileLast4?: Prisma.SortOrder
   mobileEncrypted?: Prisma.SortOrder
   active?: Prisma.SortOrder
+  archivedAt?: Prisma.SortOrder
+  otpFailedCount?: Prisma.SortOrder
+  otpBlockedUntil?: Prisma.SortOrder
+  publicPhone?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+}
+
+export type AgentAvgOrderByAggregateInput = {
+  otpFailedCount?: Prisma.SortOrder
 }
 
 export type AgentMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  kind?: Prisma.SortOrder
   mobileHash?: Prisma.SortOrder
   mobileLast4?: Prisma.SortOrder
   mobileEncrypted?: Prisma.SortOrder
   active?: Prisma.SortOrder
+  archivedAt?: Prisma.SortOrder
+  otpFailedCount?: Prisma.SortOrder
+  otpBlockedUntil?: Prisma.SortOrder
+  publicPhone?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
 export type AgentMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   name?: Prisma.SortOrder
+  kind?: Prisma.SortOrder
   mobileHash?: Prisma.SortOrder
   mobileLast4?: Prisma.SortOrder
   mobileEncrypted?: Prisma.SortOrder
   active?: Prisma.SortOrder
+  archivedAt?: Prisma.SortOrder
+  otpFailedCount?: Prisma.SortOrder
+  otpBlockedUntil?: Prisma.SortOrder
+  publicPhone?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+}
+
+export type AgentSumOrderByAggregateInput = {
+  otpFailedCount?: Prisma.SortOrder
+}
+
+export type AgentScalarRelationFilter = {
+  is?: Prisma.AgentWhereInput
+  isNot?: Prisma.AgentWhereInput
+}
+
+export type AgentNullableScalarRelationFilter = {
+  is?: Prisma.AgentWhereInput | null
+  isNot?: Prisma.AgentWhereInput | null
+}
+
+export type EnumPartnerKindFieldUpdateOperationsInput = {
+  set?: $Enums.PartnerKind
 }
 
 export type BoolFieldUpdateOperationsInput = {
   set?: boolean
 }
 
+export type AgentCreateNestedOneWithoutQrCodesInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutQrCodesInput, Prisma.AgentUncheckedCreateWithoutQrCodesInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutQrCodesInput
+  connect?: Prisma.AgentWhereUniqueInput
+}
+
+export type AgentUpdateOneRequiredWithoutQrCodesNestedInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutQrCodesInput, Prisma.AgentUncheckedCreateWithoutQrCodesInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutQrCodesInput
+  upsert?: Prisma.AgentUpsertWithoutQrCodesInput
+  connect?: Prisma.AgentWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.AgentUpdateToOneWithWhereWithoutQrCodesInput, Prisma.AgentUpdateWithoutQrCodesInput>, Prisma.AgentUncheckedUpdateWithoutQrCodesInput>
+}
+
+export type AgentCreateNestedOneWithoutVisitsInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutVisitsInput, Prisma.AgentUncheckedCreateWithoutVisitsInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutVisitsInput
+  connect?: Prisma.AgentWhereUniqueInput
+}
+
+export type AgentUpdateOneRequiredWithoutVisitsNestedInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutVisitsInput, Prisma.AgentUncheckedCreateWithoutVisitsInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutVisitsInput
+  upsert?: Prisma.AgentUpsertWithoutVisitsInput
+  connect?: Prisma.AgentWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.AgentUpdateToOneWithWhereWithoutVisitsInput, Prisma.AgentUpdateWithoutVisitsInput>, Prisma.AgentUncheckedUpdateWithoutVisitsInput>
+}
+
+export type AgentCreateNestedOneWithoutOtpsInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutOtpsInput, Prisma.AgentUncheckedCreateWithoutOtpsInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutOtpsInput
+  connect?: Prisma.AgentWhereUniqueInput
+}
+
+export type AgentUpdateOneRequiredWithoutOtpsNestedInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutOtpsInput, Prisma.AgentUncheckedCreateWithoutOtpsInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutOtpsInput
+  upsert?: Prisma.AgentUpsertWithoutOtpsInput
+  connect?: Prisma.AgentWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.AgentUpdateToOneWithWhereWithoutOtpsInput, Prisma.AgentUpdateWithoutOtpsInput>, Prisma.AgentUncheckedUpdateWithoutOtpsInput>
+}
+
+export type AgentCreateNestedOneWithoutSessionsInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutSessionsInput, Prisma.AgentUncheckedCreateWithoutSessionsInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutSessionsInput
+  connect?: Prisma.AgentWhereUniqueInput
+}
+
+export type AgentUpdateOneRequiredWithoutSessionsNestedInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutSessionsInput, Prisma.AgentUncheckedCreateWithoutSessionsInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutSessionsInput
+  upsert?: Prisma.AgentUpsertWithoutSessionsInput
+  connect?: Prisma.AgentWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.AgentUpdateToOneWithWhereWithoutSessionsInput, Prisma.AgentUpdateWithoutSessionsInput>, Prisma.AgentUncheckedUpdateWithoutSessionsInput>
+}
+
+export type AgentCreateNestedOneWithoutReferralsInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutReferralsInput, Prisma.AgentUncheckedCreateWithoutReferralsInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutReferralsInput
+  connect?: Prisma.AgentWhereUniqueInput
+}
+
+export type AgentUpdateOneWithoutReferralsNestedInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutReferralsInput, Prisma.AgentUncheckedCreateWithoutReferralsInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutReferralsInput
+  upsert?: Prisma.AgentUpsertWithoutReferralsInput
+  disconnect?: Prisma.AgentWhereInput | boolean
+  delete?: Prisma.AgentWhereInput | boolean
+  connect?: Prisma.AgentWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.AgentUpdateToOneWithWhereWithoutReferralsInput, Prisma.AgentUpdateWithoutReferralsInput>, Prisma.AgentUncheckedUpdateWithoutReferralsInput>
+}
+
+export type AgentCreateWithoutQrCodesInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  visits?: Prisma.ReferralVisitCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
+}
+
+export type AgentUncheckedCreateWithoutQrCodesInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  visits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralUncheckedCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
+}
+
+export type AgentCreateOrConnectWithoutQrCodesInput = {
+  where: Prisma.AgentWhereUniqueInput
+  create: Prisma.XOR<Prisma.AgentCreateWithoutQrCodesInput, Prisma.AgentUncheckedCreateWithoutQrCodesInput>
+}
+
+export type AgentUpsertWithoutQrCodesInput = {
+  update: Prisma.XOR<Prisma.AgentUpdateWithoutQrCodesInput, Prisma.AgentUncheckedUpdateWithoutQrCodesInput>
+  create: Prisma.XOR<Prisma.AgentCreateWithoutQrCodesInput, Prisma.AgentUncheckedCreateWithoutQrCodesInput>
+  where?: Prisma.AgentWhereInput
+}
+
+export type AgentUpdateToOneWithWhereWithoutQrCodesInput = {
+  where?: Prisma.AgentWhereInput
+  data: Prisma.XOR<Prisma.AgentUpdateWithoutQrCodesInput, Prisma.AgentUncheckedUpdateWithoutQrCodesInput>
+}
+
+export type AgentUpdateWithoutQrCodesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  visits?: Prisma.ReferralVisitUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
+}
+
+export type AgentUncheckedUpdateWithoutQrCodesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  visits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUncheckedUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
+}
+
+export type AgentCreateWithoutVisitsInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  qrCodes?: Prisma.QrCodeCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
+}
+
+export type AgentUncheckedCreateWithoutVisitsInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  qrCodes?: Prisma.QrCodeUncheckedCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralUncheckedCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
+}
+
+export type AgentCreateOrConnectWithoutVisitsInput = {
+  where: Prisma.AgentWhereUniqueInput
+  create: Prisma.XOR<Prisma.AgentCreateWithoutVisitsInput, Prisma.AgentUncheckedCreateWithoutVisitsInput>
+}
+
+export type AgentUpsertWithoutVisitsInput = {
+  update: Prisma.XOR<Prisma.AgentUpdateWithoutVisitsInput, Prisma.AgentUncheckedUpdateWithoutVisitsInput>
+  create: Prisma.XOR<Prisma.AgentCreateWithoutVisitsInput, Prisma.AgentUncheckedCreateWithoutVisitsInput>
+  where?: Prisma.AgentWhereInput
+}
+
+export type AgentUpdateToOneWithWhereWithoutVisitsInput = {
+  where?: Prisma.AgentWhereInput
+  data: Prisma.XOR<Prisma.AgentUpdateWithoutVisitsInput, Prisma.AgentUncheckedUpdateWithoutVisitsInput>
+}
+
+export type AgentUpdateWithoutVisitsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodes?: Prisma.QrCodeUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
+}
+
+export type AgentUncheckedUpdateWithoutVisitsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodes?: Prisma.QrCodeUncheckedUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUncheckedUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
+}
+
+export type AgentCreateWithoutOtpsInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  qrCodes?: Prisma.QrCodeCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
+}
+
+export type AgentUncheckedCreateWithoutOtpsInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  qrCodes?: Prisma.QrCodeUncheckedCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralUncheckedCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
+}
+
+export type AgentCreateOrConnectWithoutOtpsInput = {
+  where: Prisma.AgentWhereUniqueInput
+  create: Prisma.XOR<Prisma.AgentCreateWithoutOtpsInput, Prisma.AgentUncheckedCreateWithoutOtpsInput>
+}
+
+export type AgentUpsertWithoutOtpsInput = {
+  update: Prisma.XOR<Prisma.AgentUpdateWithoutOtpsInput, Prisma.AgentUncheckedUpdateWithoutOtpsInput>
+  create: Prisma.XOR<Prisma.AgentCreateWithoutOtpsInput, Prisma.AgentUncheckedCreateWithoutOtpsInput>
+  where?: Prisma.AgentWhereInput
+}
+
+export type AgentUpdateToOneWithWhereWithoutOtpsInput = {
+  where?: Prisma.AgentWhereInput
+  data: Prisma.XOR<Prisma.AgentUpdateWithoutOtpsInput, Prisma.AgentUncheckedUpdateWithoutOtpsInput>
+}
+
+export type AgentUpdateWithoutOtpsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodes?: Prisma.QrCodeUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
+}
+
+export type AgentUncheckedUpdateWithoutOtpsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodes?: Prisma.QrCodeUncheckedUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUncheckedUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
+}
+
+export type AgentCreateWithoutSessionsInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  qrCodes?: Prisma.QrCodeCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionCreateNestedManyWithoutPartnerInput
+}
+
+export type AgentUncheckedCreateWithoutSessionsInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  qrCodes?: Prisma.QrCodeUncheckedCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralUncheckedCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedCreateNestedManyWithoutPartnerInput
+}
+
+export type AgentCreateOrConnectWithoutSessionsInput = {
+  where: Prisma.AgentWhereUniqueInput
+  create: Prisma.XOR<Prisma.AgentCreateWithoutSessionsInput, Prisma.AgentUncheckedCreateWithoutSessionsInput>
+}
+
+export type AgentUpsertWithoutSessionsInput = {
+  update: Prisma.XOR<Prisma.AgentUpdateWithoutSessionsInput, Prisma.AgentUncheckedUpdateWithoutSessionsInput>
+  create: Prisma.XOR<Prisma.AgentCreateWithoutSessionsInput, Prisma.AgentUncheckedCreateWithoutSessionsInput>
+  where?: Prisma.AgentWhereInput
+}
+
+export type AgentUpdateToOneWithWhereWithoutSessionsInput = {
+  where?: Prisma.AgentWhereInput
+  data: Prisma.XOR<Prisma.AgentUpdateWithoutSessionsInput, Prisma.AgentUncheckedUpdateWithoutSessionsInput>
+}
+
+export type AgentUpdateWithoutSessionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodes?: Prisma.QrCodeUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUpdateManyWithoutPartnerNestedInput
+}
+
+export type AgentUncheckedUpdateWithoutSessionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodes?: Prisma.QrCodeUncheckedUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUncheckedUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedUpdateManyWithoutPartnerNestedInput
+}
+
+export type AgentCreateWithoutReferralsInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  qrCodes?: Prisma.QrCodeCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
+}
+
+export type AgentUncheckedCreateWithoutReferralsInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  qrCodes?: Prisma.QrCodeUncheckedCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
+}
+
+export type AgentCreateOrConnectWithoutReferralsInput = {
+  where: Prisma.AgentWhereUniqueInput
+  create: Prisma.XOR<Prisma.AgentCreateWithoutReferralsInput, Prisma.AgentUncheckedCreateWithoutReferralsInput>
+}
+
+export type AgentUpsertWithoutReferralsInput = {
+  update: Prisma.XOR<Prisma.AgentUpdateWithoutReferralsInput, Prisma.AgentUncheckedUpdateWithoutReferralsInput>
+  create: Prisma.XOR<Prisma.AgentCreateWithoutReferralsInput, Prisma.AgentUncheckedCreateWithoutReferralsInput>
+  where?: Prisma.AgentWhereInput
+}
+
+export type AgentUpdateToOneWithWhereWithoutReferralsInput = {
+  where?: Prisma.AgentWhereInput
+  data: Prisma.XOR<Prisma.AgentUpdateWithoutReferralsInput, Prisma.AgentUncheckedUpdateWithoutReferralsInput>
+}
+
+export type AgentUpdateWithoutReferralsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodes?: Prisma.QrCodeUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
+}
+
+export type AgentUncheckedUpdateWithoutReferralsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodes?: Prisma.QrCodeUncheckedUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
+}
+
+
+/**
+ * Count Type AgentCountOutputType
+ */
+
+export type AgentCountOutputType = {
+  qrCodes: number
+  visits: number
+  referrals: number
+  otps: number
+  sessions: number
+}
+
+export type AgentCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  qrCodes?: boolean | AgentCountOutputTypeCountQrCodesArgs
+  visits?: boolean | AgentCountOutputTypeCountVisitsArgs
+  referrals?: boolean | AgentCountOutputTypeCountReferralsArgs
+  otps?: boolean | AgentCountOutputTypeCountOtpsArgs
+  sessions?: boolean | AgentCountOutputTypeCountSessionsArgs
+}
+
+/**
+ * AgentCountOutputType without action
+ */
+export type AgentCountOutputTypeDefaultArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AgentCountOutputType
+   */
+  select?: Prisma.AgentCountOutputTypeSelect<ExtArgs> | null
+}
+
+/**
+ * AgentCountOutputType without action
+ */
+export type AgentCountOutputTypeCountQrCodesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.QrCodeWhereInput
+}
+
+/**
+ * AgentCountOutputType without action
+ */
+export type AgentCountOutputTypeCountVisitsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ReferralVisitWhereInput
+}
+
+/**
+ * AgentCountOutputType without action
+ */
+export type AgentCountOutputTypeCountReferralsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ReferralWhereInput
+}
+
+/**
+ * AgentCountOutputType without action
+ */
+export type AgentCountOutputTypeCountOtpsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.PartnerOtpTransactionWhereInput
+}
+
+/**
+ * AgentCountOutputType without action
+ */
+export type AgentCountOutputTypeCountSessionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.PartnerSessionWhereInput
+}
 
 
 export type AgentSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   name?: boolean
+  kind?: boolean
   mobileHash?: boolean
   mobileLast4?: boolean
   mobileEncrypted?: boolean
   active?: boolean
+  archivedAt?: boolean
+  otpFailedCount?: boolean
+  otpBlockedUntil?: boolean
+  publicPhone?: boolean
   createdAt?: boolean
+  qrCodes?: boolean | Prisma.Agent$qrCodesArgs<ExtArgs>
+  visits?: boolean | Prisma.Agent$visitsArgs<ExtArgs>
+  referrals?: boolean | Prisma.Agent$referralsArgs<ExtArgs>
+  otps?: boolean | Prisma.Agent$otpsArgs<ExtArgs>
+  sessions?: boolean | Prisma.Agent$sessionsArgs<ExtArgs>
+  _count?: boolean | Prisma.AgentCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["agent"]>
 
 export type AgentSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   name?: boolean
+  kind?: boolean
   mobileHash?: boolean
   mobileLast4?: boolean
   mobileEncrypted?: boolean
   active?: boolean
+  archivedAt?: boolean
+  otpFailedCount?: boolean
+  otpBlockedUntil?: boolean
+  publicPhone?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["agent"]>
 
 export type AgentSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   name?: boolean
+  kind?: boolean
   mobileHash?: boolean
   mobileLast4?: boolean
   mobileEncrypted?: boolean
   active?: boolean
+  archivedAt?: boolean
+  otpFailedCount?: boolean
+  otpBlockedUntil?: boolean
+  publicPhone?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["agent"]>
 
 export type AgentSelectScalar = {
   id?: boolean
   name?: boolean
+  kind?: boolean
   mobileHash?: boolean
   mobileLast4?: boolean
   mobileEncrypted?: boolean
   active?: boolean
+  archivedAt?: boolean
+  otpFailedCount?: boolean
+  otpBlockedUntil?: boolean
+  publicPhone?: boolean
   createdAt?: boolean
 }
 
-export type AgentOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "mobileHash" | "mobileLast4" | "mobileEncrypted" | "active" | "createdAt", ExtArgs["result"]["agent"]>
+export type AgentOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "kind" | "mobileHash" | "mobileLast4" | "mobileEncrypted" | "active" | "archivedAt" | "otpFailedCount" | "otpBlockedUntil" | "publicPhone" | "createdAt", ExtArgs["result"]["agent"]>
+export type AgentInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  qrCodes?: boolean | Prisma.Agent$qrCodesArgs<ExtArgs>
+  visits?: boolean | Prisma.Agent$visitsArgs<ExtArgs>
+  referrals?: boolean | Prisma.Agent$referralsArgs<ExtArgs>
+  otps?: boolean | Prisma.Agent$otpsArgs<ExtArgs>
+  sessions?: boolean | Prisma.Agent$sessionsArgs<ExtArgs>
+  _count?: boolean | Prisma.AgentCountOutputTypeDefaultArgs<ExtArgs>
+}
+export type AgentIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
+export type AgentIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
 
 export type $AgentPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "Agent"
-  objects: {}
+  objects: {
+    qrCodes: Prisma.$QrCodePayload<ExtArgs>[]
+    visits: Prisma.$ReferralVisitPayload<ExtArgs>[]
+    referrals: Prisma.$ReferralPayload<ExtArgs>[]
+    otps: Prisma.$PartnerOtpTransactionPayload<ExtArgs>[]
+    sessions: Prisma.$PartnerSessionPayload<ExtArgs>[]
+  }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
     name: string
+    kind: $Enums.PartnerKind
     mobileHash: string
     mobileLast4: string
     mobileEncrypted: string
     active: boolean
+    archivedAt: Date | null
+    otpFailedCount: number
+    otpBlockedUntil: Date | null
+    publicPhone: string | null
     createdAt: Date
   }, ExtArgs["result"]["agent"]>
   composites: {}
@@ -802,6 +1649,11 @@ readonly fields: AgentFieldRefs;
  */
 export interface Prisma__AgentClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
+  qrCodes<T extends Prisma.Agent$qrCodesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Agent$qrCodesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$QrCodePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  visits<T extends Prisma.Agent$visitsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Agent$visitsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ReferralVisitPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  referrals<T extends Prisma.Agent$referralsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Agent$referralsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ReferralPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  otps<T extends Prisma.Agent$otpsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Agent$otpsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PartnerOtpTransactionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  sessions<T extends Prisma.Agent$sessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Agent$sessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PartnerSessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -833,10 +1685,15 @@ export interface Prisma__AgentClient<T, Null = never, ExtArgs extends runtime.Ty
 export interface AgentFieldRefs {
   readonly id: Prisma.FieldRef<"Agent", 'String'>
   readonly name: Prisma.FieldRef<"Agent", 'String'>
+  readonly kind: Prisma.FieldRef<"Agent", 'PartnerKind'>
   readonly mobileHash: Prisma.FieldRef<"Agent", 'String'>
   readonly mobileLast4: Prisma.FieldRef<"Agent", 'String'>
   readonly mobileEncrypted: Prisma.FieldRef<"Agent", 'String'>
   readonly active: Prisma.FieldRef<"Agent", 'Boolean'>
+  readonly archivedAt: Prisma.FieldRef<"Agent", 'DateTime'>
+  readonly otpFailedCount: Prisma.FieldRef<"Agent", 'Int'>
+  readonly otpBlockedUntil: Prisma.FieldRef<"Agent", 'DateTime'>
+  readonly publicPhone: Prisma.FieldRef<"Agent", 'String'>
   readonly createdAt: Prisma.FieldRef<"Agent", 'DateTime'>
 }
     
@@ -854,6 +1711,10 @@ export type AgentFindUniqueArgs<ExtArgs extends runtime.Types.Extensions.Interna
    * Omit specific fields from the Agent
    */
   omit?: Prisma.AgentOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
   /**
    * Filter, which Agent to fetch.
    */
@@ -873,6 +1734,10 @@ export type AgentFindUniqueOrThrowArgs<ExtArgs extends runtime.Types.Extensions.
    */
   omit?: Prisma.AgentOmit<ExtArgs> | null
   /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
+  /**
    * Filter, which Agent to fetch.
    */
   where: Prisma.AgentWhereUniqueInput
@@ -890,6 +1755,10 @@ export type AgentFindFirstArgs<ExtArgs extends runtime.Types.Extensions.Internal
    * Omit specific fields from the Agent
    */
   omit?: Prisma.AgentOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
   /**
    * Filter, which Agent to fetch.
    */
@@ -939,6 +1808,10 @@ export type AgentFindFirstOrThrowArgs<ExtArgs extends runtime.Types.Extensions.I
    */
   omit?: Prisma.AgentOmit<ExtArgs> | null
   /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
+  /**
    * Filter, which Agent to fetch.
    */
   where?: Prisma.AgentWhereInput
@@ -986,6 +1859,10 @@ export type AgentFindManyArgs<ExtArgs extends runtime.Types.Extensions.InternalA
    * Omit specific fields from the Agent
    */
   omit?: Prisma.AgentOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
   /**
    * Filter, which Agents to fetch.
    */
@@ -1035,6 +1912,10 @@ export type AgentCreateArgs<ExtArgs extends runtime.Types.Extensions.InternalArg
    */
   omit?: Prisma.AgentOmit<ExtArgs> | null
   /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
+  /**
    * The data needed to create a Agent.
    */
   data: Prisma.XOR<Prisma.AgentCreateInput, Prisma.AgentUncheckedCreateInput>
@@ -1082,6 +1963,10 @@ export type AgentUpdateArgs<ExtArgs extends runtime.Types.Extensions.InternalArg
    * Omit specific fields from the Agent
    */
   omit?: Prisma.AgentOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
   /**
    * The data needed to update a Agent.
    */
@@ -1149,6 +2034,10 @@ export type AgentUpsertArgs<ExtArgs extends runtime.Types.Extensions.InternalArg
    */
   omit?: Prisma.AgentOmit<ExtArgs> | null
   /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
+  /**
    * The filter to search for the Agent to update in case it exists.
    */
   where: Prisma.AgentWhereUniqueInput
@@ -1175,6 +2064,10 @@ export type AgentDeleteArgs<ExtArgs extends runtime.Types.Extensions.InternalArg
    */
   omit?: Prisma.AgentOmit<ExtArgs> | null
   /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
+  /**
    * Filter which Agent to delete.
    */
   where: Prisma.AgentWhereUniqueInput
@@ -1195,6 +2088,126 @@ export type AgentDeleteManyArgs<ExtArgs extends runtime.Types.Extensions.Interna
 }
 
 /**
+ * Agent.qrCodes
+ */
+export type Agent$qrCodesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the QrCode
+   */
+  select?: Prisma.QrCodeSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the QrCode
+   */
+  omit?: Prisma.QrCodeOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.QrCodeInclude<ExtArgs> | null
+  where?: Prisma.QrCodeWhereInput
+  orderBy?: Prisma.QrCodeOrderByWithRelationInput | Prisma.QrCodeOrderByWithRelationInput[]
+  cursor?: Prisma.QrCodeWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.QrCodeScalarFieldEnum | Prisma.QrCodeScalarFieldEnum[]
+}
+
+/**
+ * Agent.visits
+ */
+export type Agent$visitsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ReferralVisit
+   */
+  select?: Prisma.ReferralVisitSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ReferralVisit
+   */
+  omit?: Prisma.ReferralVisitOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ReferralVisitInclude<ExtArgs> | null
+  where?: Prisma.ReferralVisitWhereInput
+  orderBy?: Prisma.ReferralVisitOrderByWithRelationInput | Prisma.ReferralVisitOrderByWithRelationInput[]
+  cursor?: Prisma.ReferralVisitWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ReferralVisitScalarFieldEnum | Prisma.ReferralVisitScalarFieldEnum[]
+}
+
+/**
+ * Agent.referrals
+ */
+export type Agent$referralsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Referral
+   */
+  select?: Prisma.ReferralSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Referral
+   */
+  omit?: Prisma.ReferralOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ReferralInclude<ExtArgs> | null
+  where?: Prisma.ReferralWhereInput
+  orderBy?: Prisma.ReferralOrderByWithRelationInput | Prisma.ReferralOrderByWithRelationInput[]
+  cursor?: Prisma.ReferralWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ReferralScalarFieldEnum | Prisma.ReferralScalarFieldEnum[]
+}
+
+/**
+ * Agent.otps
+ */
+export type Agent$otpsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the PartnerOtpTransaction
+   */
+  select?: Prisma.PartnerOtpTransactionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the PartnerOtpTransaction
+   */
+  omit?: Prisma.PartnerOtpTransactionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.PartnerOtpTransactionInclude<ExtArgs> | null
+  where?: Prisma.PartnerOtpTransactionWhereInput
+  orderBy?: Prisma.PartnerOtpTransactionOrderByWithRelationInput | Prisma.PartnerOtpTransactionOrderByWithRelationInput[]
+  cursor?: Prisma.PartnerOtpTransactionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.PartnerOtpTransactionScalarFieldEnum | Prisma.PartnerOtpTransactionScalarFieldEnum[]
+}
+
+/**
+ * Agent.sessions
+ */
+export type Agent$sessionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the PartnerSession
+   */
+  select?: Prisma.PartnerSessionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the PartnerSession
+   */
+  omit?: Prisma.PartnerSessionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.PartnerSessionInclude<ExtArgs> | null
+  where?: Prisma.PartnerSessionWhereInput
+  orderBy?: Prisma.PartnerSessionOrderByWithRelationInput | Prisma.PartnerSessionOrderByWithRelationInput[]
+  cursor?: Prisma.PartnerSessionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.PartnerSessionScalarFieldEnum | Prisma.PartnerSessionScalarFieldEnum[]
+}
+
+/**
  * Agent without action
  */
 export type AgentDefaultArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1206,4 +2219,8 @@ export type AgentDefaultArgs<ExtArgs extends runtime.Types.Extensions.InternalAr
    * Omit specific fields from the Agent
    */
   omit?: Prisma.AgentOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
 }

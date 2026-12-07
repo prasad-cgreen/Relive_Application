@@ -88,6 +88,7 @@ model User {
   concern               UserConcern?
   referredBy            Referral?         @relation("ReferredUser")
   referralsMade         Referral[]        @relation("ReferrerUser") // as the referrer (any user, agent or not)
+  referralVisits        ReferralVisit[]
 
   @@map("users")
 }
@@ -105,17 +106,115 @@ model AdminPassword {
   @@map("admin_password")
 }
 
-// Company agents: a referral whose number (referrals.agent_mobile_hash) matches an active agent earns them a benefit.
-model Agent {
-  id              String   @id @default(uuid()) @db.Uuid
-  name            String
-  mobileHash      String   @unique @map("mobile_hash")
-  mobileLast4     String   @map("mobile_last4")
-  mobileEncrypted String   @map("mobile_encrypted") // AES-256-GCM: the QR code carries the number
-  active          Boolean  @default(true) // inactive: the number no longer counts as an agent's
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+/// The two kinds of referral partner. Another kind later is one new value (docs/referral-database-design.md, section 11).
+enum PartnerKind {
+  AGENT
+  MERCHANT
+}
 
+// Referral partners: company agents and merchants (shopkeepers). The table keeps its name from when there were only
+// agents. Referrals are credited by referrals.partner_id. A partner with any scans or referrals can't be deleted (the
+// database refuses): it is archived instead. Only active, unarchived merchants can sign in (/merchant/login).
+// Design: docs/referral-database-design.md.
+model Agent {
+  id              String                  @id @default(uuid()) @db.Uuid
+  name            String
+  kind            PartnerKind             @default(AGENT)
+  mobileHash      String                  @unique @map("mobile_hash")
+  mobileLast4     String                  @map("mobile_last4")
+  mobileEncrypted String                  @map("mobile_encrypted") // AES-256-GCM
+  active          Boolean                 @default(true) // inactive: QR code and number stop earning referrals; a merchant can't sign in
+  archivedAt      DateTime?               @map("archived_at") @db.Timestamptz(3) // instead of deleting a partner with history; a DB check keeps it inactive
+  otpFailedCount  Int                     @default(0) @map("otp_failed_count") // merchant login: 3 wrong OTPs lock it
+  otpBlockedUntil DateTime?               @map("otp_blocked_until") @db.Timestamptz(3)
+  publicPhone     String?                 @map("public_phone") // optional, printed on a merchant's pamphlets; never the sign-in number
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  qrCodes         QrCode[]
+  visits          ReferralVisit[]
+  referrals       Referral[]
+  otps            PartnerOtpTransaction[]
+  sessions        PartnerSession[]
+
+  @@index([kind, active], map: "agents_kind_active_idx")
   @@map("agents")
+}
+
+// A QR code / pamphlet. Every partner has exactly one default, which links without &qr= count against (all codes
+// printed before pamphlets existed, and shared links); merchants add labelled ones. The migration's SQL also enforces:
+// one default per partner, labels unique per partner ignoring case, no blank label, a default can't be archived.
+model QrCode {
+  id         String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid // the migration's backfill relies on it
+  partnerId  String          @map("partner_id") @db.Uuid
+  label      String
+  isDefault  Boolean         @default(false) @map("is_default")
+  archivedAt DateTime?       @map("archived_at") @db.Timestamptz(3) // deleted by the merchant, but has history: hidden, its past numbers still count, new scans go to the default
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  // Cascade: a partner with no history goes with its unused QR codes; scans and referrals refuse the delete.
+  partner    Agent           @relation(fields: [partnerId], references: [id], onDelete: Cascade, map: "qr_codes_partner_id_fkey")
+  visits     ReferralVisit[]
+  referrals  Referral[]
+
+  @@unique([id, partnerId], map: "qr_codes_id_partner_key")
+  @@map("qr_codes")
+}
+
+// One QR scan: the landing page opened from a QR code or referral link. The id is made by the browser (one per tab),
+// so a refresh isn't a second scan. deviceId is random and only counts unique scans; it is cleared when the scan is
+// linked to a signed-in customer (a DB check stops a row holding both). The customer's first linked scan is their
+// first touch, which decides who is credited (services/referral.ts). Never deleted: after 24 months it is anonymised.
+model ReferralVisit {
+  id               String     @id @db.Uuid
+  deviceId         String?    @map("device_id") @db.Uuid
+  partnerId        String     @map("partner_id") @db.Uuid
+  qrCodeId         String     @map("qr_code_id") @db.Uuid
+  landedAt         DateTime   @default(now()) @map("landed_at") @db.Timestamptz(3) // milestone: QR scan
+  otpRequestedAt   DateTime?  @map("otp_requested_at") @db.Timestamptz(3) // checkpoint: login started
+  mobileVerifiedAt DateTime?  @map("mobile_verified_at") @db.Timestamptz(3) // milestone: mobile verification (linked)
+  userId           String?    @map("user_id") @db.Uuid
+  // Where it was scanned, rounded to about 100 m, if the customer allowed location: staff only; cleared after 24 months.
+  scanLat          Float?     @map("scan_lat")
+  scanLng          Float?     @map("scan_lng")
+  partner          Agent      @relation(fields: [partnerId], references: [id], onDelete: Restrict, map: "referral_visits_partner_id_fkey")
+  qrCode           QrCode     @relation(fields: [qrCodeId, partnerId], references: [id, partnerId], onDelete: Restrict, map: "referral_visits_qr_code_fkey")
+  user             User?      @relation(fields: [userId], references: [id], onDelete: SetNull, map: "referral_visits_user_id_fkey")
+  referrals        Referral[] // at most one (referrals.visit_id is unique)
+
+  @@unique([id, partnerId], map: "referral_visits_id_partner_key")
+  @@index([partnerId, landedAt], map: "referral_visits_partner_landed_idx")
+  @@index([qrCodeId, landedAt], map: "referral_visits_qr_landed_idx")
+  @@index([landedAt], map: "referral_visits_landed_idx")
+  @@map("referral_visits")
+}
+
+// Merchant login OTPs: like otp_transactions, but a partner's, so merchant login never touches customer tables.
+model PartnerOtpTransaction {
+  id          String    @id @default(uuid()) @db.Uuid
+  partnerId   String    @map("partner_id") @db.Uuid
+  otpHash     String?   @map("otp_hash")
+  providerRef String?   @map("provider_ref")
+  status      OtpStatus @default(PENDING)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  resendAfter DateTime  @map("resend_after") @db.Timestamptz(3)
+  verifiedAt  DateTime? @map("verified_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  partner     Agent     @relation(fields: [partnerId], references: [id], onDelete: Cascade, map: "partner_otp_transactions_partner_id_fkey")
+
+  @@index([partnerId, createdAt], map: "partner_otp_transactions_partner_created_idx")
+  @@map("partner_otp_transactions")
+}
+
+// Merchant sign-ins (cookie relive_merchant). Only the token's hash is stored.
+model PartnerSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  partnerId String    @map("partner_id") @db.Uuid
+  tokenHash String    @unique(map: "partner_sessions_token_hash_key") @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  partner   Agent     @relation(fields: [partnerId], references: [id], onDelete: Cascade, map: "partner_sessions_partner_id_fkey")
+
+  @@index([partnerId, expiresAt], map: "partner_sessions_partner_expires_idx")
+  @@map("partner_sessions")
 }
 
 enum ReferralSource {
@@ -142,12 +241,23 @@ model Referral {
   scanAccuracyM        Int?           @map("scan_accuracy_m")
   scanAddress          String?        @map("scan_address")
   scanPlaceLabel       String?        @map("scan_place_label")
-  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3) // milestone: PAN completion (registration)
+  // The partner credited (first touch, fixed at PAN completion), the QR code and the scan that converted. Composite
+  // keys make the database refuse a QR code or scan that belongs to a different partner.
+  partnerId            String?        @map("partner_id") @db.Uuid
+  qrCodeId             String?        @map("qr_code_id") @db.Uuid
+  visitId              String?        @unique(map: "referrals_visit_id_key") @map("visit_id") @db.Uuid
   referredUser         User           @relation("ReferredUser", fields: [referredUserId], references: [id], onDelete: Cascade)
   agentUser            User?          @relation("ReferrerUser", fields: [agentUserId], references: [id], onDelete: SetNull)
+  partner              Agent?         @relation(fields: [partnerId], references: [id], onDelete: Restrict, map: "referrals_partner_id_fkey")
+  qrCode               QrCode?        @relation(fields: [qrCodeId, partnerId], references: [id, partnerId], onDelete: Restrict, map: "referrals_qr_code_fkey")
+  visit                ReferralVisit? @relation(fields: [visitId, partnerId], references: [id, partnerId], onDelete: Restrict, map: "referrals_visit_fkey")
 
   @@index([agentUserId, createdAt])
   @@index([agentMobileHash])
+  @@index([partnerId, createdAt], map: "referrals_partner_created_idx")
+  @@index([qrCodeId], map: "referrals_qr_code_idx")
+  @@index([createdAt], map: "referrals_created_at_idx")
   @@map("referrals")
 }
 

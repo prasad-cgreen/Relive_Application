@@ -31,29 +31,54 @@ export const scanLocationSchema = z.object({
   label: z.string().trim().max(120).optional(),
 }).partial().refine((value) => (value.lat === undefined) === (value.lng === undefined), "lat and lng go together");
 
-// Optional referral, sent with the PAN or the name-as-on-PAN form. Typed: the referrer's mobile number, a company
-// agent's (benefit) or another Relive user's (no benefit). From an agent's QR code: the agent's id, so the link never
-// shows their number (QR codes printed before that carry the number, sent as { mobile, source: "QR" }).
+// Optional referral, sent with the PAN or the name-as-on-PAN form. Typed: the referrer's mobile number, a partner's
+// (agent or merchant: benefit) or another Relive user's (no benefit). From a partner's QR code: the partner's id, so the
+// link never shows their number (QR codes printed before that carry the number, sent as { mobile, source: "QR" }), plus
+// the QR code (&qr=) and the scan (visitId). Once a customer has signed in on a QR visit, the server credits that visit's
+// partner (first touch) whatever is sent here.
 export const referralSchema = z.union([
-  z.object({ agentId: z.string().uuid(), source: z.literal("QR").default("QR"), location: scanLocationSchema.optional() }),
+  z.object({
+    agentId: z.string().uuid(), qrCodeId: z.string().uuid().optional(), visitId: z.string().uuid().optional(),
+    source: z.literal("QR").default("QR"), location: scanLocationSchema.optional(),
+  }),
   z.object({ mobile: mobileSchema, source: z.enum(["QR", "MANUAL"]).default("MANUAL"), location: scanLocationSchema.optional() }),
 ]);
 
-// A company agent, added on the admin page (/admin/agents). Their mobile number is their referral code.
+// Referral partners: company agents and merchants (shopkeepers). Only merchants sign in (/merchant).
+export const PARTNER_KINDS = ["AGENT", "MERCHANT"] as const;
+export const partnerKindSchema = z.enum(PARTNER_KINDS);
+
+// An agent or merchant, added on the admin page (/admin/agents). The mobile number is the one they sign in with and
+// their referral code; a merchant's is never shown to customers. No kind keeps the current one (new partners: AGENT).
+// publicPhone: the contact number a merchant prints on their pamphlets, if they want one.
 export const agentSchema = z.object({
   name: z.string().trim().min(2, "Enter the agent's name").max(80),
   mobile: mobileSchema,
+  kind: partnerKindSchema.optional(),
+  publicPhone: mobileSchema.optional(),
 });
+
+// A merchant's pamphlet contact number, set by the admin or the merchant; null removes it.
+export const contactSchema = z.object({ publicPhone: mobileSchema.nullable() });
+
+// Merchant sign-in (/merchant/login): the number the admin added them with, then an OTP (verifyOtpSchema).
+export const merchantLoginSchema = z.object({ mobile: mobileSchema, turnstileToken: z.string().max(2048).optional() });
+
+// A merchant's QR pamphlet: a label for where it goes ("Counter", "Flyer").
+export const PAMPHLET_LIMIT = 50;
+export const pamphletSchema = z.object({ label: z.string().trim().min(1, "Enter a label").max(40, "Use at most 40 characters") });
 
 // The agents admin page's shared password (stored hashed in the database). The database is shared with the live
 // site, so the rule is the same everywhere.
 export const adminPasswordSchema = z.string().min(8, "Use at least 8 characters").max(200, "Use at most 200 characters");
 export const changeAdminPasswordSchema = z.object({ current: z.string().max(200), next: adminPasswordSchema });
 
-// Several agents from a CSV file (admin page), sent in batches. Each row is checked on its own with agentSchema.
+// Several agents or merchants from a CSV file (admin page), sent in batches, all of one kind. Each row is checked on its
+// own with agentSchema.
 export const AGENT_IMPORT_BATCH = 200;
 export const agentImportSchema = z.object({
   rows: z.array(z.object({ row: z.number().int().positive(), name: z.string().max(200), mobile: z.string().max(40) })).min(1).max(AGENT_IMPORT_BATCH),
+  kind: partnerKindSchema.optional(),
 });
 
 /**

@@ -7,7 +7,7 @@ import { OnboardingFlow, type Workflow } from "../components/onboarding-flow";
 import { money, useCollections } from "../components/resolution-impact";
 import { preloadTurnstile, Turnstile, TURNSTILE_SITE_KEY, type CaptchaState } from "../components/turnstile";
 import { api, apiErrorCode, apiMessage, apiRetryAfter } from "../lib/api";
-import { captureScanLocation, rememberQrReferral } from "../lib/referral";
+import { captureScanLocation, linkQrVisit, markQrOtpRequested, recordQrScan, rememberQrReferral } from "../lib/referral";
 import { getSession, hasSignedInHint, setSignedInHint, type Session } from "../lib/session";
 
 type LoginStep = "mobile" | "otp" | "onboarding";
@@ -134,8 +134,9 @@ export default function Home() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    rememberQrReferral(params.get("ref")); // an agent's QR code: the agent becomes the locked referrer
-    if (params.has("ref")) captureScanLocation(params); // where this QR was scanned (GPS, optional) + its printed place
+    rememberQrReferral(params.get("ref")); // an agent's or merchant's QR code: they become the locked referrer
+    recordQrScan(params); // counts the scan (in the background; signed in already = linked to this customer)
+    if (params.has("ref")) captureScanLocation(params); // where this QR was scanned (GPS, optional; also on the scan) + its printed place
     // ?login=1 opens the dialog straight away rather than after the session check below, except in a browser that
     // reached the dashboard: that check sends it on to /portal instead.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL is browser-only: reading it while rendering would mismatch the server HTML
@@ -184,6 +185,7 @@ export default function Home() {
       setDevOtp(response.data.devOtp ?? "");
       setSeconds(response.data.resendAfterSeconds ?? 10);
       setStep("otp");
+      markQrOtpRequested();
     } finally {
       // Turnstile tokens are single-use: fetch a fresh one for the next send or resend.
       if (TURNSTILE_SITE_KEY) {
@@ -234,6 +236,7 @@ export default function Home() {
     setBusy(true);
     try {
       const { data } = await api.post<Workflow>("/auth/verify-otp", { transactionId, otp });
+      await linkQrVisit(); // before onboarding asks who referred them
       await saveConcern();
       if (data.stage === "DASHBOARD") return goToPortal(); // existing user with a current report
       setWorkflow(data);

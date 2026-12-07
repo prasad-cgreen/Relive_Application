@@ -87,6 +87,14 @@ export const TransactionStatus = {
 export type TransactionStatus = (typeof TransactionStatus)[keyof typeof TransactionStatus]
 
 
+export const PartnerKind = {
+  AGENT: 'AGENT',
+  MERCHANT: 'MERCHANT'
+} as const
+
+export type PartnerKind = (typeof PartnerKind)[keyof typeof PartnerKind]
+
+
 export const ReferralSource = {
   QR: 'QR',
   MANUAL: 'MANUAL'

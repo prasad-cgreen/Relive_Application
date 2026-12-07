@@ -400,6 +400,10 @@ export const ModelName = {
   User: 'User',
   AdminPassword: 'AdminPassword',
   Agent: 'Agent',
+  QrCode: 'QrCode',
+  ReferralVisit: 'ReferralVisit',
+  PartnerOtpTransaction: 'PartnerOtpTransaction',
+  PartnerSession: 'PartnerSession',
   Referral: 'Referral',
   UserProfile: 'UserProfile',
   UserConsent: 'UserConsent',
@@ -427,7 +431,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "adminPassword" | "agent" | "referral" | "userProfile" | "userConsent" | "otpTransaction" | "userSession" | "kycVerification" | "creditReport" | "creditReportPdf" | "userConcern" | "dashboardInsight" | "apiTransaction" | "supportRequest"
+    modelProps: "user" | "adminPassword" | "agent" | "qrCode" | "referralVisit" | "partnerOtpTransaction" | "partnerSession" | "referral" | "userProfile" | "userConsent" | "otpTransaction" | "userSession" | "kycVerification" | "creditReport" | "creditReportPdf" | "userConcern" | "dashboardInsight" | "apiTransaction" | "supportRequest"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -650,6 +654,302 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.AgentCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.AgentCountAggregateOutputType> | number
+        }
+      }
+    }
+    QrCode: {
+      payload: Prisma.$QrCodePayload<ExtArgs>
+      fields: Prisma.QrCodeFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.QrCodeFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.QrCodeFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload>
+        }
+        findFirst: {
+          args: Prisma.QrCodeFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.QrCodeFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload>
+        }
+        findMany: {
+          args: Prisma.QrCodeFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload>[]
+        }
+        create: {
+          args: Prisma.QrCodeCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload>
+        }
+        createMany: {
+          args: Prisma.QrCodeCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.QrCodeCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload>[]
+        }
+        delete: {
+          args: Prisma.QrCodeDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload>
+        }
+        update: {
+          args: Prisma.QrCodeUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload>
+        }
+        deleteMany: {
+          args: Prisma.QrCodeDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.QrCodeUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.QrCodeUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload>[]
+        }
+        upsert: {
+          args: Prisma.QrCodeUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$QrCodePayload>
+        }
+        aggregate: {
+          args: Prisma.QrCodeAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateQrCode>
+        }
+        groupBy: {
+          args: Prisma.QrCodeGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.QrCodeGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.QrCodeCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.QrCodeCountAggregateOutputType> | number
+        }
+      }
+    }
+    ReferralVisit: {
+      payload: Prisma.$ReferralVisitPayload<ExtArgs>
+      fields: Prisma.ReferralVisitFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ReferralVisitFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ReferralVisitFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload>
+        }
+        findFirst: {
+          args: Prisma.ReferralVisitFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ReferralVisitFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload>
+        }
+        findMany: {
+          args: Prisma.ReferralVisitFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload>[]
+        }
+        create: {
+          args: Prisma.ReferralVisitCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload>
+        }
+        createMany: {
+          args: Prisma.ReferralVisitCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ReferralVisitCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload>[]
+        }
+        delete: {
+          args: Prisma.ReferralVisitDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload>
+        }
+        update: {
+          args: Prisma.ReferralVisitUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload>
+        }
+        deleteMany: {
+          args: Prisma.ReferralVisitDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ReferralVisitUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ReferralVisitUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload>[]
+        }
+        upsert: {
+          args: Prisma.ReferralVisitUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ReferralVisitPayload>
+        }
+        aggregate: {
+          args: Prisma.ReferralVisitAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateReferralVisit>
+        }
+        groupBy: {
+          args: Prisma.ReferralVisitGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ReferralVisitGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ReferralVisitCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ReferralVisitCountAggregateOutputType> | number
+        }
+      }
+    }
+    PartnerOtpTransaction: {
+      payload: Prisma.$PartnerOtpTransactionPayload<ExtArgs>
+      fields: Prisma.PartnerOtpTransactionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PartnerOtpTransactionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PartnerOtpTransactionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload>
+        }
+        findFirst: {
+          args: Prisma.PartnerOtpTransactionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PartnerOtpTransactionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload>
+        }
+        findMany: {
+          args: Prisma.PartnerOtpTransactionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload>[]
+        }
+        create: {
+          args: Prisma.PartnerOtpTransactionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload>
+        }
+        createMany: {
+          args: Prisma.PartnerOtpTransactionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PartnerOtpTransactionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload>[]
+        }
+        delete: {
+          args: Prisma.PartnerOtpTransactionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload>
+        }
+        update: {
+          args: Prisma.PartnerOtpTransactionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload>
+        }
+        deleteMany: {
+          args: Prisma.PartnerOtpTransactionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PartnerOtpTransactionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PartnerOtpTransactionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload>[]
+        }
+        upsert: {
+          args: Prisma.PartnerOtpTransactionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOtpTransactionPayload>
+        }
+        aggregate: {
+          args: Prisma.PartnerOtpTransactionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePartnerOtpTransaction>
+        }
+        groupBy: {
+          args: Prisma.PartnerOtpTransactionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOtpTransactionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PartnerOtpTransactionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOtpTransactionCountAggregateOutputType> | number
+        }
+      }
+    }
+    PartnerSession: {
+      payload: Prisma.$PartnerSessionPayload<ExtArgs>
+      fields: Prisma.PartnerSessionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PartnerSessionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PartnerSessionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload>
+        }
+        findFirst: {
+          args: Prisma.PartnerSessionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PartnerSessionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload>
+        }
+        findMany: {
+          args: Prisma.PartnerSessionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload>[]
+        }
+        create: {
+          args: Prisma.PartnerSessionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload>
+        }
+        createMany: {
+          args: Prisma.PartnerSessionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PartnerSessionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload>[]
+        }
+        delete: {
+          args: Prisma.PartnerSessionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload>
+        }
+        update: {
+          args: Prisma.PartnerSessionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload>
+        }
+        deleteMany: {
+          args: Prisma.PartnerSessionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PartnerSessionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PartnerSessionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload>[]
+        }
+        upsert: {
+          args: Prisma.PartnerSessionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerSessionPayload>
+        }
+        aggregate: {
+          args: Prisma.PartnerSessionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePartnerSession>
+        }
+        groupBy: {
+          args: Prisma.PartnerSessionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerSessionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PartnerSessionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerSessionCountAggregateOutputType> | number
         }
       }
     }
@@ -1611,14 +1911,74 @@ export type AdminPasswordScalarFieldEnum = (typeof AdminPasswordScalarFieldEnum)
 export const AgentScalarFieldEnum = {
   id: 'id',
   name: 'name',
+  kind: 'kind',
   mobileHash: 'mobileHash',
   mobileLast4: 'mobileLast4',
   mobileEncrypted: 'mobileEncrypted',
   active: 'active',
+  archivedAt: 'archivedAt',
+  otpFailedCount: 'otpFailedCount',
+  otpBlockedUntil: 'otpBlockedUntil',
+  publicPhone: 'publicPhone',
   createdAt: 'createdAt'
 } as const
 
 export type AgentScalarFieldEnum = (typeof AgentScalarFieldEnum)[keyof typeof AgentScalarFieldEnum]
+
+
+export const QrCodeScalarFieldEnum = {
+  id: 'id',
+  partnerId: 'partnerId',
+  label: 'label',
+  isDefault: 'isDefault',
+  archivedAt: 'archivedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type QrCodeScalarFieldEnum = (typeof QrCodeScalarFieldEnum)[keyof typeof QrCodeScalarFieldEnum]
+
+
+export const ReferralVisitScalarFieldEnum = {
+  id: 'id',
+  deviceId: 'deviceId',
+  partnerId: 'partnerId',
+  qrCodeId: 'qrCodeId',
+  landedAt: 'landedAt',
+  otpRequestedAt: 'otpRequestedAt',
+  mobileVerifiedAt: 'mobileVerifiedAt',
+  userId: 'userId',
+  scanLat: 'scanLat',
+  scanLng: 'scanLng'
+} as const
+
+export type ReferralVisitScalarFieldEnum = (typeof ReferralVisitScalarFieldEnum)[keyof typeof ReferralVisitScalarFieldEnum]
+
+
+export const PartnerOtpTransactionScalarFieldEnum = {
+  id: 'id',
+  partnerId: 'partnerId',
+  otpHash: 'otpHash',
+  providerRef: 'providerRef',
+  status: 'status',
+  expiresAt: 'expiresAt',
+  resendAfter: 'resendAfter',
+  verifiedAt: 'verifiedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerOtpTransactionScalarFieldEnum = (typeof PartnerOtpTransactionScalarFieldEnum)[keyof typeof PartnerOtpTransactionScalarFieldEnum]
+
+
+export const PartnerSessionScalarFieldEnum = {
+  id: 'id',
+  partnerId: 'partnerId',
+  tokenHash: 'tokenHash',
+  expiresAt: 'expiresAt',
+  revokedAt: 'revokedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerSessionScalarFieldEnum = (typeof PartnerSessionScalarFieldEnum)[keyof typeof PartnerSessionScalarFieldEnum]
 
 
 export const ReferralScalarFieldEnum = {
@@ -1634,7 +1994,10 @@ export const ReferralScalarFieldEnum = {
   scanAccuracyM: 'scanAccuracyM',
   scanAddress: 'scanAddress',
   scanPlaceLabel: 'scanPlaceLabel',
-  createdAt: 'createdAt'
+  createdAt: 'createdAt',
+  partnerId: 'partnerId',
+  qrCodeId: 'qrCodeId',
+  visitId: 'visitId'
 } as const
 
 export type ReferralScalarFieldEnum = (typeof ReferralScalarFieldEnum)[keyof typeof ReferralScalarFieldEnum]
@@ -1910,23 +2273,23 @@ export type ListDateTimeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaM
 
 
 /**
+ * Reference to a field of type 'PartnerKind'
+ */
+export type EnumPartnerKindFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'PartnerKind'>
+    
+
+
+/**
+ * Reference to a field of type 'PartnerKind[]'
+ */
+export type ListEnumPartnerKindFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'PartnerKind[]'>
+    
+
+
+/**
  * Reference to a field of type 'Boolean'
  */
 export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
-    
-
-
-/**
- * Reference to a field of type 'ReferralSource'
- */
-export type EnumReferralSourceFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ReferralSource'>
-    
-
-
-/**
- * Reference to a field of type 'ReferralSource[]'
- */
-export type ListEnumReferralSourceFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ReferralSource[]'>
     
 
 
@@ -1941,6 +2304,34 @@ export type FloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, '
  * Reference to a field of type 'Float[]'
  */
 export type ListFloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Float[]'>
+    
+
+
+/**
+ * Reference to a field of type 'OtpStatus'
+ */
+export type EnumOtpStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OtpStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'OtpStatus[]'
+ */
+export type ListEnumOtpStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OtpStatus[]'>
+    
+
+
+/**
+ * Reference to a field of type 'ReferralSource'
+ */
+export type EnumReferralSourceFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ReferralSource'>
+    
+
+
+/**
+ * Reference to a field of type 'ReferralSource[]'
+ */
+export type ListEnumReferralSourceFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ReferralSource[]'>
     
 
 
@@ -1997,20 +2388,6 @@ export type EnumOtpPurposeFieldRefInput<$PrismaModel> = FieldRefInputType<$Prism
  * Reference to a field of type 'OtpPurpose[]'
  */
 export type ListEnumOtpPurposeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OtpPurpose[]'>
-    
-
-
-/**
- * Reference to a field of type 'OtpStatus'
- */
-export type EnumOtpStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OtpStatus'>
-    
-
-
-/**
- * Reference to a field of type 'OtpStatus[]'
- */
-export type ListEnumOtpStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OtpStatus[]'>
     
 
 
@@ -2265,6 +2642,10 @@ export type GlobalOmitConfig = {
   user?: Prisma.UserOmit
   adminPassword?: Prisma.AdminPasswordOmit
   agent?: Prisma.AgentOmit
+  qrCode?: Prisma.QrCodeOmit
+  referralVisit?: Prisma.ReferralVisitOmit
+  partnerOtpTransaction?: Prisma.PartnerOtpTransactionOmit
+  partnerSession?: Prisma.PartnerSessionOmit
   referral?: Prisma.ReferralOmit
   userProfile?: Prisma.UserProfileOmit
   userConsent?: Prisma.UserConsentOmit

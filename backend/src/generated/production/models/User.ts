@@ -291,6 +291,7 @@ export type UserWhereInput = {
   concern?: Prisma.XOR<Prisma.UserConcernNullableScalarRelationFilter, Prisma.UserConcernWhereInput> | null
   referredBy?: Prisma.XOR<Prisma.ReferralNullableScalarRelationFilter, Prisma.ReferralWhereInput> | null
   referralsMade?: Prisma.ReferralListRelationFilter
+  referralVisits?: Prisma.ReferralVisitListRelationFilter
 }
 
 export type UserOrderByWithRelationInput = {
@@ -318,6 +319,7 @@ export type UserOrderByWithRelationInput = {
   concern?: Prisma.UserConcernOrderByWithRelationInput
   referredBy?: Prisma.ReferralOrderByWithRelationInput
   referralsMade?: Prisma.ReferralOrderByRelationAggregateInput
+  referralVisits?: Prisma.ReferralVisitOrderByRelationAggregateInput
 }
 
 export type UserWhereUniqueInput = Prisma.AtLeast<{
@@ -348,6 +350,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   concern?: Prisma.XOR<Prisma.UserConcernNullableScalarRelationFilter, Prisma.UserConcernWhereInput> | null
   referredBy?: Prisma.XOR<Prisma.ReferralNullableScalarRelationFilter, Prisma.ReferralWhereInput> | null
   referralsMade?: Prisma.ReferralListRelationFilter
+  referralVisits?: Prisma.ReferralVisitListRelationFilter
 }, "id" | "mobileHash" | "referralCode">
 
 export type UserOrderByWithAggregationInput = {
@@ -415,6 +418,7 @@ export type UserCreateInput = {
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateInput = {
@@ -442,6 +446,7 @@ export type UserUncheckedCreateInput = {
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserUpdateInput = {
@@ -469,6 +474,7 @@ export type UserUpdateInput = {
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateInput = {
@@ -496,6 +502,7 @@ export type UserUncheckedUpdateInput = {
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateManyInput = {
@@ -602,14 +609,14 @@ export type UserSumOrderByAggregateInput = {
   failedOtpWindow?: Prisma.SortOrder
 }
 
-export type UserScalarRelationFilter = {
-  is?: Prisma.UserWhereInput
-  isNot?: Prisma.UserWhereInput
-}
-
 export type UserNullableScalarRelationFilter = {
   is?: Prisma.UserWhereInput | null
   isNot?: Prisma.UserWhereInput | null
+}
+
+export type UserScalarRelationFilter = {
+  is?: Prisma.UserWhereInput
+  isNot?: Prisma.UserWhereInput
 }
 
 export type StringFieldUpdateOperationsInput = {
@@ -638,6 +645,22 @@ export type NullableDateTimeFieldUpdateOperationsInput = {
 
 export type DateTimeFieldUpdateOperationsInput = {
   set?: Date | string
+}
+
+export type UserCreateNestedOneWithoutReferralVisitsInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutReferralVisitsInput, Prisma.UserUncheckedCreateWithoutReferralVisitsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutReferralVisitsInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneWithoutReferralVisitsNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutReferralVisitsInput, Prisma.UserUncheckedCreateWithoutReferralVisitsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutReferralVisitsInput
+  upsert?: Prisma.UserUpsertWithoutReferralVisitsInput
+  disconnect?: Prisma.UserWhereInput | boolean
+  delete?: Prisma.UserWhereInput | boolean
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutReferralVisitsInput, Prisma.UserUpdateWithoutReferralVisitsInput>, Prisma.UserUncheckedUpdateWithoutReferralVisitsInput>
 }
 
 export type UserCreateNestedOneWithoutReferredByInput = {
@@ -798,6 +821,130 @@ export type UserUpdateOneRequiredWithoutSupportRequestsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutSupportRequestsInput, Prisma.UserUpdateWithoutSupportRequestsInput>, Prisma.UserUncheckedUpdateWithoutSupportRequestsInput>
 }
 
+export type UserCreateWithoutReferralVisitsInput = {
+  id?: string
+  mobileHash: string
+  mobile?: string | null
+  mobileLast4: string
+  mobileEncrypted?: string | null
+  bureauMobileEncrypted?: string | null
+  bureauMobileLast4?: string | null
+  referralCode?: string | null
+  status?: $Enums.UserStatus
+  failedOtpWindow?: number
+  blockedUntil?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  profile?: Prisma.UserProfileCreateNestedOneWithoutUserInput
+  consents?: Prisma.UserConsentCreateNestedManyWithoutUserInput
+  otps?: Prisma.OtpTransactionCreateNestedManyWithoutUserInput
+  sessions?: Prisma.UserSessionCreateNestedManyWithoutUserInput
+  kycs?: Prisma.KycVerificationCreateNestedManyWithoutUserInput
+  reports?: Prisma.CreditReportCreateNestedManyWithoutUserInput
+  transactions?: Prisma.ApiTransactionCreateNestedManyWithoutUserInput
+  supportRequests?: Prisma.SupportRequestCreateNestedManyWithoutUserInput
+  concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
+  referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
+  referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+}
+
+export type UserUncheckedCreateWithoutReferralVisitsInput = {
+  id?: string
+  mobileHash: string
+  mobile?: string | null
+  mobileLast4: string
+  mobileEncrypted?: string | null
+  bureauMobileEncrypted?: string | null
+  bureauMobileLast4?: string | null
+  referralCode?: string | null
+  status?: $Enums.UserStatus
+  failedOtpWindow?: number
+  blockedUntil?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  profile?: Prisma.UserProfileUncheckedCreateNestedOneWithoutUserInput
+  consents?: Prisma.UserConsentUncheckedCreateNestedManyWithoutUserInput
+  otps?: Prisma.OtpTransactionUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.UserSessionUncheckedCreateNestedManyWithoutUserInput
+  kycs?: Prisma.KycVerificationUncheckedCreateNestedManyWithoutUserInput
+  reports?: Prisma.CreditReportUncheckedCreateNestedManyWithoutUserInput
+  transactions?: Prisma.ApiTransactionUncheckedCreateNestedManyWithoutUserInput
+  supportRequests?: Prisma.SupportRequestUncheckedCreateNestedManyWithoutUserInput
+  concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
+  referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
+  referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+}
+
+export type UserCreateOrConnectWithoutReferralVisitsInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutReferralVisitsInput, Prisma.UserUncheckedCreateWithoutReferralVisitsInput>
+}
+
+export type UserUpsertWithoutReferralVisitsInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutReferralVisitsInput, Prisma.UserUncheckedUpdateWithoutReferralVisitsInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutReferralVisitsInput, Prisma.UserUncheckedCreateWithoutReferralVisitsInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutReferralVisitsInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutReferralVisitsInput, Prisma.UserUncheckedUpdateWithoutReferralVisitsInput>
+}
+
+export type UserUpdateWithoutReferralVisitsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  bureauMobileLast4?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  referralCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumUserStatusFieldUpdateOperationsInput | $Enums.UserStatus
+  failedOtpWindow?: Prisma.IntFieldUpdateOperationsInput | number
+  blockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  profile?: Prisma.UserProfileUpdateOneWithoutUserNestedInput
+  consents?: Prisma.UserConsentUpdateManyWithoutUserNestedInput
+  otps?: Prisma.OtpTransactionUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.UserSessionUpdateManyWithoutUserNestedInput
+  kycs?: Prisma.KycVerificationUpdateManyWithoutUserNestedInput
+  reports?: Prisma.CreditReportUpdateManyWithoutUserNestedInput
+  transactions?: Prisma.ApiTransactionUpdateManyWithoutUserNestedInput
+  supportRequests?: Prisma.SupportRequestUpdateManyWithoutUserNestedInput
+  concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
+  referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
+  referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutReferralVisitsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobile?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  bureauMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  bureauMobileLast4?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  referralCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumUserStatusFieldUpdateOperationsInput | $Enums.UserStatus
+  failedOtpWindow?: Prisma.IntFieldUpdateOperationsInput | number
+  blockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  profile?: Prisma.UserProfileUncheckedUpdateOneWithoutUserNestedInput
+  consents?: Prisma.UserConsentUncheckedUpdateManyWithoutUserNestedInput
+  otps?: Prisma.OtpTransactionUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.UserSessionUncheckedUpdateManyWithoutUserNestedInput
+  kycs?: Prisma.KycVerificationUncheckedUpdateManyWithoutUserNestedInput
+  reports?: Prisma.CreditReportUncheckedUpdateManyWithoutUserNestedInput
+  transactions?: Prisma.ApiTransactionUncheckedUpdateManyWithoutUserNestedInput
+  supportRequests?: Prisma.SupportRequestUncheckedUpdateManyWithoutUserNestedInput
+  concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
+  referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
+  referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+}
+
 export type UserCreateWithoutReferredByInput = {
   id?: string
   mobileHash: string
@@ -822,6 +969,7 @@ export type UserCreateWithoutReferredByInput = {
   supportRequests?: Prisma.SupportRequestCreateNestedManyWithoutUserInput
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutReferredByInput = {
@@ -848,6 +996,7 @@ export type UserUncheckedCreateWithoutReferredByInput = {
   supportRequests?: Prisma.SupportRequestUncheckedCreateNestedManyWithoutUserInput
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutReferredByInput = {
@@ -879,6 +1028,7 @@ export type UserCreateWithoutReferralsMadeInput = {
   supportRequests?: Prisma.SupportRequestCreateNestedManyWithoutUserInput
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutReferralsMadeInput = {
@@ -905,6 +1055,7 @@ export type UserUncheckedCreateWithoutReferralsMadeInput = {
   supportRequests?: Prisma.SupportRequestUncheckedCreateNestedManyWithoutUserInput
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutReferralsMadeInput = {
@@ -947,6 +1098,7 @@ export type UserUpdateWithoutReferredByInput = {
   supportRequests?: Prisma.SupportRequestUpdateManyWithoutUserNestedInput
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutReferredByInput = {
@@ -973,6 +1125,7 @@ export type UserUncheckedUpdateWithoutReferredByInput = {
   supportRequests?: Prisma.SupportRequestUncheckedUpdateManyWithoutUserNestedInput
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserUpsertWithoutReferralsMadeInput = {
@@ -1010,6 +1163,7 @@ export type UserUpdateWithoutReferralsMadeInput = {
   supportRequests?: Prisma.SupportRequestUpdateManyWithoutUserNestedInput
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutReferralsMadeInput = {
@@ -1036,6 +1190,7 @@ export type UserUncheckedUpdateWithoutReferralsMadeInput = {
   supportRequests?: Prisma.SupportRequestUncheckedUpdateManyWithoutUserNestedInput
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutProfileInput = {
@@ -1062,6 +1217,7 @@ export type UserCreateWithoutProfileInput = {
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutProfileInput = {
@@ -1088,6 +1244,7 @@ export type UserUncheckedCreateWithoutProfileInput = {
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutProfileInput = {
@@ -1130,6 +1287,7 @@ export type UserUpdateWithoutProfileInput = {
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutProfileInput = {
@@ -1156,6 +1314,7 @@ export type UserUncheckedUpdateWithoutProfileInput = {
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutConsentsInput = {
@@ -1182,6 +1341,7 @@ export type UserCreateWithoutConsentsInput = {
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutConsentsInput = {
@@ -1208,6 +1368,7 @@ export type UserUncheckedCreateWithoutConsentsInput = {
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutConsentsInput = {
@@ -1250,6 +1411,7 @@ export type UserUpdateWithoutConsentsInput = {
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutConsentsInput = {
@@ -1276,6 +1438,7 @@ export type UserUncheckedUpdateWithoutConsentsInput = {
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutOtpsInput = {
@@ -1302,6 +1465,7 @@ export type UserCreateWithoutOtpsInput = {
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutOtpsInput = {
@@ -1328,6 +1492,7 @@ export type UserUncheckedCreateWithoutOtpsInput = {
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutOtpsInput = {
@@ -1370,6 +1535,7 @@ export type UserUpdateWithoutOtpsInput = {
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutOtpsInput = {
@@ -1396,6 +1562,7 @@ export type UserUncheckedUpdateWithoutOtpsInput = {
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutSessionsInput = {
@@ -1422,6 +1589,7 @@ export type UserCreateWithoutSessionsInput = {
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSessionsInput = {
@@ -1448,6 +1616,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSessionsInput = {
@@ -1490,6 +1659,7 @@ export type UserUpdateWithoutSessionsInput = {
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSessionsInput = {
@@ -1516,6 +1686,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutKycsInput = {
@@ -1542,6 +1713,7 @@ export type UserCreateWithoutKycsInput = {
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutKycsInput = {
@@ -1568,6 +1740,7 @@ export type UserUncheckedCreateWithoutKycsInput = {
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutKycsInput = {
@@ -1610,6 +1783,7 @@ export type UserUpdateWithoutKycsInput = {
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutKycsInput = {
@@ -1636,6 +1810,7 @@ export type UserUncheckedUpdateWithoutKycsInput = {
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutReportsInput = {
@@ -1662,6 +1837,7 @@ export type UserCreateWithoutReportsInput = {
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutReportsInput = {
@@ -1688,6 +1864,7 @@ export type UserUncheckedCreateWithoutReportsInput = {
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutReportsInput = {
@@ -1730,6 +1907,7 @@ export type UserUpdateWithoutReportsInput = {
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutReportsInput = {
@@ -1756,6 +1934,7 @@ export type UserUncheckedUpdateWithoutReportsInput = {
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutConcernInput = {
@@ -1782,6 +1961,7 @@ export type UserCreateWithoutConcernInput = {
   supportRequests?: Prisma.SupportRequestCreateNestedManyWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutConcernInput = {
@@ -1808,6 +1988,7 @@ export type UserUncheckedCreateWithoutConcernInput = {
   supportRequests?: Prisma.SupportRequestUncheckedCreateNestedManyWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutConcernInput = {
@@ -1850,6 +2031,7 @@ export type UserUpdateWithoutConcernInput = {
   supportRequests?: Prisma.SupportRequestUpdateManyWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutConcernInput = {
@@ -1876,6 +2058,7 @@ export type UserUncheckedUpdateWithoutConcernInput = {
   supportRequests?: Prisma.SupportRequestUncheckedUpdateManyWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutTransactionsInput = {
@@ -1902,6 +2085,7 @@ export type UserCreateWithoutTransactionsInput = {
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutTransactionsInput = {
@@ -1928,6 +2112,7 @@ export type UserUncheckedCreateWithoutTransactionsInput = {
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutTransactionsInput = {
@@ -1970,6 +2155,7 @@ export type UserUpdateWithoutTransactionsInput = {
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutTransactionsInput = {
@@ -1996,6 +2182,7 @@ export type UserUncheckedUpdateWithoutTransactionsInput = {
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutSupportRequestsInput = {
@@ -2022,6 +2209,7 @@ export type UserCreateWithoutSupportRequestsInput = {
   concern?: Prisma.UserConcernCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSupportRequestsInput = {
@@ -2048,6 +2236,7 @@ export type UserUncheckedCreateWithoutSupportRequestsInput = {
   concern?: Prisma.UserConcernUncheckedCreateNestedOneWithoutUserInput
   referredBy?: Prisma.ReferralUncheckedCreateNestedOneWithoutReferredUserInput
   referralsMade?: Prisma.ReferralUncheckedCreateNestedManyWithoutAgentUserInput
+  referralVisits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSupportRequestsInput = {
@@ -2090,6 +2279,7 @@ export type UserUpdateWithoutSupportRequestsInput = {
   concern?: Prisma.UserConcernUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSupportRequestsInput = {
@@ -2116,6 +2306,7 @@ export type UserUncheckedUpdateWithoutSupportRequestsInput = {
   concern?: Prisma.UserConcernUncheckedUpdateOneWithoutUserNestedInput
   referredBy?: Prisma.ReferralUncheckedUpdateOneWithoutReferredUserNestedInput
   referralsMade?: Prisma.ReferralUncheckedUpdateManyWithoutAgentUserNestedInput
+  referralVisits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutUserNestedInput
 }
 
 
@@ -2132,6 +2323,7 @@ export type UserCountOutputType = {
   transactions: number
   supportRequests: number
   referralsMade: number
+  referralVisits: number
 }
 
 export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -2143,6 +2335,7 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   transactions?: boolean | UserCountOutputTypeCountTransactionsArgs
   supportRequests?: boolean | UserCountOutputTypeCountSupportRequestsArgs
   referralsMade?: boolean | UserCountOutputTypeCountReferralsMadeArgs
+  referralVisits?: boolean | UserCountOutputTypeCountReferralVisitsArgs
 }
 
 /**
@@ -2211,6 +2404,13 @@ export type UserCountOutputTypeCountReferralsMadeArgs<ExtArgs extends runtime.Ty
   where?: Prisma.ReferralWhereInput
 }
 
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountReferralVisitsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ReferralVisitWhereInput
+}
+
 
 export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -2237,6 +2437,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   concern?: boolean | Prisma.User$concernArgs<ExtArgs>
   referredBy?: boolean | Prisma.User$referredByArgs<ExtArgs>
   referralsMade?: boolean | Prisma.User$referralsMadeArgs<ExtArgs>
+  referralVisits?: boolean | Prisma.User$referralVisitsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -2301,6 +2502,7 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   concern?: boolean | Prisma.User$concernArgs<ExtArgs>
   referredBy?: boolean | Prisma.User$referredByArgs<ExtArgs>
   referralsMade?: boolean | Prisma.User$referralsMadeArgs<ExtArgs>
+  referralVisits?: boolean | Prisma.User$referralVisitsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type UserIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -2320,6 +2522,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     concern: Prisma.$UserConcernPayload<ExtArgs> | null
     referredBy: Prisma.$ReferralPayload<ExtArgs> | null
     referralsMade: Prisma.$ReferralPayload<ExtArgs>[]
+    referralVisits: Prisma.$ReferralVisitPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -2740,6 +2943,7 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   concern<T extends Prisma.User$concernArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$concernArgs<ExtArgs>>): Prisma.Prisma__UserConcernClient<runtime.Types.Result.GetResult<Prisma.$UserConcernPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   referredBy<T extends Prisma.User$referredByArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$referredByArgs<ExtArgs>>): Prisma.Prisma__ReferralClient<runtime.Types.Result.GetResult<Prisma.$ReferralPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   referralsMade<T extends Prisma.User$referralsMadeArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$referralsMadeArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ReferralPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  referralVisits<T extends Prisma.User$referralVisitsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$referralVisitsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ReferralVisitPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -3421,6 +3625,30 @@ export type User$referralsMadeArgs<ExtArgs extends runtime.Types.Extensions.Inte
   take?: number
   skip?: number
   distinct?: Prisma.ReferralScalarFieldEnum | Prisma.ReferralScalarFieldEnum[]
+}
+
+/**
+ * User.referralVisits
+ */
+export type User$referralVisitsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ReferralVisit
+   */
+  select?: Prisma.ReferralVisitSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ReferralVisit
+   */
+  omit?: Prisma.ReferralVisitOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ReferralVisitInclude<ExtArgs> | null
+  where?: Prisma.ReferralVisitWhereInput
+  orderBy?: Prisma.ReferralVisitOrderByWithRelationInput | Prisma.ReferralVisitOrderByWithRelationInput[]
+  cursor?: Prisma.ReferralVisitWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ReferralVisitScalarFieldEnum | Prisma.ReferralVisitScalarFieldEnum[]
 }
 
 /**

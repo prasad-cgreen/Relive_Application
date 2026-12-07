@@ -52,6 +52,9 @@ export type ReferralMinAggregateOutputType = {
   scanAddress: string | null
   scanPlaceLabel: string | null
   createdAt: Date | null
+  partnerId: string | null
+  qrCodeId: string | null
+  visitId: string | null
 }
 
 export type ReferralMaxAggregateOutputType = {
@@ -68,6 +71,9 @@ export type ReferralMaxAggregateOutputType = {
   scanAddress: string | null
   scanPlaceLabel: string | null
   createdAt: Date | null
+  partnerId: string | null
+  qrCodeId: string | null
+  visitId: string | null
 }
 
 export type ReferralCountAggregateOutputType = {
@@ -84,6 +90,9 @@ export type ReferralCountAggregateOutputType = {
   scanAddress: number
   scanPlaceLabel: number
   createdAt: number
+  partnerId: number
+  qrCodeId: number
+  visitId: number
   _all: number
 }
 
@@ -114,6 +123,9 @@ export type ReferralMinAggregateInputType = {
   scanAddress?: true
   scanPlaceLabel?: true
   createdAt?: true
+  partnerId?: true
+  qrCodeId?: true
+  visitId?: true
 }
 
 export type ReferralMaxAggregateInputType = {
@@ -130,6 +142,9 @@ export type ReferralMaxAggregateInputType = {
   scanAddress?: true
   scanPlaceLabel?: true
   createdAt?: true
+  partnerId?: true
+  qrCodeId?: true
+  visitId?: true
 }
 
 export type ReferralCountAggregateInputType = {
@@ -146,6 +161,9 @@ export type ReferralCountAggregateInputType = {
   scanAddress?: true
   scanPlaceLabel?: true
   createdAt?: true
+  partnerId?: true
+  qrCodeId?: true
+  visitId?: true
   _all?: true
 }
 
@@ -249,6 +267,9 @@ export type ReferralGroupByOutputType = {
   scanAddress: string | null
   scanPlaceLabel: string | null
   createdAt: Date
+  partnerId: string | null
+  qrCodeId: string | null
+  visitId: string | null
   _count: ReferralCountAggregateOutputType | null
   _avg: ReferralAvgAggregateOutputType | null
   _sum: ReferralSumAggregateOutputType | null
@@ -288,8 +309,14 @@ export type ReferralWhereInput = {
   scanAddress?: Prisma.StringNullableFilter<"Referral"> | string | null
   scanPlaceLabel?: Prisma.StringNullableFilter<"Referral"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Referral"> | Date | string
+  partnerId?: Prisma.UuidNullableFilter<"Referral"> | string | null
+  qrCodeId?: Prisma.UuidNullableFilter<"Referral"> | string | null
+  visitId?: Prisma.UuidNullableFilter<"Referral"> | string | null
   referredUser?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   agentUser?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
+  partner?: Prisma.XOR<Prisma.AgentNullableScalarRelationFilter, Prisma.AgentWhereInput> | null
+  qrCode?: Prisma.XOR<Prisma.QrCodeNullableScalarRelationFilter, Prisma.QrCodeWhereInput> | null
+  visit?: Prisma.XOR<Prisma.ReferralVisitNullableScalarRelationFilter, Prisma.ReferralVisitWhereInput> | null
 }
 
 export type ReferralOrderByWithRelationInput = {
@@ -306,13 +333,20 @@ export type ReferralOrderByWithRelationInput = {
   scanAddress?: Prisma.SortOrderInput | Prisma.SortOrder
   scanPlaceLabel?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  partnerId?: Prisma.SortOrderInput | Prisma.SortOrder
+  qrCodeId?: Prisma.SortOrderInput | Prisma.SortOrder
+  visitId?: Prisma.SortOrderInput | Prisma.SortOrder
   referredUser?: Prisma.UserOrderByWithRelationInput
   agentUser?: Prisma.UserOrderByWithRelationInput
+  partner?: Prisma.AgentOrderByWithRelationInput
+  qrCode?: Prisma.QrCodeOrderByWithRelationInput
+  visit?: Prisma.ReferralVisitOrderByWithRelationInput
 }
 
 export type ReferralWhereUniqueInput = Prisma.AtLeast<{
   id?: string
   referredUserId?: string
+  visitId?: string
   AND?: Prisma.ReferralWhereInput | Prisma.ReferralWhereInput[]
   OR?: Prisma.ReferralWhereInput[]
   NOT?: Prisma.ReferralWhereInput | Prisma.ReferralWhereInput[]
@@ -327,9 +361,14 @@ export type ReferralWhereUniqueInput = Prisma.AtLeast<{
   scanAddress?: Prisma.StringNullableFilter<"Referral"> | string | null
   scanPlaceLabel?: Prisma.StringNullableFilter<"Referral"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Referral"> | Date | string
+  partnerId?: Prisma.UuidNullableFilter<"Referral"> | string | null
+  qrCodeId?: Prisma.UuidNullableFilter<"Referral"> | string | null
   referredUser?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   agentUser?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
-}, "id" | "referredUserId">
+  partner?: Prisma.XOR<Prisma.AgentNullableScalarRelationFilter, Prisma.AgentWhereInput> | null
+  qrCode?: Prisma.XOR<Prisma.QrCodeNullableScalarRelationFilter, Prisma.QrCodeWhereInput> | null
+  visit?: Prisma.XOR<Prisma.ReferralVisitNullableScalarRelationFilter, Prisma.ReferralVisitWhereInput> | null
+}, "id" | "referredUserId" | "visitId">
 
 export type ReferralOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -345,6 +384,9 @@ export type ReferralOrderByWithAggregationInput = {
   scanAddress?: Prisma.SortOrderInput | Prisma.SortOrder
   scanPlaceLabel?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  partnerId?: Prisma.SortOrderInput | Prisma.SortOrder
+  qrCodeId?: Prisma.SortOrderInput | Prisma.SortOrder
+  visitId?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.ReferralCountOrderByAggregateInput
   _avg?: Prisma.ReferralAvgOrderByAggregateInput
   _max?: Prisma.ReferralMaxOrderByAggregateInput
@@ -369,6 +411,9 @@ export type ReferralScalarWhereWithAggregatesInput = {
   scanAddress?: Prisma.StringNullableWithAggregatesFilter<"Referral"> | string | null
   scanPlaceLabel?: Prisma.StringNullableWithAggregatesFilter<"Referral"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Referral"> | Date | string
+  partnerId?: Prisma.UuidNullableWithAggregatesFilter<"Referral"> | string | null
+  qrCodeId?: Prisma.UuidNullableWithAggregatesFilter<"Referral"> | string | null
+  visitId?: Prisma.UuidNullableWithAggregatesFilter<"Referral"> | string | null
 }
 
 export type ReferralCreateInput = {
@@ -385,6 +430,9 @@ export type ReferralCreateInput = {
   createdAt?: Date | string
   referredUser: Prisma.UserCreateNestedOneWithoutReferredByInput
   agentUser?: Prisma.UserCreateNestedOneWithoutReferralsMadeInput
+  partner?: Prisma.AgentCreateNestedOneWithoutReferralsInput
+  qrCode?: Prisma.QrCodeCreateNestedOneWithoutReferralsInput
+  visit?: Prisma.ReferralVisitCreateNestedOneWithoutReferralsInput
 }
 
 export type ReferralUncheckedCreateInput = {
@@ -401,6 +449,9 @@ export type ReferralUncheckedCreateInput = {
   scanAddress?: string | null
   scanPlaceLabel?: string | null
   createdAt?: Date | string
+  partnerId?: string | null
+  qrCodeId?: string | null
+  visitId?: string | null
 }
 
 export type ReferralUpdateInput = {
@@ -417,6 +468,9 @@ export type ReferralUpdateInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   referredUser?: Prisma.UserUpdateOneRequiredWithoutReferredByNestedInput
   agentUser?: Prisma.UserUpdateOneWithoutReferralsMadeNestedInput
+  partner?: Prisma.AgentUpdateOneWithoutReferralsNestedInput
+  qrCode?: Prisma.QrCodeUpdateOneWithoutReferralsNestedInput
+  visit?: Prisma.ReferralVisitUpdateOneWithoutReferralsNestedInput
 }
 
 export type ReferralUncheckedUpdateInput = {
@@ -433,6 +487,9 @@ export type ReferralUncheckedUpdateInput = {
   scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  partnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  qrCodeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visitId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type ReferralCreateManyInput = {
@@ -449,6 +506,9 @@ export type ReferralCreateManyInput = {
   scanAddress?: string | null
   scanPlaceLabel?: string | null
   createdAt?: Date | string
+  partnerId?: string | null
+  qrCodeId?: string | null
+  visitId?: string | null
 }
 
 export type ReferralUpdateManyMutationInput = {
@@ -479,6 +539,9 @@ export type ReferralUncheckedUpdateManyInput = {
   scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  partnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  qrCodeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visitId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type ReferralNullableScalarRelationFilter = {
@@ -510,6 +573,9 @@ export type ReferralCountOrderByAggregateInput = {
   scanAddress?: Prisma.SortOrder
   scanPlaceLabel?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  partnerId?: Prisma.SortOrder
+  qrCodeId?: Prisma.SortOrder
+  visitId?: Prisma.SortOrder
 }
 
 export type ReferralAvgOrderByAggregateInput = {
@@ -532,6 +598,9 @@ export type ReferralMaxOrderByAggregateInput = {
   scanAddress?: Prisma.SortOrder
   scanPlaceLabel?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  partnerId?: Prisma.SortOrder
+  qrCodeId?: Prisma.SortOrder
+  visitId?: Prisma.SortOrder
 }
 
 export type ReferralMinOrderByAggregateInput = {
@@ -548,6 +617,9 @@ export type ReferralMinOrderByAggregateInput = {
   scanAddress?: Prisma.SortOrder
   scanPlaceLabel?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  partnerId?: Prisma.SortOrder
+  qrCodeId?: Prisma.SortOrder
+  visitId?: Prisma.SortOrder
 }
 
 export type ReferralSumOrderByAggregateInput = {
@@ -630,16 +702,134 @@ export type ReferralUncheckedUpdateManyWithoutAgentUserNestedInput = {
   deleteMany?: Prisma.ReferralScalarWhereInput | Prisma.ReferralScalarWhereInput[]
 }
 
-export type EnumReferralSourceFieldUpdateOperationsInput = {
-  set?: $Enums.ReferralSource
+export type ReferralCreateNestedManyWithoutPartnerInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutPartnerInput, Prisma.ReferralUncheckedCreateWithoutPartnerInput> | Prisma.ReferralCreateWithoutPartnerInput[] | Prisma.ReferralUncheckedCreateWithoutPartnerInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutPartnerInput | Prisma.ReferralCreateOrConnectWithoutPartnerInput[]
+  createMany?: Prisma.ReferralCreateManyPartnerInputEnvelope
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
 }
 
-export type NullableFloatFieldUpdateOperationsInput = {
-  set?: number | null
-  increment?: number
-  decrement?: number
-  multiply?: number
-  divide?: number
+export type ReferralUncheckedCreateNestedManyWithoutPartnerInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutPartnerInput, Prisma.ReferralUncheckedCreateWithoutPartnerInput> | Prisma.ReferralCreateWithoutPartnerInput[] | Prisma.ReferralUncheckedCreateWithoutPartnerInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutPartnerInput | Prisma.ReferralCreateOrConnectWithoutPartnerInput[]
+  createMany?: Prisma.ReferralCreateManyPartnerInputEnvelope
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+}
+
+export type ReferralUpdateManyWithoutPartnerNestedInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutPartnerInput, Prisma.ReferralUncheckedCreateWithoutPartnerInput> | Prisma.ReferralCreateWithoutPartnerInput[] | Prisma.ReferralUncheckedCreateWithoutPartnerInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutPartnerInput | Prisma.ReferralCreateOrConnectWithoutPartnerInput[]
+  upsert?: Prisma.ReferralUpsertWithWhereUniqueWithoutPartnerInput | Prisma.ReferralUpsertWithWhereUniqueWithoutPartnerInput[]
+  createMany?: Prisma.ReferralCreateManyPartnerInputEnvelope
+  set?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  disconnect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  delete?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  update?: Prisma.ReferralUpdateWithWhereUniqueWithoutPartnerInput | Prisma.ReferralUpdateWithWhereUniqueWithoutPartnerInput[]
+  updateMany?: Prisma.ReferralUpdateManyWithWhereWithoutPartnerInput | Prisma.ReferralUpdateManyWithWhereWithoutPartnerInput[]
+  deleteMany?: Prisma.ReferralScalarWhereInput | Prisma.ReferralScalarWhereInput[]
+}
+
+export type ReferralUncheckedUpdateManyWithoutPartnerNestedInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutPartnerInput, Prisma.ReferralUncheckedCreateWithoutPartnerInput> | Prisma.ReferralCreateWithoutPartnerInput[] | Prisma.ReferralUncheckedCreateWithoutPartnerInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutPartnerInput | Prisma.ReferralCreateOrConnectWithoutPartnerInput[]
+  upsert?: Prisma.ReferralUpsertWithWhereUniqueWithoutPartnerInput | Prisma.ReferralUpsertWithWhereUniqueWithoutPartnerInput[]
+  createMany?: Prisma.ReferralCreateManyPartnerInputEnvelope
+  set?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  disconnect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  delete?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  update?: Prisma.ReferralUpdateWithWhereUniqueWithoutPartnerInput | Prisma.ReferralUpdateWithWhereUniqueWithoutPartnerInput[]
+  updateMany?: Prisma.ReferralUpdateManyWithWhereWithoutPartnerInput | Prisma.ReferralUpdateManyWithWhereWithoutPartnerInput[]
+  deleteMany?: Prisma.ReferralScalarWhereInput | Prisma.ReferralScalarWhereInput[]
+}
+
+export type ReferralCreateNestedManyWithoutQrCodeInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutQrCodeInput, Prisma.ReferralUncheckedCreateWithoutQrCodeInput> | Prisma.ReferralCreateWithoutQrCodeInput[] | Prisma.ReferralUncheckedCreateWithoutQrCodeInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutQrCodeInput | Prisma.ReferralCreateOrConnectWithoutQrCodeInput[]
+  createMany?: Prisma.ReferralCreateManyQrCodeInputEnvelope
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+}
+
+export type ReferralUncheckedCreateNestedManyWithoutQrCodeInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutQrCodeInput, Prisma.ReferralUncheckedCreateWithoutQrCodeInput> | Prisma.ReferralCreateWithoutQrCodeInput[] | Prisma.ReferralUncheckedCreateWithoutQrCodeInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutQrCodeInput | Prisma.ReferralCreateOrConnectWithoutQrCodeInput[]
+  createMany?: Prisma.ReferralCreateManyQrCodeInputEnvelope
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+}
+
+export type ReferralUpdateManyWithoutQrCodeNestedInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutQrCodeInput, Prisma.ReferralUncheckedCreateWithoutQrCodeInput> | Prisma.ReferralCreateWithoutQrCodeInput[] | Prisma.ReferralUncheckedCreateWithoutQrCodeInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutQrCodeInput | Prisma.ReferralCreateOrConnectWithoutQrCodeInput[]
+  upsert?: Prisma.ReferralUpsertWithWhereUniqueWithoutQrCodeInput | Prisma.ReferralUpsertWithWhereUniqueWithoutQrCodeInput[]
+  createMany?: Prisma.ReferralCreateManyQrCodeInputEnvelope
+  set?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  disconnect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  delete?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  update?: Prisma.ReferralUpdateWithWhereUniqueWithoutQrCodeInput | Prisma.ReferralUpdateWithWhereUniqueWithoutQrCodeInput[]
+  updateMany?: Prisma.ReferralUpdateManyWithWhereWithoutQrCodeInput | Prisma.ReferralUpdateManyWithWhereWithoutQrCodeInput[]
+  deleteMany?: Prisma.ReferralScalarWhereInput | Prisma.ReferralScalarWhereInput[]
+}
+
+export type ReferralUncheckedUpdateManyWithoutQrCodeNestedInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutQrCodeInput, Prisma.ReferralUncheckedCreateWithoutQrCodeInput> | Prisma.ReferralCreateWithoutQrCodeInput[] | Prisma.ReferralUncheckedCreateWithoutQrCodeInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutQrCodeInput | Prisma.ReferralCreateOrConnectWithoutQrCodeInput[]
+  upsert?: Prisma.ReferralUpsertWithWhereUniqueWithoutQrCodeInput | Prisma.ReferralUpsertWithWhereUniqueWithoutQrCodeInput[]
+  createMany?: Prisma.ReferralCreateManyQrCodeInputEnvelope
+  set?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  disconnect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  delete?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  update?: Prisma.ReferralUpdateWithWhereUniqueWithoutQrCodeInput | Prisma.ReferralUpdateWithWhereUniqueWithoutQrCodeInput[]
+  updateMany?: Prisma.ReferralUpdateManyWithWhereWithoutQrCodeInput | Prisma.ReferralUpdateManyWithWhereWithoutQrCodeInput[]
+  deleteMany?: Prisma.ReferralScalarWhereInput | Prisma.ReferralScalarWhereInput[]
+}
+
+export type ReferralCreateNestedManyWithoutVisitInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutVisitInput, Prisma.ReferralUncheckedCreateWithoutVisitInput> | Prisma.ReferralCreateWithoutVisitInput[] | Prisma.ReferralUncheckedCreateWithoutVisitInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutVisitInput | Prisma.ReferralCreateOrConnectWithoutVisitInput[]
+  createMany?: Prisma.ReferralCreateManyVisitInputEnvelope
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+}
+
+export type ReferralUncheckedCreateNestedManyWithoutVisitInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutVisitInput, Prisma.ReferralUncheckedCreateWithoutVisitInput> | Prisma.ReferralCreateWithoutVisitInput[] | Prisma.ReferralUncheckedCreateWithoutVisitInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutVisitInput | Prisma.ReferralCreateOrConnectWithoutVisitInput[]
+  createMany?: Prisma.ReferralCreateManyVisitInputEnvelope
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+}
+
+export type ReferralUpdateManyWithoutVisitNestedInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutVisitInput, Prisma.ReferralUncheckedCreateWithoutVisitInput> | Prisma.ReferralCreateWithoutVisitInput[] | Prisma.ReferralUncheckedCreateWithoutVisitInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutVisitInput | Prisma.ReferralCreateOrConnectWithoutVisitInput[]
+  upsert?: Prisma.ReferralUpsertWithWhereUniqueWithoutVisitInput | Prisma.ReferralUpsertWithWhereUniqueWithoutVisitInput[]
+  createMany?: Prisma.ReferralCreateManyVisitInputEnvelope
+  set?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  disconnect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  delete?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  update?: Prisma.ReferralUpdateWithWhereUniqueWithoutVisitInput | Prisma.ReferralUpdateWithWhereUniqueWithoutVisitInput[]
+  updateMany?: Prisma.ReferralUpdateManyWithWhereWithoutVisitInput | Prisma.ReferralUpdateManyWithWhereWithoutVisitInput[]
+  deleteMany?: Prisma.ReferralScalarWhereInput | Prisma.ReferralScalarWhereInput[]
+}
+
+export type ReferralUncheckedUpdateManyWithoutVisitNestedInput = {
+  create?: Prisma.XOR<Prisma.ReferralCreateWithoutVisitInput, Prisma.ReferralUncheckedCreateWithoutVisitInput> | Prisma.ReferralCreateWithoutVisitInput[] | Prisma.ReferralUncheckedCreateWithoutVisitInput[]
+  connectOrCreate?: Prisma.ReferralCreateOrConnectWithoutVisitInput | Prisma.ReferralCreateOrConnectWithoutVisitInput[]
+  upsert?: Prisma.ReferralUpsertWithWhereUniqueWithoutVisitInput | Prisma.ReferralUpsertWithWhereUniqueWithoutVisitInput[]
+  createMany?: Prisma.ReferralCreateManyVisitInputEnvelope
+  set?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  disconnect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  delete?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  connect?: Prisma.ReferralWhereUniqueInput | Prisma.ReferralWhereUniqueInput[]
+  update?: Prisma.ReferralUpdateWithWhereUniqueWithoutVisitInput | Prisma.ReferralUpdateWithWhereUniqueWithoutVisitInput[]
+  updateMany?: Prisma.ReferralUpdateManyWithWhereWithoutVisitInput | Prisma.ReferralUpdateManyWithWhereWithoutVisitInput[]
+  deleteMany?: Prisma.ReferralScalarWhereInput | Prisma.ReferralScalarWhereInput[]
+}
+
+export type EnumReferralSourceFieldUpdateOperationsInput = {
+  set?: $Enums.ReferralSource
 }
 
 export type NullableIntFieldUpdateOperationsInput = {
@@ -663,6 +853,9 @@ export type ReferralCreateWithoutReferredUserInput = {
   scanPlaceLabel?: string | null
   createdAt?: Date | string
   agentUser?: Prisma.UserCreateNestedOneWithoutReferralsMadeInput
+  partner?: Prisma.AgentCreateNestedOneWithoutReferralsInput
+  qrCode?: Prisma.QrCodeCreateNestedOneWithoutReferralsInput
+  visit?: Prisma.ReferralVisitCreateNestedOneWithoutReferralsInput
 }
 
 export type ReferralUncheckedCreateWithoutReferredUserInput = {
@@ -678,6 +871,9 @@ export type ReferralUncheckedCreateWithoutReferredUserInput = {
   scanAddress?: string | null
   scanPlaceLabel?: string | null
   createdAt?: Date | string
+  partnerId?: string | null
+  qrCodeId?: string | null
+  visitId?: string | null
 }
 
 export type ReferralCreateOrConnectWithoutReferredUserInput = {
@@ -698,6 +894,9 @@ export type ReferralCreateWithoutAgentUserInput = {
   scanPlaceLabel?: string | null
   createdAt?: Date | string
   referredUser: Prisma.UserCreateNestedOneWithoutReferredByInput
+  partner?: Prisma.AgentCreateNestedOneWithoutReferralsInput
+  qrCode?: Prisma.QrCodeCreateNestedOneWithoutReferralsInput
+  visit?: Prisma.ReferralVisitCreateNestedOneWithoutReferralsInput
 }
 
 export type ReferralUncheckedCreateWithoutAgentUserInput = {
@@ -713,6 +912,9 @@ export type ReferralUncheckedCreateWithoutAgentUserInput = {
   scanAddress?: string | null
   scanPlaceLabel?: string | null
   createdAt?: Date | string
+  partnerId?: string | null
+  qrCodeId?: string | null
+  visitId?: string | null
 }
 
 export type ReferralCreateOrConnectWithoutAgentUserInput = {
@@ -749,6 +951,9 @@ export type ReferralUpdateWithoutReferredUserInput = {
   scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   agentUser?: Prisma.UserUpdateOneWithoutReferralsMadeNestedInput
+  partner?: Prisma.AgentUpdateOneWithoutReferralsNestedInput
+  qrCode?: Prisma.QrCodeUpdateOneWithoutReferralsNestedInput
+  visit?: Prisma.ReferralVisitUpdateOneWithoutReferralsNestedInput
 }
 
 export type ReferralUncheckedUpdateWithoutReferredUserInput = {
@@ -764,6 +969,9 @@ export type ReferralUncheckedUpdateWithoutReferredUserInput = {
   scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  partnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  qrCodeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visitId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type ReferralUpsertWithWhereUniqueWithoutAgentUserInput = {
@@ -799,6 +1007,193 @@ export type ReferralScalarWhereInput = {
   scanAddress?: Prisma.StringNullableFilter<"Referral"> | string | null
   scanPlaceLabel?: Prisma.StringNullableFilter<"Referral"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Referral"> | Date | string
+  partnerId?: Prisma.UuidNullableFilter<"Referral"> | string | null
+  qrCodeId?: Prisma.UuidNullableFilter<"Referral"> | string | null
+  visitId?: Prisma.UuidNullableFilter<"Referral"> | string | null
+}
+
+export type ReferralCreateWithoutPartnerInput = {
+  id?: string
+  agentMobileHash: string
+  agentMobileEncrypted?: string | null
+  agentMobileLast4: string
+  source: $Enums.ReferralSource
+  scanLat?: number | null
+  scanLng?: number | null
+  scanAccuracyM?: number | null
+  scanAddress?: string | null
+  scanPlaceLabel?: string | null
+  createdAt?: Date | string
+  referredUser: Prisma.UserCreateNestedOneWithoutReferredByInput
+  agentUser?: Prisma.UserCreateNestedOneWithoutReferralsMadeInput
+  qrCode?: Prisma.QrCodeCreateNestedOneWithoutReferralsInput
+  visit?: Prisma.ReferralVisitCreateNestedOneWithoutReferralsInput
+}
+
+export type ReferralUncheckedCreateWithoutPartnerInput = {
+  id?: string
+  referredUserId: string
+  agentUserId?: string | null
+  agentMobileHash: string
+  agentMobileEncrypted?: string | null
+  agentMobileLast4: string
+  source: $Enums.ReferralSource
+  scanLat?: number | null
+  scanLng?: number | null
+  scanAccuracyM?: number | null
+  scanAddress?: string | null
+  scanPlaceLabel?: string | null
+  createdAt?: Date | string
+  qrCodeId?: string | null
+  visitId?: string | null
+}
+
+export type ReferralCreateOrConnectWithoutPartnerInput = {
+  where: Prisma.ReferralWhereUniqueInput
+  create: Prisma.XOR<Prisma.ReferralCreateWithoutPartnerInput, Prisma.ReferralUncheckedCreateWithoutPartnerInput>
+}
+
+export type ReferralCreateManyPartnerInputEnvelope = {
+  data: Prisma.ReferralCreateManyPartnerInput | Prisma.ReferralCreateManyPartnerInput[]
+  skipDuplicates?: boolean
+}
+
+export type ReferralUpsertWithWhereUniqueWithoutPartnerInput = {
+  where: Prisma.ReferralWhereUniqueInput
+  update: Prisma.XOR<Prisma.ReferralUpdateWithoutPartnerInput, Prisma.ReferralUncheckedUpdateWithoutPartnerInput>
+  create: Prisma.XOR<Prisma.ReferralCreateWithoutPartnerInput, Prisma.ReferralUncheckedCreateWithoutPartnerInput>
+}
+
+export type ReferralUpdateWithWhereUniqueWithoutPartnerInput = {
+  where: Prisma.ReferralWhereUniqueInput
+  data: Prisma.XOR<Prisma.ReferralUpdateWithoutPartnerInput, Prisma.ReferralUncheckedUpdateWithoutPartnerInput>
+}
+
+export type ReferralUpdateManyWithWhereWithoutPartnerInput = {
+  where: Prisma.ReferralScalarWhereInput
+  data: Prisma.XOR<Prisma.ReferralUpdateManyMutationInput, Prisma.ReferralUncheckedUpdateManyWithoutPartnerInput>
+}
+
+export type ReferralCreateWithoutQrCodeInput = {
+  id?: string
+  agentMobileHash: string
+  agentMobileEncrypted?: string | null
+  agentMobileLast4: string
+  source: $Enums.ReferralSource
+  scanLat?: number | null
+  scanLng?: number | null
+  scanAccuracyM?: number | null
+  scanAddress?: string | null
+  scanPlaceLabel?: string | null
+  createdAt?: Date | string
+  referredUser: Prisma.UserCreateNestedOneWithoutReferredByInput
+  agentUser?: Prisma.UserCreateNestedOneWithoutReferralsMadeInput
+  partner?: Prisma.AgentCreateNestedOneWithoutReferralsInput
+  visit?: Prisma.ReferralVisitCreateNestedOneWithoutReferralsInput
+}
+
+export type ReferralUncheckedCreateWithoutQrCodeInput = {
+  id?: string
+  referredUserId: string
+  agentUserId?: string | null
+  agentMobileHash: string
+  agentMobileEncrypted?: string | null
+  agentMobileLast4: string
+  source: $Enums.ReferralSource
+  scanLat?: number | null
+  scanLng?: number | null
+  scanAccuracyM?: number | null
+  scanAddress?: string | null
+  scanPlaceLabel?: string | null
+  createdAt?: Date | string
+  visitId?: string | null
+}
+
+export type ReferralCreateOrConnectWithoutQrCodeInput = {
+  where: Prisma.ReferralWhereUniqueInput
+  create: Prisma.XOR<Prisma.ReferralCreateWithoutQrCodeInput, Prisma.ReferralUncheckedCreateWithoutQrCodeInput>
+}
+
+export type ReferralCreateManyQrCodeInputEnvelope = {
+  data: Prisma.ReferralCreateManyQrCodeInput | Prisma.ReferralCreateManyQrCodeInput[]
+  skipDuplicates?: boolean
+}
+
+export type ReferralUpsertWithWhereUniqueWithoutQrCodeInput = {
+  where: Prisma.ReferralWhereUniqueInput
+  update: Prisma.XOR<Prisma.ReferralUpdateWithoutQrCodeInput, Prisma.ReferralUncheckedUpdateWithoutQrCodeInput>
+  create: Prisma.XOR<Prisma.ReferralCreateWithoutQrCodeInput, Prisma.ReferralUncheckedCreateWithoutQrCodeInput>
+}
+
+export type ReferralUpdateWithWhereUniqueWithoutQrCodeInput = {
+  where: Prisma.ReferralWhereUniqueInput
+  data: Prisma.XOR<Prisma.ReferralUpdateWithoutQrCodeInput, Prisma.ReferralUncheckedUpdateWithoutQrCodeInput>
+}
+
+export type ReferralUpdateManyWithWhereWithoutQrCodeInput = {
+  where: Prisma.ReferralScalarWhereInput
+  data: Prisma.XOR<Prisma.ReferralUpdateManyMutationInput, Prisma.ReferralUncheckedUpdateManyWithoutQrCodeInput>
+}
+
+export type ReferralCreateWithoutVisitInput = {
+  id?: string
+  agentMobileHash: string
+  agentMobileEncrypted?: string | null
+  agentMobileLast4: string
+  source: $Enums.ReferralSource
+  scanLat?: number | null
+  scanLng?: number | null
+  scanAccuracyM?: number | null
+  scanAddress?: string | null
+  scanPlaceLabel?: string | null
+  createdAt?: Date | string
+  referredUser: Prisma.UserCreateNestedOneWithoutReferredByInput
+  agentUser?: Prisma.UserCreateNestedOneWithoutReferralsMadeInput
+  partner?: Prisma.AgentCreateNestedOneWithoutReferralsInput
+  qrCode?: Prisma.QrCodeCreateNestedOneWithoutReferralsInput
+}
+
+export type ReferralUncheckedCreateWithoutVisitInput = {
+  id?: string
+  referredUserId: string
+  agentUserId?: string | null
+  agentMobileHash: string
+  agentMobileEncrypted?: string | null
+  agentMobileLast4: string
+  source: $Enums.ReferralSource
+  scanLat?: number | null
+  scanLng?: number | null
+  scanAccuracyM?: number | null
+  scanAddress?: string | null
+  scanPlaceLabel?: string | null
+  createdAt?: Date | string
+  qrCodeId?: string | null
+}
+
+export type ReferralCreateOrConnectWithoutVisitInput = {
+  where: Prisma.ReferralWhereUniqueInput
+  create: Prisma.XOR<Prisma.ReferralCreateWithoutVisitInput, Prisma.ReferralUncheckedCreateWithoutVisitInput>
+}
+
+export type ReferralCreateManyVisitInputEnvelope = {
+  data: Prisma.ReferralCreateManyVisitInput | Prisma.ReferralCreateManyVisitInput[]
+  skipDuplicates?: boolean
+}
+
+export type ReferralUpsertWithWhereUniqueWithoutVisitInput = {
+  where: Prisma.ReferralWhereUniqueInput
+  update: Prisma.XOR<Prisma.ReferralUpdateWithoutVisitInput, Prisma.ReferralUncheckedUpdateWithoutVisitInput>
+  create: Prisma.XOR<Prisma.ReferralCreateWithoutVisitInput, Prisma.ReferralUncheckedCreateWithoutVisitInput>
+}
+
+export type ReferralUpdateWithWhereUniqueWithoutVisitInput = {
+  where: Prisma.ReferralWhereUniqueInput
+  data: Prisma.XOR<Prisma.ReferralUpdateWithoutVisitInput, Prisma.ReferralUncheckedUpdateWithoutVisitInput>
+}
+
+export type ReferralUpdateManyWithWhereWithoutVisitInput = {
+  where: Prisma.ReferralScalarWhereInput
+  data: Prisma.XOR<Prisma.ReferralUpdateManyMutationInput, Prisma.ReferralUncheckedUpdateManyWithoutVisitInput>
 }
 
 export type ReferralCreateManyAgentUserInput = {
@@ -814,6 +1209,9 @@ export type ReferralCreateManyAgentUserInput = {
   scanAddress?: string | null
   scanPlaceLabel?: string | null
   createdAt?: Date | string
+  partnerId?: string | null
+  qrCodeId?: string | null
+  visitId?: string | null
 }
 
 export type ReferralUpdateWithoutAgentUserInput = {
@@ -829,6 +1227,9 @@ export type ReferralUpdateWithoutAgentUserInput = {
   scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   referredUser?: Prisma.UserUpdateOneRequiredWithoutReferredByNestedInput
+  partner?: Prisma.AgentUpdateOneWithoutReferralsNestedInput
+  qrCode?: Prisma.QrCodeUpdateOneWithoutReferralsNestedInput
+  visit?: Prisma.ReferralVisitUpdateOneWithoutReferralsNestedInput
 }
 
 export type ReferralUncheckedUpdateWithoutAgentUserInput = {
@@ -844,6 +1245,9 @@ export type ReferralUncheckedUpdateWithoutAgentUserInput = {
   scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  partnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  qrCodeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visitId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type ReferralUncheckedUpdateManyWithoutAgentUserInput = {
@@ -859,6 +1263,219 @@ export type ReferralUncheckedUpdateManyWithoutAgentUserInput = {
   scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  partnerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  qrCodeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visitId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+}
+
+export type ReferralCreateManyPartnerInput = {
+  id?: string
+  referredUserId: string
+  agentUserId?: string | null
+  agentMobileHash: string
+  agentMobileEncrypted?: string | null
+  agentMobileLast4: string
+  source: $Enums.ReferralSource
+  scanLat?: number | null
+  scanLng?: number | null
+  scanAccuracyM?: number | null
+  scanAddress?: string | null
+  scanPlaceLabel?: string | null
+  createdAt?: Date | string
+  qrCodeId?: string | null
+  visitId?: string | null
+}
+
+export type ReferralUpdateWithoutPartnerInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  source?: Prisma.EnumReferralSourceFieldUpdateOperationsInput | $Enums.ReferralSource
+  scanLat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanLng?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanAccuracyM?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  referredUser?: Prisma.UserUpdateOneRequiredWithoutReferredByNestedInput
+  agentUser?: Prisma.UserUpdateOneWithoutReferralsMadeNestedInput
+  qrCode?: Prisma.QrCodeUpdateOneWithoutReferralsNestedInput
+  visit?: Prisma.ReferralVisitUpdateOneWithoutReferralsNestedInput
+}
+
+export type ReferralUncheckedUpdateWithoutPartnerInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  referredUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  source?: Prisma.EnumReferralSourceFieldUpdateOperationsInput | $Enums.ReferralSource
+  scanLat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanLng?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanAccuracyM?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visitId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+}
+
+export type ReferralUncheckedUpdateManyWithoutPartnerInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  referredUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  source?: Prisma.EnumReferralSourceFieldUpdateOperationsInput | $Enums.ReferralSource
+  scanLat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanLng?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanAccuracyM?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visitId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+}
+
+export type ReferralCreateManyQrCodeInput = {
+  id?: string
+  referredUserId: string
+  agentUserId?: string | null
+  agentMobileHash: string
+  agentMobileEncrypted?: string | null
+  agentMobileLast4: string
+  source: $Enums.ReferralSource
+  scanLat?: number | null
+  scanLng?: number | null
+  scanAccuracyM?: number | null
+  scanAddress?: string | null
+  scanPlaceLabel?: string | null
+  createdAt?: Date | string
+  visitId?: string | null
+}
+
+export type ReferralUpdateWithoutQrCodeInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  source?: Prisma.EnumReferralSourceFieldUpdateOperationsInput | $Enums.ReferralSource
+  scanLat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanLng?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanAccuracyM?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  referredUser?: Prisma.UserUpdateOneRequiredWithoutReferredByNestedInput
+  agentUser?: Prisma.UserUpdateOneWithoutReferralsMadeNestedInput
+  partner?: Prisma.AgentUpdateOneWithoutReferralsNestedInput
+  visit?: Prisma.ReferralVisitUpdateOneWithoutReferralsNestedInput
+}
+
+export type ReferralUncheckedUpdateWithoutQrCodeInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  referredUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  source?: Prisma.EnumReferralSourceFieldUpdateOperationsInput | $Enums.ReferralSource
+  scanLat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanLng?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanAccuracyM?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  visitId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+}
+
+export type ReferralUncheckedUpdateManyWithoutQrCodeInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  referredUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  source?: Prisma.EnumReferralSourceFieldUpdateOperationsInput | $Enums.ReferralSource
+  scanLat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanLng?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanAccuracyM?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  visitId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+}
+
+export type ReferralCreateManyVisitInput = {
+  id?: string
+  referredUserId: string
+  agentUserId?: string | null
+  agentMobileHash: string
+  agentMobileEncrypted?: string | null
+  agentMobileLast4: string
+  source: $Enums.ReferralSource
+  scanLat?: number | null
+  scanLng?: number | null
+  scanAccuracyM?: number | null
+  scanAddress?: string | null
+  scanPlaceLabel?: string | null
+  createdAt?: Date | string
+  qrCodeId?: string | null
+}
+
+export type ReferralUpdateWithoutVisitInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  source?: Prisma.EnumReferralSourceFieldUpdateOperationsInput | $Enums.ReferralSource
+  scanLat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanLng?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanAccuracyM?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  referredUser?: Prisma.UserUpdateOneRequiredWithoutReferredByNestedInput
+  agentUser?: Prisma.UserUpdateOneWithoutReferralsMadeNestedInput
+  partner?: Prisma.AgentUpdateOneWithoutReferralsNestedInput
+  qrCode?: Prisma.QrCodeUpdateOneWithoutReferralsNestedInput
+}
+
+export type ReferralUncheckedUpdateWithoutVisitInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  referredUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  source?: Prisma.EnumReferralSourceFieldUpdateOperationsInput | $Enums.ReferralSource
+  scanLat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanLng?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanAccuracyM?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+}
+
+export type ReferralUncheckedUpdateManyWithoutVisitInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  referredUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  agentMobileEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  agentMobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  source?: Prisma.EnumReferralSourceFieldUpdateOperationsInput | $Enums.ReferralSource
+  scanLat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanLng?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  scanAccuracyM?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  scanAddress?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scanPlaceLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  qrCodeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 
@@ -877,8 +1494,14 @@ export type ReferralSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   scanAddress?: boolean
   scanPlaceLabel?: boolean
   createdAt?: boolean
+  partnerId?: boolean
+  qrCodeId?: boolean
+  visitId?: boolean
   referredUser?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   agentUser?: boolean | Prisma.Referral$agentUserArgs<ExtArgs>
+  partner?: boolean | Prisma.Referral$partnerArgs<ExtArgs>
+  qrCode?: boolean | Prisma.Referral$qrCodeArgs<ExtArgs>
+  visit?: boolean | Prisma.Referral$visitArgs<ExtArgs>
 }, ExtArgs["result"]["referral"]>
 
 export type ReferralSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -895,8 +1518,14 @@ export type ReferralSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exte
   scanAddress?: boolean
   scanPlaceLabel?: boolean
   createdAt?: boolean
+  partnerId?: boolean
+  qrCodeId?: boolean
+  visitId?: boolean
   referredUser?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   agentUser?: boolean | Prisma.Referral$agentUserArgs<ExtArgs>
+  partner?: boolean | Prisma.Referral$partnerArgs<ExtArgs>
+  qrCode?: boolean | Prisma.Referral$qrCodeArgs<ExtArgs>
+  visit?: boolean | Prisma.Referral$visitArgs<ExtArgs>
 }, ExtArgs["result"]["referral"]>
 
 export type ReferralSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -913,8 +1542,14 @@ export type ReferralSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exte
   scanAddress?: boolean
   scanPlaceLabel?: boolean
   createdAt?: boolean
+  partnerId?: boolean
+  qrCodeId?: boolean
+  visitId?: boolean
   referredUser?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   agentUser?: boolean | Prisma.Referral$agentUserArgs<ExtArgs>
+  partner?: boolean | Prisma.Referral$partnerArgs<ExtArgs>
+  qrCode?: boolean | Prisma.Referral$qrCodeArgs<ExtArgs>
+  visit?: boolean | Prisma.Referral$visitArgs<ExtArgs>
 }, ExtArgs["result"]["referral"]>
 
 export type ReferralSelectScalar = {
@@ -931,20 +1566,32 @@ export type ReferralSelectScalar = {
   scanAddress?: boolean
   scanPlaceLabel?: boolean
   createdAt?: boolean
+  partnerId?: boolean
+  qrCodeId?: boolean
+  visitId?: boolean
 }
 
-export type ReferralOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "referredUserId" | "agentUserId" | "agentMobileHash" | "agentMobileEncrypted" | "agentMobileLast4" | "source" | "scanLat" | "scanLng" | "scanAccuracyM" | "scanAddress" | "scanPlaceLabel" | "createdAt", ExtArgs["result"]["referral"]>
+export type ReferralOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "referredUserId" | "agentUserId" | "agentMobileHash" | "agentMobileEncrypted" | "agentMobileLast4" | "source" | "scanLat" | "scanLng" | "scanAccuracyM" | "scanAddress" | "scanPlaceLabel" | "createdAt" | "partnerId" | "qrCodeId" | "visitId", ExtArgs["result"]["referral"]>
 export type ReferralInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   referredUser?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   agentUser?: boolean | Prisma.Referral$agentUserArgs<ExtArgs>
+  partner?: boolean | Prisma.Referral$partnerArgs<ExtArgs>
+  qrCode?: boolean | Prisma.Referral$qrCodeArgs<ExtArgs>
+  visit?: boolean | Prisma.Referral$visitArgs<ExtArgs>
 }
 export type ReferralIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   referredUser?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   agentUser?: boolean | Prisma.Referral$agentUserArgs<ExtArgs>
+  partner?: boolean | Prisma.Referral$partnerArgs<ExtArgs>
+  qrCode?: boolean | Prisma.Referral$qrCodeArgs<ExtArgs>
+  visit?: boolean | Prisma.Referral$visitArgs<ExtArgs>
 }
 export type ReferralIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   referredUser?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   agentUser?: boolean | Prisma.Referral$agentUserArgs<ExtArgs>
+  partner?: boolean | Prisma.Referral$partnerArgs<ExtArgs>
+  qrCode?: boolean | Prisma.Referral$qrCodeArgs<ExtArgs>
+  visit?: boolean | Prisma.Referral$visitArgs<ExtArgs>
 }
 
 export type $ReferralPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -952,6 +1599,9 @@ export type $ReferralPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
   objects: {
     referredUser: Prisma.$UserPayload<ExtArgs>
     agentUser: Prisma.$UserPayload<ExtArgs> | null
+    partner: Prisma.$AgentPayload<ExtArgs> | null
+    qrCode: Prisma.$QrCodePayload<ExtArgs> | null
+    visit: Prisma.$ReferralVisitPayload<ExtArgs> | null
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -967,6 +1617,9 @@ export type $ReferralPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
     scanAddress: string | null
     scanPlaceLabel: string | null
     createdAt: Date
+    partnerId: string | null
+    qrCodeId: string | null
+    visitId: string | null
   }, ExtArgs["result"]["referral"]>
   composites: {}
 }
@@ -1363,6 +2016,9 @@ export interface Prisma__ReferralClient<T, Null = never, ExtArgs extends runtime
   readonly [Symbol.toStringTag]: "PrismaPromise"
   referredUser<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   agentUser<T extends Prisma.Referral$agentUserArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Referral$agentUserArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  partner<T extends Prisma.Referral$partnerArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Referral$partnerArgs<ExtArgs>>): Prisma.Prisma__AgentClient<runtime.Types.Result.GetResult<Prisma.$AgentPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  qrCode<T extends Prisma.Referral$qrCodeArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Referral$qrCodeArgs<ExtArgs>>): Prisma.Prisma__QrCodeClient<runtime.Types.Result.GetResult<Prisma.$QrCodePayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  visit<T extends Prisma.Referral$visitArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Referral$visitArgs<ExtArgs>>): Prisma.Prisma__ReferralVisitClient<runtime.Types.Result.GetResult<Prisma.$ReferralVisitPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1405,6 +2061,9 @@ export interface ReferralFieldRefs {
   readonly scanAddress: Prisma.FieldRef<"Referral", 'String'>
   readonly scanPlaceLabel: Prisma.FieldRef<"Referral", 'String'>
   readonly createdAt: Prisma.FieldRef<"Referral", 'DateTime'>
+  readonly partnerId: Prisma.FieldRef<"Referral", 'String'>
+  readonly qrCodeId: Prisma.FieldRef<"Referral", 'String'>
+  readonly visitId: Prisma.FieldRef<"Referral", 'String'>
 }
     
 
@@ -1822,6 +2481,63 @@ export type Referral$agentUserArgs<ExtArgs extends runtime.Types.Extensions.Inte
    */
   include?: Prisma.UserInclude<ExtArgs> | null
   where?: Prisma.UserWhereInput
+}
+
+/**
+ * Referral.partner
+ */
+export type Referral$partnerArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Agent
+   */
+  select?: Prisma.AgentSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Agent
+   */
+  omit?: Prisma.AgentOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AgentInclude<ExtArgs> | null
+  where?: Prisma.AgentWhereInput
+}
+
+/**
+ * Referral.qrCode
+ */
+export type Referral$qrCodeArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the QrCode
+   */
+  select?: Prisma.QrCodeSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the QrCode
+   */
+  omit?: Prisma.QrCodeOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.QrCodeInclude<ExtArgs> | null
+  where?: Prisma.QrCodeWhereInput
+}
+
+/**
+ * Referral.visit
+ */
+export type Referral$visitArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ReferralVisit
+   */
+  select?: Prisma.ReferralVisitSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ReferralVisit
+   */
+  omit?: Prisma.ReferralVisitOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ReferralVisitInclude<ExtArgs> | null
+  where?: Prisma.ReferralVisitWhereInput
 }
 
 /**

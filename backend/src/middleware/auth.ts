@@ -6,7 +6,7 @@ import { hashToken, secureEqual } from "../lib/crypto.js";
 import { HttpError } from "../lib/errors.js";
 
 declare global {
-  namespace Express { interface Request { userId?: string; requestId?: string } }
+  namespace Express { interface Request { userId?: string; partnerId?: string; requestId?: string } }
 }
 
 export const SESSION_COOKIE = "relive_session";
@@ -50,6 +50,35 @@ export async function requireAdmin(req: Request, _res: Response, next: NextFunct
     if (!token || !(expiresAt > Date.now()) || !secureEqual(token, adminToken(expiresAt, password))) {
       throw new HttpError(401, "ADMIN_AUTH_REQUIRED", "Please enter the admin password");
     }
+    next();
+  } catch (error) { next(error); }
+}
+
+// Merchants (/merchant): their own sessions (partner_sessions) and cookie, sent only to /api/v1/merchant, so a merchant
+// who is also a customer is signed in to each independently.
+export const MERCHANT_COOKIE = "relive_merchant";
+
+/**
+ * The live merchant session behind the request's cookie, with its merchant, or null. Checked on every request, so
+ * deactivating or archiving a merchant (or making them an agent) ends their sessions at once.
+ */
+export async function findMerchantSession(req: Request) {
+  const token = req.cookies?.[MERCHANT_COOKIE] as string | undefined;
+  if (!token) return null;
+  const session = await production.partnerSession.findUnique({
+    where: { tokenHash: hashToken(token) },
+    include: { partner: { select: { name: true, mobileLast4: true, publicPhone: true, kind: true, active: true, archivedAt: true } } },
+  });
+  if (!session || session.revokedAt || session.expiresAt <= new Date()) return null;
+  if (session.partner.kind !== "MERCHANT" || !session.partner.active || session.partner.archivedAt) return null;
+  return session;
+}
+
+export async function requireMerchant(req: Request, _res: Response, next: NextFunction) {
+  try {
+    const session = await findMerchantSession(req);
+    if (!session) throw new HttpError(401, "MERCHANT_AUTH_REQUIRED", "Please sign in to continue");
+    req.partnerId = session.partnerId; // merchant data is always scoped by this, never by the URL or body
     next();
   } catch (error) { next(error); }
 }

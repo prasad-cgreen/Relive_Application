@@ -495,10 +495,6 @@ export type EnumOtpPurposeFieldUpdateOperationsInput = {
   set?: $Enums.OtpPurpose
 }
 
-export type EnumOtpStatusFieldUpdateOperationsInput = {
-  set?: $Enums.OtpStatus
-}
-
 export type OtpTransactionCreateWithoutUserInput = {
   id?: string
   otpHash?: string | null

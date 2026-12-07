@@ -54,6 +54,10 @@ export const ModelName = {
   User: 'User',
   AdminPassword: 'AdminPassword',
   Agent: 'Agent',
+  QrCode: 'QrCode',
+  ReferralVisit: 'ReferralVisit',
+  PartnerOtpTransaction: 'PartnerOtpTransaction',
+  PartnerSession: 'PartnerSession',
   Referral: 'Referral',
   UserProfile: 'UserProfile',
   UserConsent: 'UserConsent',
@@ -115,14 +119,74 @@ export type AdminPasswordScalarFieldEnum = (typeof AdminPasswordScalarFieldEnum)
 export const AgentScalarFieldEnum = {
   id: 'id',
   name: 'name',
+  kind: 'kind',
   mobileHash: 'mobileHash',
   mobileLast4: 'mobileLast4',
   mobileEncrypted: 'mobileEncrypted',
   active: 'active',
+  archivedAt: 'archivedAt',
+  otpFailedCount: 'otpFailedCount',
+  otpBlockedUntil: 'otpBlockedUntil',
+  publicPhone: 'publicPhone',
   createdAt: 'createdAt'
 } as const
 
 export type AgentScalarFieldEnum = (typeof AgentScalarFieldEnum)[keyof typeof AgentScalarFieldEnum]
+
+
+export const QrCodeScalarFieldEnum = {
+  id: 'id',
+  partnerId: 'partnerId',
+  label: 'label',
+  isDefault: 'isDefault',
+  archivedAt: 'archivedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type QrCodeScalarFieldEnum = (typeof QrCodeScalarFieldEnum)[keyof typeof QrCodeScalarFieldEnum]
+
+
+export const ReferralVisitScalarFieldEnum = {
+  id: 'id',
+  deviceId: 'deviceId',
+  partnerId: 'partnerId',
+  qrCodeId: 'qrCodeId',
+  landedAt: 'landedAt',
+  otpRequestedAt: 'otpRequestedAt',
+  mobileVerifiedAt: 'mobileVerifiedAt',
+  userId: 'userId',
+  scanLat: 'scanLat',
+  scanLng: 'scanLng'
+} as const
+
+export type ReferralVisitScalarFieldEnum = (typeof ReferralVisitScalarFieldEnum)[keyof typeof ReferralVisitScalarFieldEnum]
+
+
+export const PartnerOtpTransactionScalarFieldEnum = {
+  id: 'id',
+  partnerId: 'partnerId',
+  otpHash: 'otpHash',
+  providerRef: 'providerRef',
+  status: 'status',
+  expiresAt: 'expiresAt',
+  resendAfter: 'resendAfter',
+  verifiedAt: 'verifiedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerOtpTransactionScalarFieldEnum = (typeof PartnerOtpTransactionScalarFieldEnum)[keyof typeof PartnerOtpTransactionScalarFieldEnum]
+
+
+export const PartnerSessionScalarFieldEnum = {
+  id: 'id',
+  partnerId: 'partnerId',
+  tokenHash: 'tokenHash',
+  expiresAt: 'expiresAt',
+  revokedAt: 'revokedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerSessionScalarFieldEnum = (typeof PartnerSessionScalarFieldEnum)[keyof typeof PartnerSessionScalarFieldEnum]
 
 
 export const ReferralScalarFieldEnum = {
@@ -138,7 +202,10 @@ export const ReferralScalarFieldEnum = {
   scanAccuracyM: 'scanAccuracyM',
   scanAddress: 'scanAddress',
   scanPlaceLabel: 'scanPlaceLabel',
-  createdAt: 'createdAt'
+  createdAt: 'createdAt',
+  partnerId: 'partnerId',
+  qrCodeId: 'qrCodeId',
+  visitId: 'visitId'
 } as const
 
 export type ReferralScalarFieldEnum = (typeof ReferralScalarFieldEnum)[keyof typeof ReferralScalarFieldEnum]

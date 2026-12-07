@@ -1,7 +1,8 @@
 "use client";
 
-// Dialogs for the agents admin page (app/admin/agents): add agents (one, or many from a CSV), an agent's QR card,
-// and the deactivate confirmation. Phones get bottom sheets, larger screens centred dialogs.
+// Dialogs for the agents admin page (app/admin/agents): add agents or merchants (one, or many from a CSV), a QR card
+// and a merchant's pamphlet contact number (both also used on the merchant page), and the deactivate and delete
+// confirmations. Phones get bottom sheets, larger screens centred dialogs.
 
 import { AGENT_IMPORT_BATCH, adminPasswordSchema, agentCsvRows, agentSchema } from "@relive/shared";
 import { AlertCircle, Check, CheckCircle2, Copy, Download, Eye, EyeOff, FileSpreadsheet, Loader2, QrCode, UploadCloud, X } from "lucide-react";
@@ -9,9 +10,16 @@ import { Dialog, Tabs } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, apiErrorCode } from "../lib/api";
+import { PAMPHLET_DESIGNS, renderPamphlet, type PamphletDesign } from "../lib/pamphlet";
 
-export type Agent = { id: string; name: string; mobile: string; active: boolean; referrals: number; viaQr: number; createdAt: string };
-export type AgentQr = { agent: Agent; link: string; image: string };
+export type Kind = "AGENT" | "MERCHANT";
+export type Agent = {
+  id: string; name: string; kind: Kind; mobile: string; publicPhone: string | null; active: boolean; status: "ACTIVE" | "INACTIVE" | "ARCHIVED";
+  scans: number; uniqueScans: number; referrals: number; viaQr: number; onboarded: number; createdAt: string; archivedAt: string | null;
+};
+/** A QR code to show: a partner's default one, or (label) a merchant's pamphlet. contact: printed on a merchant's pamphlets. */
+export type AgentQr = { agent: Pick<Agent, "name" | "kind" | "mobile" | "active">; link: string; image: string; label?: string; contact?: string | null };
+export const KIND_LABEL: Record<Kind, string> = { AGENT: "Agent", MERCHANT: "Merchant" };
 type ImportResult = { added: number; updated: number; errors: { row: number; message: string }[] };
 
 export const ui = {
@@ -33,7 +41,7 @@ const TEMPLATE = `data:text/csv;charset=utf-8,${encodeURIComponent("name,mobile\
 /** Each dialog reports failures through this: it handles an expired admin sign-in and returns the message to show. */
 export type Fail = (error: unknown) => string;
 
-function Modal({ open, onOpenChange, title, description, children }: {
+export function Modal({ open, onOpenChange, title, description, children }: {
   open: boolean; onOpenChange: (open: boolean) => void; title: string; description: string; children: React.ReactNode;
 }) {
   return (
@@ -78,13 +86,16 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
   const [file, setFile] = useState<{ name: string; rows: PreviewRow[] } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
+  const [kind, setKind] = useState<Kind>("AGENT"); // for one, or for every row of a CSV
 
   const addOne = async (form: HTMLFormElement) => {
     const values = new FormData(form);
     setBusy(true);
     setError("");
     try {
-      const { data } = await api.post<{ id: string }>("/admin/agents", { name: values.get("name"), mobile: values.get("mobile") });
+      const { data } = await api.post<{ id: string }>("/admin/agents", {
+        name: values.get("name"), mobile: values.get("mobile"), kind, publicPhone: values.get("publicPhone") || undefined,
+      });
       toast.success(`${String(values.get("name")).trim()} is ready. Here's their QR code.`);
       onAdded(data.id);
     } catch (requestError) {
@@ -126,7 +137,7 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
       const total: ImportResult = { added: 0, updated: 0, errors: [] };
       for (let start = 0; start < valid.length; start += AGENT_IMPORT_BATCH) {
         const { data } = await api.post<ImportResult>("/admin/agents/import", {
-          rows: valid.slice(start, start + AGENT_IMPORT_BATCH).map(({ row, name, mobile }) => ({ row, name, mobile })),
+          kind, rows: valid.slice(start, start + AGENT_IMPORT_BATCH).map(({ row, name, mobile }) => ({ row, name, mobile })),
         });
         total.added += data.added;
         total.updated += data.updated;
@@ -136,7 +147,8 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
       total.errors.sort((a, b) => a.row - b.row);
       setResult(total);
       onImported();
-      toast.success(total.added ? `${plural(total.added, "agent")} added` : "Agents updated");
+      const noun = kind === "MERCHANT" ? "merchant" : "agent";
+      toast.success(total.added ? `${plural(total.added, noun)} added` : `${KIND_LABEL[kind]}s updated`);
     } catch (requestError) {
       setError(fail(requestError));
     } finally {
@@ -148,18 +160,37 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
     "flex-1 rounded-lg px-3 py-2 text-sm font-medium text-[#5d7367] transition data-[state=active]:bg-white data-[state=active]:text-[#0c1a13] data-[state=active]:shadow-sm dark:text-[#8ba295] dark:data-[state=active]:bg-[#16291e] dark:data-[state=active]:text-white";
 
   return (
-    <Modal open onOpenChange={(open) => !open && onClose()} title="Add agents" description="An agent's mobile number is their referral code. Adding a number that's already here updates that agent.">
+    <Modal
+      open onOpenChange={(open) => !open && onClose()} title="Add agents or merchants"
+      description="An agent's mobile number is their referral code. Merchants sign in with theirs at /merchant/login, and it stays private. Adding a number that's already here updates it (and brings back a deleted one with its history)."
+    >
+      <fieldset className="mb-4">
+        <legend className="text-sm font-medium">Adding</legend>
+        <div role="radiogroup" className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-[#eef3f0] p-1 dark:bg-[#08150f]">
+          {(["AGENT", "MERCHANT"] as const).map((value) => (
+            <button
+              key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)}
+              className={`rounded-lg px-3 py-2 text-sm font-medium transition ${kind === value ? "bg-white text-[#0c1a13] shadow-sm dark:bg-[#16291e] dark:text-white" : "text-[#5d7367] dark:text-[#8ba295]"}`}
+            >
+              {value === "AGENT" ? "Company agents" : "Merchants (shops)"}
+            </button>
+          ))}
+        </div>
+      </fieldset>
       <Tabs.Root defaultValue={tab} onValueChange={() => setError("")}>
         <Tabs.List aria-label="How to add agents" className="flex gap-1 rounded-xl bg-[#eef3f0] p-1 dark:bg-[#08150f]">
-          <Tabs.Trigger value="one" className={tabClass}>One agent</Tabs.Trigger>
+          <Tabs.Trigger value="one" className={tabClass}>One {kind === "MERCHANT" ? "merchant" : "agent"}</Tabs.Trigger>
           <Tabs.Trigger value="csv" className={tabClass}>Upload a CSV</Tabs.Trigger>
         </Tabs.List>
 
         <Tabs.Content value="one" className="mt-5 outline-none">
           <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void addOne(event.currentTarget); }}>
             <div>
-              <label htmlFor="agent-name" className="text-sm font-medium">Full name</label>
-              <input id="agent-name" name="name" required minLength={2} maxLength={80} autoComplete="off" autoFocus placeholder="e.g. Priya Nair" className={`${ui.input} mt-1.5`} />
+              <label htmlFor="agent-name" className="text-sm font-medium">{kind === "MERCHANT" ? "Shop name" : "Full name"}</label>
+              <input
+                id="agent-name" name="name" required minLength={2} maxLength={80} autoComplete="off" autoFocus
+                placeholder={kind === "MERCHANT" ? "e.g. Sharma Medical, Andheri" : "e.g. Priya Nair"} className={`${ui.input} mt-1.5`}
+              />
             </div>
             <div>
               <label htmlFor="agent-mobile" className="text-sm font-medium">Mobile number</label>
@@ -170,8 +201,11 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
                   title="10-digit mobile number" placeholder="98765 00001" className={`${ui.input} rounded-l-none focus:ring-0`}
                 />
               </div>
-              <p className={`mt-1.5 text-xs ${ui.muted}`}>This becomes their referral code and goes into their QR code.</p>
+              <p className={`mt-1.5 text-xs ${ui.muted}`}>
+                {kind === "MERCHANT" ? "The number they sign in with. Private: customers never see it, and it's never printed." : "This becomes their referral code."}
+              </p>
             </div>
+            {kind === "MERCHANT" && <PhoneField id="agent-contact" name="publicPhone" label="Contact number on pamphlets (optional)" hint={CONTACT_HINT} />}
             {error && <ErrorText>{error}</ErrorText>}
             <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
               <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
@@ -289,55 +323,21 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
   );
 }
 
-// ─── QR card ─────────────────────────────────────────────────────────────────
+// ─── QR code and posters ─────────────────────────────────────────────────────
 
-const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
-  const image = new Image();
-  image.onload = () => resolve(image);
-  image.onerror = reject;
-  image.src = src;
-});
-
-/** A printable / shareable card: Relive logo, the QR code, the agent's name and referral code. */
-async function cardImage({ agent, image }: AgentQr) {
-  const [code, logo] = await Promise.all([loadImage(image), loadImage("/relive-logo.svg")]);
-  const font = getComputedStyle(document.body).fontFamily;
-  const canvas = Object.assign(document.createElement("canvas"), { width: 1000, height: 1360 });
-  const c = canvas.getContext("2d")!;
-  c.fillStyle = "#ffffff";
-  c.fillRect(0, 0, 1000, 1360);
-  c.fillStyle = "#047857";
-  c.fillRect(0, 0, 1000, 14);
-  c.drawImage(logo, 500 - 147, 80, 295, 84);
-  c.textAlign = "center";
-  c.fillStyle = "#0c1a13";
-  c.font = `600 46px ${font}`;
-  c.fillText("Scan to start your journey", 500, 270);
-  c.strokeStyle = "#e1e9e4";
-  c.lineWidth = 3;
-  c.beginPath();
-  c.roundRect(170, 320, 660, 660, 36);
-  c.stroke();
-  c.drawImage(code, 190, 340, 620, 620);
-  c.fillStyle = "#0c1a13";
-  c.font = `600 54px ${font}`;
-  c.fillText(agent.name, 500, 1090, 860);
-  c.fillStyle = "#5d7367";
-  c.font = `36px ${font}`;
-  c.fillText(`Referral code  ${formatMobile(agent.mobile)}`, 500, 1155, 860);
-  c.fillStyle = "#8aa094";
-  c.font = `30px ${font}`;
-  c.fillText("relive.co.in", 500, 1290);
-  return canvas.toDataURL("image/png");
-}
-
+/** The preview's second line: an agent's referral code; for a merchant only the pamphlet's label (never their number). */
+const cardLine = ({ agent, label }: AgentQr) =>
+  agent.kind === "MERCHANT" ? (label && label !== "Default" ? label : "") : `Referral code  ${formatMobile(agent.mobile)}`;
 const saveAs = (href: string, name: string) => Object.assign(document.createElement("a"), { href, download: name }).click();
-const fileBase = (agent: Agent) => `${agent.name.replace(/[^a-z0-9]+/gi, "-")}-${agent.mobile.slice(-4)}`;
+const fileBase = ({ agent, label }: AgentQr) =>
+  // English letters and digits only (a name in Hindi drops out of the file name).
+  `${agent.name}-${agent.kind === "MERCHANT" ? label ?? "main" : agent.mobile.slice(-4)}`.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
 
 export function QrDialog({ qr, onClose }: { qr: AgentQr; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(""); // the design being drawn
   const { agent } = qr;
+  const title = agent.kind === "MERCHANT" && qr.label && qr.label !== "Default" ? `${agent.name}: ${qr.label}` : `${agent.name}'s QR code`;
 
   const copy = async () => {
     try {
@@ -350,23 +350,28 @@ export function QrDialog({ qr, onClose }: { qr: AgentQr; onClose: () => void }) 
     }
   };
 
-  const downloadCard = async () => {
-    setSaving(true);
-    try { saveAs(await cardImage(qr), `${fileBase(agent)}-QR-card.png`); }
-    catch { toast.error("Couldn't create the card. Download the QR code instead."); }
-    finally { setSaving(false); }
+  const contact = qr.contact ? formatMobile(qr.contact) : "";
+  // The number on the posters: an agent's own (their referral code); a merchant's public contact number, if they set one.
+  const phone = agent.kind === "AGENT" ? agent.mobile : qr.contact ?? "";
+  const download = async (design: PamphletDesign) => {
+    setSaving(design.id);
+    const data = { qr: qr.image, name: agent.name, phone: phone && `${phone.slice(0, 5)} ${phone.slice(5)}` };
+    try { saveAs(await renderPamphlet(design, data), `${fileBase(qr)}-${design.id}.jpg`); }
+    catch { toast.error("Couldn't create it. Download the QR code instead."); }
+    finally { setSaving(""); }
   };
 
   return (
-    <Modal open onOpenChange={(open) => !open && onClose()} title={`${agent.name}'s QR code`} description="Scanning it opens Relive's sign-up with this agent's referral code filled in and locked.">
+    <Modal open onOpenChange={(open) => !open && onClose()} title={title} description={`Scanning it opens Relive's sign-up with ${agent.name} filled in and locked as the referrer.`}>
       <div className="rounded-2xl border border-[#e1e9e4] bg-gradient-to-b from-[#f3f8f5] to-white p-5 text-center dark:border-[#1a3526] dark:from-[#0f2017] dark:to-[#0c1a12]">
         {/* eslint-disable-next-line @next/next/no-img-element -- generated data URL */}
         <img src={qr.image} alt={`QR code for ${agent.name}`} className="mx-auto size-52 rounded-xl bg-white p-2 shadow-sm ring-1 ring-black/5 sm:size-56" />
         <p className="mt-4 font-semibold">{agent.name}</p>
-        <p className={`text-sm tabular-nums ${ui.muted}`}>Referral code {formatMobile(agent.mobile)}</p>
+        {cardLine(qr) && <p className={`text-sm tabular-nums ${ui.muted}`}>{cardLine(qr)}</p>}
+        {contact && <p className="text-sm font-medium tabular-nums text-emerald-700 dark:text-emerald-400">Contact {contact}</p>}
         {!agent.active && (
           <p className="mx-auto mt-3 max-w-xs rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-            This agent is inactive. Reactivate them before sharing this code.
+            This {KIND_LABEL[agent.kind].toLowerCase()} is inactive. Reactivate them before sharing this code.
           </p>
         )}
       </div>
@@ -380,15 +385,81 @@ export function QrDialog({ qr, onClose }: { qr: AgentQr; onClose: () => void }) 
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <button type="button" onClick={() => saveAs(qr.image, `${fileBase(agent)}-QR.png`)} className={ui.secondary}>
+        {PAMPHLET_DESIGNS.map((design) => (
+          <button key={design.id} type="button" disabled={Boolean(saving)} onClick={() => void download(design)} className={ui.primary}>
+            {saving === design.id ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
+            {design.button}
+          </button>
+        ))}
+        <button type="button" onClick={() => saveAs(qr.image, `${fileBase(qr)}-QR.png`)} className={`${ui.secondary} sm:col-span-2`}>
           <QrCode className="size-4" aria-hidden="true" /> QR code only
         </button>
-        <button type="button" disabled={saving} onClick={() => void downloadCard()} className={ui.primary}>
-          {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
-          Download card
-        </button>
       </div>
-      <p className={`mt-2 text-center text-xs ${ui.muted}`}>The card adds the Relive logo, the agent&apos;s name and code: ready to print or share on WhatsApp.</p>
+      <p className={`mt-2 text-center text-xs ${ui.muted}`}>
+        {agent.kind === "AGENT"
+          ? "The posters print the name and mobile number (their referral code): ready to print or share on WhatsApp."
+          : contact
+            ? "The posters print the shop name and contact number: ready to print or share on WhatsApp."
+            : "The posters print the shop name only. No contact number is set, so none is printed, and the “call the number below” line is left out."}
+      </p>
+    </Modal>
+  );
+}
+
+// ─── Pamphlet contact number ─────────────────────────────────────────────────
+
+const CONTACT_HINT = "Printed on their QR pamphlets for customers to call. Leave it blank to print none.";
+
+function PhoneField({ id, name, label, hint, defaultValue }: { id: string; name: string; label: string; hint: string; defaultValue?: string }) {
+  return (
+    <div>
+      <label htmlFor={id} className="text-sm font-medium">{label}</label>
+      <div className="mt-1.5 flex rounded-xl focus-within:ring-4 focus-within:ring-emerald-600/10">
+        <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[#d8e3dc] bg-[#f4f8f6] px-3 text-sm text-[#5d7367] dark:border-[#1a3526] dark:bg-[#12241a] dark:text-[#8ba295]">+91</span>
+        <input
+          id={id} name={name} inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} autoComplete="off" defaultValue={defaultValue}
+          title="10-digit mobile number" placeholder="98765 00001" aria-describedby={`${id}-hint`} className={`${ui.input} rounded-l-none focus:ring-0`}
+        />
+      </div>
+      <p id={`${id}-hint`} className={`mt-1.5 text-xs ${ui.muted}`}>{hint}</p>
+    </div>
+  );
+}
+
+/**
+ * Sets or removes the contact number printed on a merchant's pamphlets: by staff (admin page) or the merchant. `save`
+ * sends it (null removes it) and returns the message to show if it fails.
+ */
+export function ContactDialog({ name, current, onClose, save, self = false }: {
+  name: string; current: string | null; onClose: () => void; save: (publicPhone: string | null) => Promise<string | null>; self?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async (publicPhone: string | null) => {
+    setBusy(true);
+    setError("");
+    const failed = await save(publicPhone);
+    setBusy(false);
+    if (failed) return setError(failed);
+    toast.success(publicPhone ? "Contact number saved. New pamphlets will show it." : "Contact number removed. New pamphlets won't show one.");
+    onClose();
+  };
+  return (
+    <Modal
+      open onOpenChange={(open) => !open && onClose()} title="Contact number on pamphlets"
+      description={`${self ? "Your" : `${name}'s`} QR pamphlets can show a number customers can call. ${self ? "Your sign-in number stays private" : "Their sign-in number stays private"}: it's never shown or printed.`}
+    >
+      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(String(new FormData(event.currentTarget).get("publicPhone")) || null); }}>
+        <PhoneField id="contact" name="publicPhone" label="Contact number" hint={CONTACT_HINT} defaultValue={current ?? ""} />
+        {error && <ErrorText>{error}</ErrorText>}
+        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+          <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
+          {current && <button type="button" disabled={busy} onClick={() => void submit(null)} className={ui.secondary}>Remove number</button>}
+          <button type="submit" disabled={busy} className={ui.primary}>
+            {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -471,27 +542,30 @@ export function DeleteDialog({ agent, onClose, onConfirm, onDeactivate }: {
   agent: Agent; onClose: () => void; onConfirm: () => Promise<void>; onDeactivate: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const history = agent.referrals > 0 || agent.scans > 0;
+  const noun = KIND_LABEL[agent.kind].toLowerCase();
   return (
     <Modal
       open onOpenChange={(open) => !open && onClose()} title={`Delete ${agent.name}?`}
-      description="They're removed from this list and their QR code stops working. The users they referred keep their accounts."
+      description={`Their QR codes and referral code stop working${agent.kind === "MERCHANT" ? " and they can't sign in" : ""}. The users they referred keep their accounts.`}
     >
-      {agent.referrals > 0 && (
+      {history && (
         <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <p>
-            {agent.name} has <strong>{plural(agent.referrals, "referral")}</strong>. Deleting hides them from this page, so they no longer
-            count towards {agent.name.split(" ")[0]}&apos;s benefit.{agent.active ? " To keep the count, deactivate them instead." : ""}
+            {agent.name} has <strong>{plural(agent.scans, "scan")}</strong> and <strong>{plural(agent.referrals, "referral")}</strong>, so they&apos;re
+            archived rather than deleted: their history stays in the numbers (filter: Archived), and adding their number again brings them back.
+            {agent.active ? " To pause them for now, deactivate them instead." : ""}
           </p>
         </div>
       )}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
-        {agent.referrals > 0 && agent.active && (
+        {history && agent.active && (
           <button type="button" onClick={onDeactivate} className={ui.secondary}>Deactivate instead</button>
         )}
         <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }} className={ui.danger}>
-          {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} Delete agent
+          {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {history ? `Archive ${noun}` : `Delete ${noun}`}
         </button>
       </div>
     </Modal>
@@ -503,7 +577,10 @@ export function DeleteDialog({ agent, onClose, onConfirm, onDeactivate }: {
 export function DeactivateDialog({ agent, onClose, onConfirm }: { agent: Agent; onClose: () => void; onConfirm: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   return (
-    <Modal open onOpenChange={(open) => !open && onClose()} title={`Deactivate ${agent.name}?`} description="Their number and QR code stop working as an agent's referral code. Their past referrals stay, and you can reactivate them at any time.">
+    <Modal
+      open onOpenChange={(open) => !open && onClose()} title={`Deactivate ${agent.name}?`}
+      description={`Their number and QR codes stop earning referrals${agent.kind === "MERCHANT" ? ", and they're signed out" : ""}. Their past referrals stay, and you can reactivate them at any time.`}
+    >
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" onClick={onClose} className={ui.secondary}>Keep active</button>
         <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }} className={ui.danger}>
