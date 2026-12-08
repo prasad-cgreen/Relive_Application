@@ -27,3 +27,6 @@ README.md
 Dockerfile
 docker-compose.yml
 .dockerignore
+
+# CGreen tunnel key: mounted at run time, never in an image
+cgreen-tunnel

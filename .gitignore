@@ -13,3 +13,6 @@ backend/exports/
 *.xlsx
 # Design mock-ups kept locally, outside the repo
 /Relive_*.html
+
+# Private SSH key for the CGreen tunnel (docker-compose.yml): never commit it
+cgreen-tunnel/key
