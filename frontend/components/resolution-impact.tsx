@@ -6,17 +6,18 @@ import { api } from "../lib/api";
 
 /** POS resolved in a period, and the accounts it came from. */
 type PeriodTotal = { pos: number; accounts: number };
-type Payment = { maskedName: string | null; product: string; amount: number; collectedAt: string };
-/** GET /public/collections: CGreen's latest payments and resolved POS. Masked names ("Ka••••"), no loan numbers or lenders. */
+/** One account's POS resolved by a payment (the rule: backend/sql/cgreen-public-views.sql). */
+type Resolution = { maskedName: string | null; product: string; pos: number; resolvedAt: string };
+/** GET /public/collections: CGreen's latest resolutions and resolved POS. Masked names ("Ka••••"), no loan numbers or lenders. */
 export type CollectionsSummary = {
-  feed: Payment[];
+  feed: Resolution[];
   /** null = not known yet (shown as "—"). */
   totals: { today: PeriodTotal | null; month: PeriodTotal | null; year: PeriodTotal | null; all: PeriodTotal | null };
 };
 /** undefined = still loading; null = unavailable (not configured, or CGreen's database unreachable). */
 export type LiveSummary = CollectionsSummary | null | undefined;
 
-const REFRESH_MS = 15_000; // matches the API's 15 s cache: polling faster shows nothing new
+const REFRESH_MS = 15_000; // the API refreshes its figures once a minute; this shows a new one within ~75 s
 
 /** "FY 2026-27": the Indian financial year (from 1 April, IST) that `now` falls in. */
 function financialYear(now: Date) {
@@ -85,7 +86,7 @@ function useRises(amount: number | undefined) {
   return seen;
 }
 
-const paymentKey = (p: Payment) => `${p.collectedAt}|${p.amount}|${p.maskedName}`;
+const resolutionKey = (r: Resolution) => `${r.resolvedAt}|${r.pos}|${r.maskedName}`;
 
 /** One cell per character; a digit's cell slides its 0-9 column to the digit. Keyed from the right, like a real odometer. */
 function Odometer({ text, ready }: { text: string; ready: boolean }) {
@@ -140,10 +141,10 @@ function TodayCard({ today }: { today: PeriodTotal | null | undefined }) {
   );
 }
 
-const waiting = (summary: LiveSummary) => (summary === undefined ? "Loading live payments…" : "Live payments will appear here shortly.");
+const waiting = (summary: LiveSummary) => (summary === undefined ? "Loading live resolutions…" : "Live resolutions will appear here shortly.");
 
 /**
- * The two cards floating on the hero's picture deck: the latest payment and the POS resolved today. Always shown, like the strip:
+ * The two cards floating on the hero's picture deck: the latest resolution and the POS resolved today. Always shown, like the strip:
  * "—" and a short note until figures arrive, never made-up numbers.
  */
 export function LiveCards({ summary }: { summary: LiveSummary }) {
@@ -155,19 +156,19 @@ export function LiveCards({ summary }: { summary: LiveSummary }) {
           {last?.maskedName?.[0] ?? <Check size={16} strokeWidth={3} />}
         </span>
         {last ? (
-          // Re-mounted (key) for each new payment, so it pops in.
-          <div key={paymentKey(last)} className="sx" style={{ minWidth: 0 }}>
+          // Re-mounted (key) for each new resolution, so it pops in.
+          <div key={resolutionKey(last)} className="sx" style={{ minWidth: 0 }}>
             <p className="fl1t">
-              <strong>{last.maskedName ?? "A customer"}</strong> paid <strong>{money(last.amount)}</strong>
+              <strong>{last.maskedName ?? "A customer"}</strong> resolved <strong>{money(last.pos)}</strong> POS
             </p>
             <p className="fl1s">
-              {last.product} · {timeAgo(last.collectedAt, new Date())}
+              {last.product} · {timeAgo(last.resolvedAt, new Date())}
             </p>
           </div>
         ) : (
           <div style={{ minWidth: 0 }}>
             <p className="fl1t">
-              <strong>Latest payment</strong>
+              <strong>Latest resolution</strong>
             </p>
             <p className="fl1s">{waiting(summary)}</p>
           </div>
@@ -191,7 +192,7 @@ function Stat({ label, total }: { label: string; total: PeriodTotal | null | und
 
 /**
  * "Resolution in action": the strip along the bottom of the hero, with the POS resolved today, this month, this
- * financial year and till date, and the latest payments scrolling past. Until figures arrive (loading, not configured,
+ * financial year and till date, and the latest resolutions scrolling past. Until figures arrive (loading, not configured,
  * or CGreen's database unreachable) it shows "—" placeholders, never made-up numbers.
  */
 export function LiveStrip({ summary }: { summary: LiveSummary }) {
@@ -225,12 +226,12 @@ export function LiveStrip({ summary }: { summary: LiveSummary }) {
                   <span className="tav">{row.maskedName?.[0] ?? <Check size={13} strokeWidth={3} />}</span>
                   {row.maskedName ? (
                     <>
-                      <strong>{row.maskedName}</strong> paid
+                      <strong>{row.maskedName}</strong> resolved
                     </>
                   ) : (
-                    "Paid"
+                    "Resolved"
                   )}{" "}
-                  <span className="amt">{money(row.amount)}</span> · {row.product}
+                  <span className="amt">{money(row.pos)}</span> POS · {row.product}
                 </span>
               ))}
             </div>

@@ -1,41 +1,18 @@
--- The two views the landing page's "Resolution in action" strip reads (GET /api/v1/public/collections), in CGreen's
--- MySQL database cgreeninternalworkdb. They read appcgreennewdb (payments, allocations) and expose only totals and the
--- 3 latest payments: no loan numbers or lenders, and of a borrower's name only its first two letters. The website's
--- login needs only SELECT on these two.
+-- The views behind the landing page's "Resolution in action" strip (GET /api/v1/public/collections), in CGreen's MySQL
+-- database cgreeninternalworkdb. They read appcgreennewdb (payments, allocations). The two public_* views expose only
+-- totals and the 3 latest resolutions: no loan numbers or lenders, and of a borrower's name only its first two letters.
+-- The website's login needs SELECT on those two only; pos_resolutions (which has loan numbers) is read through them.
 -- Run in DBeaver (or any MySQL client) by a user with CREATE VIEW on cgreeninternalworkdb and SELECT on appcgreennewdb.
 -- The database's clock (and dossier.created_at) is UTC while payment times are IST wall-clock, hence the 330 minutes.
 
--- The 3 latest payments, newest row first.
-CREATE OR REPLACE VIEW cgreeninternalworkdb.public_collection_feed AS
-SELECT
-  LEFT(TRIM(customer_name), 2) AS name_start,
-  CASE
-    WHEN UPPER(client_name) LIKE '%CC%'                       THEN 'Credit card'
-    WHEN UPPER(client_name) LIKE '%JLG%'                      THEN 'Microfinance / group loan'
-    WHEN UPPER(client_name) REGEXP 'TW|TVS'                   THEN 'Two-wheeler loan'
-    WHEN UPPER(client_name) LIKE '%AVIOM%'                    THEN 'Home loan'
-    WHEN UPPER(client_name) REGEXP 'CHOLA|SHRI|SRFC|MAHINDRA' THEN 'Vehicle loan'
-    ELSE 'Personal loan'
-  END                     AS product,
-  waiver = 'yes'          AS settlement,
-  amount_collected        AS amount,
-  date_of_message_sent    AS collected_at_ist
-FROM appcgreennewdb.collections_messages
-WHERE amount_collected > 0
-  AND (version_status IS NULL OR version_status <> 'DELETED')
-  AND date_of_message_sent <= UTC_TIMESTAMP() + INTERVAL 330 MINUTE
-ORDER BY id DESC
-LIMIT 3;
-
--- Resolved POS and the accounts it came from: today, this month, this financial year (from 1 April) and till date.
--- A payment resolves its account's POS when, in the account's latest allocation (dossier row) uploaded before it, the
--- EMI (next_due_amount_a) is set and the payment matches it to within ₹1, or there is no EMI and the payment is over
--- ₹3,000. An account counts once a month, on its first resolving payment. Payments, each counted once (same account +
--- date + amount): the lenders' report files (collection_outcome) up to the latest payment date they hold, then the live
--- feed (collections_messages) from the next day to now. POS above 1.5 x the loan amount is broken in some lender files
--- and counts as ₹0. Statement B of backend/sql/pos-resolved-emi.sql, which lists every payment, is the same query.
--- Takes ~4 s, so the API refreshes it once a minute.
-CREATE OR REPLACE VIEW cgreeninternalworkdb.public_collection_totals AS
+-- Every POS resolution: one row per account per month, on its first resolving payment. A payment resolves its
+-- account's POS when, in the account's latest allocation (dossier row) uploaded before it, the EMI (next_due_amount_a)
+-- is set and the payment matches it to within ₹1, or there is no EMI and the payment is over ₹3,000. Payments, each
+-- counted once (same account + date + amount): the lenders' report files (collection_outcome) up to the latest payment
+-- date they hold, then the live feed (collections_messages) from the next day to now. POS above 1.5 x the loan amount is
+-- broken in some lender files and counts as ₹0. Statement B of backend/sql/pos-resolved-emi.sql, which lists every
+-- payment, is the same rule. Takes ~4 s, so the API reads the views below once a minute.
+CREATE OR REPLACE VIEW cgreeninternalworkdb.pos_resolutions AS
 WITH
 cut AS (
   SELECT MAX(collection_date) AS last_day
@@ -71,14 +48,46 @@ matched AS (
     ORDER BY d.created_at DESC, d.id DESC
     LIMIT 1
   ) a ON TRUE
-),
-counted AS (
-  SELECT loan_no, paid_at, COALESCE(pos, 0) AS pos
-  FROM (SELECT matched.*, ROW_NUMBER() OVER (PARTITION BY loan_no, DATE_FORMAT(paid_at, '%Y-%m') ORDER BY paid_at, amount DESC) AS nth
-        FROM matched
-        WHERE allocated_on_utc IS NOT NULL AND ((emi > 0 AND ABS(amount - emi) <= 1) OR (emi = 0 AND amount > 3000))) r
-  WHERE nth = 1
-),
+)
+SELECT loan_no, paid_at, COALESCE(pos, 0) AS pos
+FROM (SELECT matched.*, ROW_NUMBER() OVER (PARTITION BY loan_no, DATE_FORMAT(paid_at, '%Y-%m') ORDER BY paid_at, amount DESC) AS nth
+      FROM matched
+      WHERE allocated_on_utc IS NOT NULL AND ((emi > 0 AND ABS(amount - emi) <= 1) OR (emi = 0 AND amount > 3000))) r
+WHERE nth = 1;
+
+-- The 3 latest resolutions (with a POS), newest first: the first two letters of the borrower's name and the product,
+-- from the account's latest live-feed message; the POS resolved; and when (IST; a lender-file payment has no time).
+CREATE OR REPLACE VIEW cgreeninternalworkdb.public_collection_feed AS
+SELECT
+  LEFT(TRIM(m.customer_name), 2) AS name_start,
+  CASE
+    WHEN UPPER(m.client_name) LIKE '%CC%'                       THEN 'Credit card'
+    WHEN UPPER(m.client_name) LIKE '%JLG%'                      THEN 'Microfinance / group loan'
+    WHEN UPPER(m.client_name) REGEXP 'TW|TVS'                   THEN 'Two-wheeler loan'
+    WHEN UPPER(m.client_name) LIKE '%AVIOM%'                    THEN 'Home loan'
+    WHEN UPPER(m.client_name) REGEXP 'CHOLA|SHRI|SRFC|MAHINDRA' THEN 'Vehicle loan'
+    ELSE 'Personal loan'
+  END                             AS product,
+  ROUND(r.pos)                    AS pos,
+  r.paid_at                       AS resolved_at_ist
+FROM (
+  SELECT loan_no, paid_at, pos FROM cgreeninternalworkdb.pos_resolutions pr
+  WHERE pos > 0
+  ORDER BY paid_at DESC, loan_no
+  LIMIT 3
+) r
+LEFT JOIN LATERAL (
+  SELECT customer_name, client_name FROM appcgreennewdb.collections_messages
+  WHERE loan_no = r.loan_no AND (version_status IS NULL OR version_status <> 'DELETED')
+  ORDER BY id DESC
+  LIMIT 1
+) m ON TRUE
+ORDER BY r.paid_at DESC, r.loan_no;
+
+-- Resolved POS and the accounts it came from: today, this month, this financial year (from 1 April) and till date.
+-- An account counts once a month (see pos_resolutions).
+CREATE OR REPLACE VIEW cgreeninternalworkdb.public_collection_totals AS
+WITH
 b AS (
   SELECT DATE(n) AS today, CAST(DATE_FORMAT(n, '%Y-%m-01') AS DATE) AS month_start,
          MAKEDATE(YEAR(n) - (MONTH(n) < 4), 1) + INTERVAL 3 MONTH AS fy_start
@@ -92,4 +101,4 @@ SELECT ROUND(SUM(IF(c.paid_at >= b.today, c.pos, 0)))                      AS to
        COUNT(DISTINCT IF(c.paid_at >= b.fy_start, c.loan_no, NULL))        AS year_accounts,
        ROUND(SUM(c.pos))                                                   AS all_pos,
        COUNT(DISTINCT c.loan_no)                                           AS all_accounts
-FROM counted c CROSS JOIN b;
+FROM cgreeninternalworkdb.pos_resolutions c CROSS JOIN b;

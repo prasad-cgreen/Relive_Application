@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { cached, maskName, toSummary } from "./collections.js";
+import { cached, maskName, toSummary, viewQuery } from "./collections.js";
 
 describe("toSummary (landing page collection figures)", () => {
   it("turns view rows into masked names, numbers and IST timestamps", () => {
     const summary = toSummary(
-      [{ name_start: "KA", product: "Credit card", amount: "23184.00", collected_at_ist: "2026-11-30 15:53:46" }],
+      [{ name_start: "KA", product: "Credit card", pos: "48210", resolved_at_ist: "2026-11-30 15:53:46" }],
       {
         today_pos: "263545", today_accounts: 10, month_pos: "1232087", month_accounts: 55, year_pos: "182933789", year_accounts: 6935,
         all_pos: "205277336", all_accounts: 8296,
@@ -12,8 +12,9 @@ describe("toSummary (landing page collection figures)", () => {
     );
     expect(summary.totals.all).toEqual({ pos: 205277336, accounts: 8296 });
     expect(summary.totals.month).toEqual({ pos: 1232087, accounts: 55 });
-    expect(summary.feed).toEqual([{ maskedName: "Ka••••", product: "Credit card", amount: 23184, collectedAt: "2026-11-30T15:53:46+05:30" }]);
-    expect(new Date(summary.feed[0].collectedAt).toISOString()).toBe("2026-11-30T10:23:46.000Z");
+    // The feed is the latest resolutions: the POS resolved, not the payment.
+    expect(summary.feed).toEqual([{ maskedName: "Ka••••", product: "Credit card", pos: 48210, resolvedAt: "2026-11-30T15:53:46+05:30" }]);
+    expect(new Date(summary.feed[0]!.resolvedAt).toISOString()).toBe("2026-11-30T10:23:46.000Z");
   });
 
   it("reads a NULL sum as nothing resolved, and the older amounts view (no POS columns) as unknown, never ₹0", () => {
@@ -22,6 +23,14 @@ describe("toSummary (landing page collection figures)", () => {
     const olderView = { today_amount: "496779", today_accounts: 78, month_accounts: 1801, year_accounts: 8282, all_accounts: 8299 };
     expect(toSummary([], olderView).totals).toEqual({ today: null, month: null, year: null, all: null });
     expect(toSummary([], undefined).totals.year).toBeNull();
+  });
+
+  it("runs a view's own query with the shared resolutions inlined, as an aliased subquery", () => {
+    for (const view of ["public_collection_feed", "public_collection_totals"]) {
+      const sql = viewQuery(view);
+      expect(sql).not.toContain("cgreeninternalworkdb.pos_resolutions");
+      expect(sql).toMatch(/FROM \(\s*WITH\s+cut AS \([\s\S]*WHERE nth = 1\) (pr|c)\b/);
+    }
   });
 
   it("masks only names that start with two letters", () => {
