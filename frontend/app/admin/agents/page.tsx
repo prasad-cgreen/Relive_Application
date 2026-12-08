@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  Archive, ArrowDownWideNarrow, BarChart3, Eye, EyeOff, KeyRound, Link2, Phone, Trash2, Loader2, LogOut, MoreHorizontal, Plus, QrCode, ScanLine, Search,
-  ShieldCheck, Trophy, Upload, UserCheck, Users, UserX, X,
+  Archive, ArrowDownWideNarrow, ArrowRight, BarChart3, Eye, EyeOff, KeyRound, Link2, Phone, Trash2, Loader2, LogOut, MoreHorizontal, Plus, QrCode, ScanLine, Search,
+  ShieldCheck, Store, Trophy, Upload, UserCheck, Users, UserX, X,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -583,6 +583,13 @@ function SignIn({ phase, onSignedIn }: { phase: "loading" | "login" | "off"; onS
             </form>
           )}
         </div>
+        {/* admin.relive.co.in is also the merchants' address: a shop owner who lands here goes on to their own sign-in. */}
+        <a
+          href="/merchant/login"
+          className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 text-sm font-semibold text-white transition hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-400/30"
+        >
+          <Store className="size-4" aria-hidden="true" /> Shop owner? Merchant sign-in <ArrowRight className="size-4" aria-hidden="true" />
+        </a>
         <p className="mt-6 text-center text-xs text-white/40">For Relive staff only. Sign-ins are recorded.</p>
       </div>
     </div>

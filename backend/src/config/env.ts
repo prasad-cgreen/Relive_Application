@@ -12,7 +12,8 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(4100),
   // 0.0.0.0 in Docker so the container port is reachable; 127.0.0.1 locally.
   HOST: z.string().min(1).default("127.0.0.1"),
-  FRONTEND_ORIGIN: z.string().default("http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173"),
+  // Every address the web app is served on, staff/merchant address included (production: https://relive.co.in,https://admin.relive.co.in).
+  FRONTEND_ORIGIN: z.string().default("http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://admin.localhost:3000,http://admin.localhost:5173"),
   DATABASE_URL: z.string().url(),
   DATABASE_URL_UNPOOLED: z.string().url(),
   AUDIT_DATABASE_URL: z.string().url().optional(),

@@ -54,6 +54,13 @@ enum ReportStatus {
   NO_RECORD
 }
 
+/// A customer's worst loan in a credit report (services/bureau.ts): any written off, else any NPA, else other.
+enum LoanCategory {
+  WRITE_OFF
+  NPA
+  OTHER
+}
+
 enum TransactionStatus {
   SUCCESS
   BUSINESS_FAILURE
@@ -355,6 +362,12 @@ model CreditReport {
   score          Int
   reportJson     Json               @map("report_json")
   rawResponse    Json?              @map("raw_response") // full bureau payload, never sent to the browser
+  // Write-off / NPA / other, from this report (no credit history: OTHER). Null only for a report saved before the column
+  // that `npm run backfill-loan-category -w backend` hasn't read yet. Staff only; merchants see counts.
+  loanCategory   LoanCategory?      @map("loan_category")
+  // Each loan's days past due, as the category saw them: [{ loan, open, dpd_now, dpd_highest, month }] (services/bureau.ts
+  // LoanDpd). Empty for no credit history; null like loan_category until the backfill reads an older report.
+  dpdDays        Json?              @map("dpd_days")
   status         ReportStatus       @default(CURRENT)
   providerRef    String?            @map("provider_ref")
   idempotencyKey String             @unique @map("idempotency_key") @db.Uuid

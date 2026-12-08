@@ -38,6 +38,8 @@ While writing this, the live database was only read: table names, columns and ro
 | **5 Dec: returning customers counted apart.** "Mobile verification" for a partner counts new customers only. Customers already registered with Relive when they signed in on a partner's scan are a separate figure, and (as before) never credited. First-touch rules are unchanged. | Your review of the click-through (sections 2 and 7.1) |
 | **5 Dec: the admin list's All tab includes archived partners,** so it matches its count. They show as Archived, with their numbers. | Your review of the click-through |
 | **5 Dec: merchants can delete pamphlets.** An unused one is deleted; one with scans or referrals is archived, keeping its numbers. Printed copies still count, on the main QR code. The main QR code can't be deleted. | Your request |
+| **7 Dec: staff and merchants get their own address.** `admin.relive.co.in` is the admin page, and `admin.relive.co.in/merchant` the merchant sign-in and dashboard; customers stay on `relive.co.in`, where every QR code points (even one made on the admin address). One deployment serves both: `frontend/proxy.ts` routes by address (the admin address sends customer pages to `relive.co.in`; `relive.co.in` keeps serving `/admin/agents` and `/merchant`, so nobody is locked out while the new address is set up). Production needs DNS and TLS for `admin.relive.co.in`, its front server passing the visitor's Host (and X-Forwarded-Proto) to the web app, and both addresses in `FRONTEND_ORIGIN`. | Your request |
+| **7 Dec: onboarded customers are split by loan category:** write-off, NPA or other, from their credit report (see section 2). Staff see the counts and each customer's category; merchants see the counts only. | Your request; visibility as you chose |
 | **5 Dec: each scan keeps a rough location** (`referral_visits.scan_lat`, `scan_lng`), if the customer allows it: rounded to about 100 m, staff only, cleared after 24 months (D4). Until now a location was kept only for customers who registered, on `referrals`. | Your request: see where scans happen, not only registrations |
 
 ---
@@ -74,6 +76,15 @@ While writing this, the live database was only read: table names, columns and ro
 - **It matches the app's own rule.** "Onboarding complete" is the same test the app uses to send a customer to the dashboard: `getWorkflow` returns stage `DASHBOARD` as soon as any `credit_reports` row exists (`services/workflow.ts`).
 - **The timestamps never change.** `retrieved_at` is set when the row is inserted and never updated, and the app never deletes these rows. Erasing a customer deletes them along with the customer.
 - **The milestones stay separate.** A "no credit history" customer reaches milestone 4 but not 5. If they later get a report through another mobile number, milestone 5 gets its own later time. A refreshed report adds a new row, but the earliest one still sets the milestone.
+
+**Onboarded, by loan category** (7 Dec). Each onboarded customer is counted once, by their worst loan in their latest credit report:
+
+- **Write-off:** any loan written off. Experian `Written_off_Settled_Status` 02, 04, 06 or 08, or a written-off amount; CRIF "Written Off" / "Write Off" in the status, or a write-off amount.
+- **NPA:** otherwise, an open loan whose latest reported month is 90+ days past due, or classed sub-standard, doubtful or loss (Experian B/D/L, CRIF SUB/DBT/LSS).
+- **Settled loans** (Experian 03 or 09, CRIF "Settled") are never Other: **Write-off** if the loan was ever 90+ days past due in its reported history (after settling it shows 0), otherwise **NPA**. The waived (written-off) amount of a settlement doesn't decide it. Your decision, 7 Dec.
+- **Other:** everything else, including "no credit history".
+
+It's worked out when the report is fetched (`services/bureau.ts`) and stored for **every** customer's report, referred or not, in its own column: `credit_reports.loan_category` (enum `LoanCategory`: `WRITE_OFF`, `NPA`, `OTHER`), added by migration `20261207120000_credit_report_loan_category` (rollback next to the other one). Beside it, `credit_reports.dpd_days` (JSONB) keeps each loan's days past due as the rule saw them: `[{ loan, open, dpd_now, dpd_highest, month }]`, where `dpd_now` is the latest reported month and `dpd_highest` the highest ever reported (null when the bureau gave no number); `[]` for no credit history. Write-off and settled checks read every loan; the NPA check reads every open loan. The migration sets "no credit history" reports to `OTHER`; older reports get theirs from `npm run backfill-loan-category -w backend`, which re-reads the stored bureau answer and doesn't call the bureau again. To read it: `SELECT loan_category, count(*) FROM credit_reports GROUP BY 1`.
 
 **Drop-off checkpoints** between the milestones (for "where do people stop"; not milestones):
 
@@ -686,6 +697,7 @@ LIMIT 50;
 - **Merchants see masked data only.** Merchant-facing code reads only `partner_referrals_masked`: first letter of the name, last 4 digits of the mobile, date and status. Customers who started but didn't complete the PAN step appear to merchants only as counts.
 - **Merchant data is scoped to the session.** The partner id always comes from the session cookie, never from the URL or request body.
 - **A merchant's mobile number stays private.** It's their sign-in number. Customers get a merchant's name only (the "Referred by" line), and their pamphlets print only the optional `public_phone` they or staff chose. Staff see both on the admin page.
+- **A customer's loan category is staff-only.** Merchants see how many of their onboarded customers are write-off, NPA or other, never which customer is which: a shop usually knows its customers, and their credit status is credit information.
 - **Scan location stays staff-only.** The existing GPS and address columns on `referrals` and the rounded location on each scan are never shown to merchants. Staff see scans per area (top 10) in a partner's numbers, with a map link. The browser asks for location only on a QR arrival; refusing changes nothing.
 - **Scans can't be used to take credit.** The scan endpoint is public and rate-limited per IP, so a script could inflate scan counts, but it can't create a referral. Linking a scan to a customer needs that customer's OTP-verified session and works only once per scan. The partner, QR code and visit on a referral are always taken from the server's records, not from what the browser sends.
 - **Merchant login security.**

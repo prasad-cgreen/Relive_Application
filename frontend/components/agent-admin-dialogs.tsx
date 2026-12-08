@@ -5,7 +5,7 @@
 // confirmations. Phones get bottom sheets, larger screens centred dialogs.
 
 import { AGENT_IMPORT_BATCH, adminPasswordSchema, agentCsvRows, agentSchema } from "@relive/shared";
-import { AlertCircle, Check, CheckCircle2, Copy, Download, Eye, EyeOff, FileSpreadsheet, Loader2, QrCode, UploadCloud, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Copy, Download, Eye, EyeOff, FileSpreadsheet, Loader2, QrCode, UploadCloud, UserPlus, X } from "lucide-react";
 import { Dialog, Tabs } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -87,6 +87,7 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
   const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [kind, setKind] = useState<Kind>("AGENT"); // for one, or for every row of a CSV
+  const noun = kind === "MERCHANT" ? "merchant" : "agent";
 
   const addOne = async (form: HTMLFormElement) => {
     const values = new FormData(form);
@@ -121,7 +122,7 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
     });
     if (rows.length === 0) {
       setFile(null);
-      setError("No agents found in this file. It needs a name column and a mobile number column.");
+      setError(`No ${noun}s found in this file. It needs a name column and a mobile number column.`);
       return;
     }
     setFile({ name: picked.name, rows });
@@ -147,7 +148,6 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
       total.errors.sort((a, b) => a.row - b.row);
       setResult(total);
       onImported();
-      const noun = kind === "MERCHANT" ? "merchant" : "agent";
       toast.success(total.added ? `${plural(total.added, noun)} added` : `${KIND_LABEL[kind]}s updated`);
     } catch (requestError) {
       setError(fail(requestError));
@@ -156,13 +156,14 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
     }
   };
 
+  // Underlined tabs, so "how" doesn't look like a second copy of the "Adding" toggle above it.
   const tabClass =
-    "flex-1 rounded-lg px-3 py-2 text-sm font-medium text-[#5d7367] transition data-[state=active]:bg-white data-[state=active]:text-[#0c1a13] data-[state=active]:shadow-sm dark:text-[#8ba295] dark:data-[state=active]:bg-[#16291e] dark:data-[state=active]:text-white";
+    "-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-1 pb-2.5 text-sm font-medium text-[#5d7367] transition hover:text-[#0c1a13] focus-visible:outline-none focus-visible:text-[#0c1a13] data-[state=active]:border-emerald-600 data-[state=active]:text-[#0c1a13] dark:text-[#8ba295] dark:hover:text-white dark:data-[state=active]:border-emerald-400 dark:data-[state=active]:text-white";
 
   return (
     <Modal
       open onOpenChange={(open) => !open && onClose()} title="Add agents or merchants"
-      description="An agent's mobile number is their referral code. Merchants sign in with theirs at /merchant/login, and it stays private. Adding a number that's already here updates it (and brings back a deleted one with its history)."
+      description={`An agent's mobile number is their referral code. Merchants sign in with theirs at ${window.location.host}/merchant, and it stays private. Adding a number that's already here updates it (and brings back a deleted one with its history).`}
     >
       <fieldset className="mb-4">
         <legend className="text-sm font-medium">Adding</legend>
@@ -178,9 +179,9 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
         </div>
       </fieldset>
       <Tabs.Root defaultValue={tab} onValueChange={() => setError("")}>
-        <Tabs.List aria-label="How to add agents" className="flex gap-1 rounded-xl bg-[#eef3f0] p-1 dark:bg-[#08150f]">
-          <Tabs.Trigger value="one" className={tabClass}>One {kind === "MERCHANT" ? "merchant" : "agent"}</Tabs.Trigger>
-          <Tabs.Trigger value="csv" className={tabClass}>Upload a CSV</Tabs.Trigger>
+        <Tabs.List aria-label={`How to add ${noun}s`} className="flex gap-6 border-b border-[#e1e9e4] dark:border-[#1a3526]">
+          <Tabs.Trigger value="one" className={tabClass}><UserPlus className="size-4" aria-hidden="true" />One {noun}</Tabs.Trigger>
+          <Tabs.Trigger value="csv" className={tabClass}><FileSpreadsheet className="size-4" aria-hidden="true" />Many from a CSV file</Tabs.Trigger>
         </Tabs.List>
 
         <Tabs.Content value="one" className="mt-5 outline-none">
@@ -224,7 +225,7 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
                 <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-hidden="true" />
                 <div className="text-sm">
                   <p className="font-semibold text-emerald-900 dark:text-emerald-200">
-                    {plural(result.added, "agent")} added{result.updated ? `, ${plural(result.updated, "agent")} updated` : ""}
+                    {plural(result.added, noun)} added{result.updated ? `, ${plural(result.updated, noun)} updated` : ""}
                   </p>
                   <p className="mt-0.5 text-emerald-800/80 dark:text-emerald-300/80">Their QR codes are ready in the list.</p>
                 </div>
@@ -251,7 +252,7 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{file.name}</p>
                   <p className={`text-xs ${ui.muted}`}>
-                    <span className="font-medium text-emerald-700 dark:text-emerald-400">{plural(valid.length, "agent")} ready</span>
+                    <span className="font-medium text-emerald-700 dark:text-emerald-400">{plural(valid.length, noun)} ready</span>
                     {invalid.length > 0 && <span className="text-red-700 dark:text-red-400"> · {plural(invalid.length, "row")} to fix</span>}
                   </p>
                 </div>
@@ -287,7 +288,7 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
                 <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
                 <button type="button" disabled={busy || valid.length === 0} onClick={() => void importRows()} className={ui.primary}>
                   {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-                  {busy ? "Adding…" : valid.length ? `Add ${plural(valid.length, "agent")}` : "No rows to add"}
+                  {busy ? "Adding…" : valid.length ? `Add ${plural(valid.length, noun)}` : "No rows to add"}
                 </button>
               </div>
             </>
@@ -311,7 +312,7 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
               {error && <ErrorText>{error}</ErrorText>}
               <div className="flex items-center justify-between gap-3 rounded-xl bg-[#f6f8f7] px-3.5 py-3 text-sm dark:bg-[#08150f]">
                 <span className={ui.muted}>Not sure of the format?</span>
-                <a href={TEMPLATE} download="relive-agents-template.csv" className="inline-flex items-center gap-1.5 font-medium text-emerald-700 hover:underline dark:text-emerald-400">
+                <a href={TEMPLATE} download={`relive-${noun}s-template.csv`} className="inline-flex items-center gap-1.5 font-medium text-emerald-700 hover:underline dark:text-emerald-400">
                   <Download className="size-4" aria-hidden="true" /> Download template
                 </a>
               </div>

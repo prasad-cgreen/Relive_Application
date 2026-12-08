@@ -9,11 +9,20 @@ import { plural, ui } from "./agent-admin-dialogs";
 export type PerformanceQr = {
   id: string; label: string; isDefault: boolean; createdAt: string; scans: number; uniqueScans: number; registrations: number; onboarded: number;
 };
+// From the customer's credit report: written off if any loan was; NPA if an open loan is 90+ days overdue (or classed
+// sub-standard, doubtful or loss); otherwise other (backend: services/bureau.ts).
+export type LoanCategory = "WRITE_OFF" | "NPA" | "OTHER";
 export type Performance = {
   // mobileVerified: new customers only; returningCustomers were already registered with Relive (never credited).
-  totals: { scans: number; uniqueScans: number; mobileVerified: number; returningCustomers: number; registrations: number; onboarded: number };
+  totals: {
+    scans: number; uniqueScans: number; mobileVerified: number; returningCustomers: number; registrations: number; onboarded: number;
+    onboardedBy: { writeOff: number; npa: number; other: number; unclassified: number }; // unclassified: reports not yet backfilled
+  };
   qrCodes: PerformanceQr[];
-  recent: { registeredAt: string; initial: string; mobileLast4: string; qrLabel: string | null; source: string; status: "REGISTERED" | "COMPLETED" }[];
+  recent: {
+    registeredAt: string; initial: string; mobileLast4: string; qrLabel: string | null; source: string; status: "REGISTERED" | "COMPLETED";
+    category?: LoanCategory | null; // staff only
+  }[];
   // Staff only: scans per ~100 m area (top 10), from customers who allowed location; located = scans that had one.
   areas?: { located: number; top: { lat: number; lng: number; scans: number }[] };
 };
@@ -21,11 +30,17 @@ export type Performance = {
 const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "—");
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const BOX = "rounded-xl border border-[#e1e9e4] dark:border-[#1a3526]";
+const CATEGORY: Record<LoanCategory, { label: string; dot: string; tag: string }> = {
+  WRITE_OFF: { label: "Write-off", dot: "bg-red-500", tag: "bg-red-50 text-red-800 dark:bg-red-950/50 dark:text-red-300" },
+  NPA: { label: "NPA", dot: "bg-amber-500", tag: "bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-300" },
+  OTHER: { label: "Other", dot: "bg-slate-400", tag: "bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-300" },
+};
 
 export function PerformanceView({ data, onQr, busyQr, onDelete }: {
   data: Performance; onQr?: (qr: PerformanceQr) => void; busyQr?: string; onDelete?: (qr: PerformanceQr) => void; // onDelete: not the main QR code
 }) {
   const { totals, qrCodes, recent } = data;
+  const by = totals.onboardedBy;
   const viaQr = qrCodes.reduce((sum, qr) => sum + qr.registrations, 0);
   return (
     <div className="space-y-5">
@@ -38,6 +53,19 @@ export function PerformanceView({ data, onQr, busyQr, onDelete }: {
         <Figure label="Registered" value={totals.registrations} hint={`${pct(viaQr, totals.uniqueScans)} of unique scans`} />
         <Figure label="Onboarded" value={totals.onboarded} hint={`${pct(totals.onboarded, totals.registrations)} of registered`} />
       </dl>
+
+      <section aria-label="Onboarded customers by loan status">
+        <h3 className="text-sm font-semibold">Onboarded customers by loan status</h3>
+        <p className={`mt-0.5 text-xs ${ui.muted}`}>
+          From each customer&apos;s credit report: write-off if any loan was written off, NPA if an open loan is 90+ days overdue, otherwise other.
+        </p>
+        <dl className="mt-2 grid grid-cols-3 gap-2">
+          <Figure label="Write-off" dot={CATEGORY.WRITE_OFF.dot} value={by.writeOff} hint={`${pct(by.writeOff, totals.onboarded)} of onboarded`} />
+          <Figure label="NPA" dot={CATEGORY.NPA.dot} value={by.npa} hint={`${pct(by.npa, totals.onboarded)} of onboarded`} />
+          <Figure label="Other" dot={CATEGORY.OTHER.dot} value={by.other} hint={`${pct(by.other, totals.onboarded)} of onboarded`} />
+        </dl>
+        {by.unclassified > 0 && <p className={`mt-1.5 text-xs ${ui.muted}`}>{plural(by.unclassified, "customer")} onboarded before this was added, not classified yet.</p>}
+      </section>
 
       <section aria-label="QR codes">
         <h3 className="text-sm font-semibold">QR codes</h3>
@@ -121,10 +149,15 @@ export function PerformanceView({ data, onQr, busyQr, onDelete }: {
                     {day(customer.registeredAt)} · {customer.source === "QR" ? `via ${customer.qrLabel && customer.qrLabel !== "Default" ? customer.qrLabel : "main QR code"}` : "typed the referral code"}
                   </p>
                 </div>
-                <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
-                  customer.status === "COMPLETED" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300" : "bg-[#eef3f0] text-[#5d7367] dark:bg-[#16291e] dark:text-[#8ba295]"
-                }`}>
-                  {customer.status === "COMPLETED" ? "Onboarded" : "Registered"}
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {customer.category && (
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${CATEGORY[customer.category].tag}`}>{CATEGORY[customer.category].label}</span>
+                  )}
+                  <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                    customer.status === "COMPLETED" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300" : "bg-[#eef3f0] text-[#5d7367] dark:bg-[#16291e] dark:text-[#8ba295]"
+                  }`}>
+                    {customer.status === "COMPLETED" ? "Onboarded" : "Registered"}
+                  </span>
                 </span>
               </li>
             ))}
@@ -135,10 +168,10 @@ export function PerformanceView({ data, onQr, busyQr, onDelete }: {
   );
 }
 
-function Figure({ label, value, hint }: { label: string; value: number; hint: string }) {
+function Figure({ label, value, hint, dot }: { label: string; value: number; hint: string; dot?: string }) {
   return (
     <div className={`${BOX} min-w-0 p-3`}>
-      <dt className={`text-xs ${ui.muted}`}>{label}</dt>
+      <dt className={`flex items-center gap-1.5 text-xs ${ui.muted}`}>{dot && <span className={`size-2 rounded-full ${dot}`} aria-hidden="true" />}{label}</dt>
       <dd className="mt-1 text-xl font-semibold tabular-nums">{value.toLocaleString("en-IN")}</dd>
       <p className="truncate text-[11px] text-[#8aa094] dark:text-[#688274]">{hint}</p>
     </div>

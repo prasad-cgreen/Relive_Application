@@ -3,14 +3,14 @@ import { randomInt, randomUUID } from "node:crypto";
 import { env } from "../config/env.js";
 import { production } from "../database/clients.js";
 import { ProviderError } from "../lib/errors.js";
-import { demoReport, normalizeCrif, normalizeExperian, type NormalizedReport } from "./bureau.js";
+import { demoReport, normalizeCrif, normalizeExperian, type ParsedReport } from "./bureau.js";
 
 export type MockScenario = "success" | "business_failure" | "technical_failure" | "timeout" | "invalid_response" | "no_record";
 
 export type Bureau = "EXPERIAN" | "CRIF";
 /** pan + dob only for PAN-verified users (YYYY-MM-DD). */
 export type BureauInput = { name: string; mobile: string; pan?: string; dob?: string };
-export type BureauPull = { bureau: Bureau; providerRef: string; report: NormalizedReport; raw: unknown };
+export type BureauPull = { bureau: Bureau; providerRef: string; report: ParsedReport; raw: unknown };
 /** phone: the mobile on the PAN record as IndiConnect shows it (middle masked, e.g. "91XXXXXX81"); see normalizePanPhone. */
 export type PanProfile = { firstName: string; lastName: string; email: string; dateOfBirth: string; providerRef: string; phone?: string | null };
 

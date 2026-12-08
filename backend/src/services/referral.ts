@@ -6,6 +6,7 @@ import type { PartnerKind } from "../generated/production/client.js";
 import { decrypt, encrypt, hashMobile } from "../lib/crypto.js";
 import { HttpError } from "../lib/errors.js";
 import { writeAudit } from "./audit.js";
+import type { LoanCategory } from "./bureau.js";
 import { reverseGeocode } from "./geocode.js";
 
 // Referral partners (agents and merchants) live in the agents table. Design: docs/referral-database-design.md.
@@ -109,9 +110,11 @@ export async function listAgents() {
  * Signed in (mobileVerified) counts new customers only: people who weren't registered with Relive when they signed in
  * on one of this partner's scans. Customers who were (returningCustomers) are counted apart; they are never credited
  * (firstTouch), so they never show up in registrations either.
+ * Onboarded customers are also counted by loan category (their latest credit report: services/bureau.ts); `staff` adds
+ * each customer's category to the list. Merchants get the counts only, never a customer's category.
  */
-export async function partnerPerformance(partnerId: string) {
-  const [[totals], qrCodes, recent] = await Promise.all([
+export async function partnerPerformance(partnerId: string, staff = false) {
+  const [[totals], qrCodes, recent, categories] = await Promise.all([
     production.$queryRaw<{ scans: number; unique_scans: number; mobile_verified: number; returning_customers: number; registrations: number; onboarded: number }[]>`
       WITH signed_in AS (
         SELECT bool_or(p.created_at IS NULL OR p.created_at >= v.mobile_verified_at) AS new_customer
@@ -139,15 +142,35 @@ export async function partnerPerformance(partnerId: string) {
       FROM qr_codes q LEFT JOIN v ON v.qr_code_id = q.id LEFT JOIN r ON r.qr_code_id = q.id
       WHERE q.partner_id = ${partnerId}::uuid AND q.archived_at IS NULL
       ORDER BY q.is_default DESC, q.created_at`,
-    production.$queryRaw<{ pan_completed_at: Date; customer_initial: string | null; customer_mobile_last4: string; qr_label: string | null; source: string; referral_status: string }[]>`
-      SELECT pan_completed_at, customer_initial, customer_mobile_last4, qr_label, source::text, referral_status
-      FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid
-      ORDER BY pan_completed_at DESC LIMIT 50`,
+    production.$queryRaw<{
+      pan_completed_at: Date; customer_initial: string | null; customer_mobile_last4: string; qr_label: string | null; source: string; referral_status: string;
+      category: LoanCategory | null;
+    }[]>`
+      SELECT m.pan_completed_at, m.customer_initial, m.customer_mobile_last4, m.qr_label, m.source::text, m.referral_status, c.category
+      FROM partner_referrals_masked m
+      JOIN referrals r ON r.id = m.referral_id
+      LEFT JOIN LATERAL (
+        SELECT cr.loan_category::text AS category FROM credit_reports cr WHERE cr.user_id = r.referred_user_id ORDER BY cr.retrieved_at DESC LIMIT 1
+      ) c ON true
+      WHERE m.partner_id = ${partnerId}::uuid
+      ORDER BY m.pan_completed_at DESC LIMIT 50`,
+    // Onboarded = has a credit report (as in partner_referrals_masked); the latest one decides.
+    production.$queryRaw<{ category: LoanCategory | null; customers: number }[]>`
+      SELECT c.category, count(*)::int AS customers
+      FROM referrals r
+      JOIN LATERAL (
+        SELECT cr.loan_category::text AS category FROM credit_reports cr WHERE cr.user_id = r.referred_user_id ORDER BY cr.retrieved_at DESC LIMIT 1
+      ) c ON true
+      WHERE r.partner_id = ${partnerId}::uuid
+      GROUP BY c.category`,
   ]);
+  const onboardedAs = (category: LoanCategory | null) => categories.find((row) => row.category === category)?.customers ?? 0;
   return {
     totals: {
       scans: totals!.scans, uniqueScans: totals!.unique_scans, mobileVerified: totals!.mobile_verified,
       returningCustomers: totals!.returning_customers, registrations: totals!.registrations, onboarded: totals!.onboarded,
+      // unclassified: reports from before categories existed (npm run backfill-loan-category fills them)
+      onboardedBy: { writeOff: onboardedAs("WRITE_OFF"), npa: onboardedAs("NPA"), other: onboardedAs("OTHER"), unclassified: onboardedAs(null) },
     },
     qrCodes: qrCodes.map((q) => ({
       id: q.id, label: q.label, isDefault: q.is_default, createdAt: q.created_at.toISOString(),
@@ -156,6 +179,7 @@ export async function partnerPerformance(partnerId: string) {
     recent: recent.map((r) => ({
       registeredAt: r.pan_completed_at.toISOString(), initial: r.customer_initial ?? "", mobileLast4: r.customer_mobile_last4,
       qrLabel: r.qr_label, source: r.source, status: r.referral_status,
+      ...(staff && { category: r.category }),
     })),
   };
 }

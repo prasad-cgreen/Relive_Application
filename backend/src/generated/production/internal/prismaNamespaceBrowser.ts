@@ -296,6 +296,8 @@ export const CreditReportScalarFieldEnum = {
   score: 'score',
   reportJson: 'reportJson',
   rawResponse: 'rawResponse',
+  loanCategory: 'loanCategory',
+  dpdDays: 'dpdDays',
   status: 'status',
   providerRef: 'providerRef',
   idempotencyKey: 'idempotencyKey',

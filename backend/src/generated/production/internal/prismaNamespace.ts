@@ -2088,6 +2088,8 @@ export const CreditReportScalarFieldEnum = {
   score: 'score',
   reportJson: 'reportJson',
   rawResponse: 'rawResponse',
+  loanCategory: 'loanCategory',
+  dpdDays: 'dpdDays',
   status: 'status',
   providerRef: 'providerRef',
   idempotencyKey: 'idempotencyKey',
@@ -2416,6 +2418,20 @@ export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'J
  * Reference to a field of type 'QueryMode'
  */
 export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
+    
+
+
+/**
+ * Reference to a field of type 'LoanCategory'
+ */
+export type EnumLoanCategoryFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'LoanCategory'>
+    
+
+
+/**
+ * Reference to a field of type 'LoanCategory[]'
+ */
+export type ListEnumLoanCategoryFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'LoanCategory[]'>
     
 
 

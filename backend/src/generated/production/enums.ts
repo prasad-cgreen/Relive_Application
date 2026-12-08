@@ -77,6 +77,15 @@ export const ReportStatus = {
 export type ReportStatus = (typeof ReportStatus)[keyof typeof ReportStatus]
 
 
+export const LoanCategory = {
+  WRITE_OFF: 'WRITE_OFF',
+  NPA: 'NPA',
+  OTHER: 'OTHER'
+} as const
+
+export type LoanCategory = (typeof LoanCategory)[keyof typeof LoanCategory]
+
+
 export const TransactionStatus = {
   SUCCESS: 'SUCCESS',
   BUSINESS_FAILURE: 'BUSINESS_FAILURE',

@@ -29,9 +29,10 @@ await production.kycVerification.create({ data: { userId: complete.id, panHash: 
 await production.userConsent.create({ data: { userId: complete.id, purpose: "CREDIT_REPORT", version: "relive-consent-v2" } });
 const idempotencyKey = randomUUID();
 // Always the mock bureau, even with BUREAU_PROVIDER=indiconnect: seeding must never trigger a billed pull.
-const report = { bureau: "EXPERIAN", providerRef: `seed_${idempotencyKey}`, score: 782, reportJson: demoReport(782) };
+const { loanCategory, dpdDays, ...reportJson } = demoReport(782);
+const report = { bureau: "EXPERIAN", providerRef: `seed_${idempotencyKey}`, score: 782, reportJson };
 await production.creditReport.create({ data: {
-  userId: complete.id, bureau: report.bureau, score: report.score, reportJson: report.reportJson, providerRef: report.providerRef,
+  userId: complete.id, bureau: report.bureau, score: report.score, reportJson: report.reportJson, loanCategory, dpdDays, providerRef: report.providerRef,
   idempotencyKey, status: "CURRENT", expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
 }});
 

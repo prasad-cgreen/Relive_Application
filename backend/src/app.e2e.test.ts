@@ -325,6 +325,9 @@ describe("Relive end-to-end member workflow", () => {
       expect(noHistory.body).toMatchObject({ stage: "DASHBOARD", reportStatus: "NO_RECORD" });
       const overview = await agent.get("/api/v1/credit/overview").expect(200);
       expect(overview.body).toMatchObject({ status: "NO_RECORD", score: null });
+      // Every onboarded customer has a loan category stored; no credit history counts as other.
+      expect(await production.creditReport.findFirstOrThrow({ where: { userId: user.id }, select: { loanCategory: true, dpdDays: true } }))
+        .toEqual({ loanCategory: "OTHER", dpdDays: [] });
       expect(await audit.onboardingJourney.findUnique({ where: { userRef: user.id } })).toMatchObject({
         status: "NO_CREDIT_HISTORY", currentStep: "DASHBOARD", identitySource: "MANUAL", altMobileLast4: "6784", reportAttempts: 2,
       });

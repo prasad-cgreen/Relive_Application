@@ -58,6 +58,7 @@ async function merchantSignIn(number: string, client = request.agent(app)) {
 }
 
 const referralOf = (userId: string) => production.referral.findUnique({ where: { referredUserId: userId } });
+const noneOnboarded = { writeOff: 0, npa: 0, other: 0, unclassified: 0 }; // totals.onboardedBy
 
 describe("Referral ecosystem: agents, merchants, QR scans and first touch", () => {
   it("merchant sign-in: only active, unarchived merchants; one-use OTP; 3 wrong lock it; deactivating ends the session", async () => {
@@ -146,6 +147,9 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
 
     const qr = await shopA.get(`/api/v1/merchant/pamphlets/${counter.body.id}/qr`).set("Origin", "http://127.0.0.1:5173").expect(200);
     expect(qr.body.link).toBe(`http://127.0.0.1:5173/?login=1&ref=${a.id}&qr=${counter.body.id}`);
+    // Made on the staff/merchant address (admin.<site>): the QR code still sends customers to the customer site.
+    const fromAdmin = await shopA.get(`/api/v1/merchant/pamphlets/${counter.body.id}/qr`).set("Origin", "http://admin.localhost:5173").expect(200);
+    expect(fromAdmin.body.link).toBe(`http://localhost:5173/?login=1&ref=${a.id}&qr=${counter.body.id}`);
     expect(qr.body.image).toMatch(/^data:image\/png;base64,/);
     await shopB.get(`/api/v1/merchant/pamphlets/${counter.body.id}/qr`).expect(404); // not B's
     const defaultA = await production.qrCode.findFirstOrThrow({ where: { partnerId: a.id, isDefault: true } });
@@ -160,7 +164,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     expect(await referralOf(user.id)).toMatchObject({ partnerId: a.id, qrCodeId: counter.body.id, visitId, source: "QR" });
 
     const before = (await shopA.get("/api/v1/merchant/performance").expect(200)).body;
-    expect(before.totals).toEqual({ scans: 1, uniqueScans: 1, mobileVerified: 1, returningCustomers: 0, registrations: 1, onboarded: 0 });
+    expect(before.totals).toEqual({ scans: 1, uniqueScans: 1, mobileVerified: 1, returningCustomers: 0, registrations: 1, onboarded: 0, onboardedBy: noneOnboarded });
     expect(before.qrCodes.map((q: { label: string; scans: number; registrations: number }) => [q.label, q.scans, q.registrations]))
       .toEqual([["Default", 0, 0], ["Counter", 1, 1]]);
     expect(before.recent).toEqual([expect.objectContaining({ initial: "N", mobileLast4: customerNumbers[0]!.slice(-4), qrLabel: "Counter", status: "REGISTERED" })]);
@@ -172,10 +176,12 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     await client.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(200);
     const after = (await shopA.get("/api/v1/merchant/performance").expect(200)).body;
     expect(after.totals.onboarded).toBe(1);
+    expect(after.totals.onboardedBy).toEqual({ ...noneOnboarded, other: 1 }); // the mock bureau's report has no bad loans
     expect(after.recent[0].status).toBe("COMPLETED");
+    expect(after.recent[0]).not.toHaveProperty("category"); // merchants get the counts, never a customer's category
     // B sees none of it.
     expect((await shopB.get("/api/v1/merchant/performance").expect(200)).body.totals)
-      .toEqual({ scans: 0, uniqueScans: 0, mobileVerified: 0, returningCustomers: 0, registrations: 0, onboarded: 0 });
+      .toEqual({ scans: 0, uniqueScans: 0, mobileVerified: 0, returningCustomers: 0, registrations: 0, onboarded: 0, onboardedBy: noneOnboarded });
     expect(b.kind).toBe("MERCHANT");
 
     // A customer already registered with Relive scans B's QR code while signed in, then on a second tab: counted apart,
@@ -188,7 +194,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     await existing.client.post("/api/v1/profile/manual").send({ ...details, referral: { agentId: b.id } }).expect(200);
     expect(await referralOf(existing.user.id)).toBeNull();
     expect((await shopB.get("/api/v1/merchant/performance").expect(200)).body.totals)
-      .toEqual({ scans: 2, uniqueScans: 1, mobileVerified: 0, returningCustomers: 1, registrations: 0, onboarded: 0 });
+      .toEqual({ scans: 2, uniqueScans: 1, mobileVerified: 0, returningCustomers: 1, registrations: 0, onboarded: 0, onboardedBy: noneOnboarded });
   }, 60_000);
 
   it("merchant privacy: customers never get a merchant's number; the pamphlet contact number is optional", async () => {
@@ -450,6 +456,8 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
       const perf = (await staff.get(`/api/v1/admin/agents/${a.id}/performance`).expect(200)).body;
       expect(perf.totals.registrations).toBeGreaterThan(0);
       expect(perf.areas).toEqual({ located: 0, top: [] }); // where scans happen: none of A's scans had a location
+      // Staff see each onboarded customer's loan category (from their credit report).
+      expect(perf.recent.find((customer: { status: string }) => customer.status === "COMPLETED")).toMatchObject({ category: "OTHER" });
       const counter = perf.qrCodes.find((q: { label: string }) => q.label === "Counter");
       expect((await staff.get(`/api/v1/admin/agents/${a.id}/qr?qr=${counter.id}`).expect(200)).body.link).toContain(`&qr=${counter.id}`);
       await staff.get(`/api/v1/admin/agents/${added.body.id}/qr?qr=${counter.id}`).expect(404); // not this partner's

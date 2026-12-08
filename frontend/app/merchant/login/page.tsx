@@ -141,6 +141,10 @@ export default function MerchantLogin() {
           )}
         </form>
         <p className="mt-6 text-center text-xs text-white/40">For shops registered with Relive. Not registered? Ask your Relive contact.</p>
+        {/* On admin.relive.co.in this goes to "/" (frontend/proxy.ts); locally the page is at /admin/agents. */}
+        <p className="mt-2 text-center text-xs text-white/40">
+          Relive staff? <a href="/admin/agents" className="font-semibold text-white/70 underline-offset-2 hover:text-white hover:underline">Admin sign-in</a>
+        </p>
       </div>
     </div>
   );

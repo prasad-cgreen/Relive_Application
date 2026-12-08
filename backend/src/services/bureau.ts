@@ -15,6 +15,19 @@ export type NormalizedAccount = {
   history: HistoryMonth[]; // this account's months, newest first
 };
 
+/**
+ * Staff's grouping of a customer by their worst loan: WRITE_OFF if any loan was written off; else NPA if an open loan is
+ * 90+ days past due, or classed sub-standard, doubtful or loss, in its latest reported month; else OTHER. A settled loan
+ * is never OTHER: WRITE_OFF if it was ever 90+ days past due, else NPA (its write-off amount doesn't decide).
+ */
+export type LoanCategory = "WRITE_OFF" | "NPA" | "OTHER";
+type LoanFlags = { writtenOff: boolean; npa: boolean };
+/**
+ * One loan's days past due, as saved in credit_reports.dpd_days: in its latest reported month, and the highest it ever
+ * reported (null: the bureau reported no number). The category is worked out from these, among other things.
+ */
+export type LoanDpd = { loan: string; open: boolean; dpd_now: number | null; dpd_highest: number | null; month: string | null };
+
 /** One month across all accounts: "late" if any account reported days past due that month. */
 export type HistoryMonth = { month: string; status: "ontime" | "late"; daysPastDue: number };
 
@@ -35,6 +48,8 @@ export type NormalizedReport = {
   paymentHistory: HistoryMonth[]; // newest first
   insights: string[];
 };
+/** A parsed report plus the customer's loan category, which is saved in its own column (credit_reports.loan_category). */
+export type ParsedReport = NormalizedReport & { loanCategory: LoanCategory; dpdDays: LoanDpd[] };
 
 type MonthEntry = { month: string; daysPastDue: number };
 
@@ -65,6 +80,21 @@ function isoDate(value: unknown) {
   return compact ? `${compact[1]}-${compact[2]}-${compact[3]}` : dmy ? `${dmy[3]}-${dmy[2]}-${dmy[1]}` : undefined;
 }
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+// Experian Written_off_Settled_Status: 02 written off, 04 settled after write-off, 06 written off and sold, 08 bought
+// and written off; 03 settled and 09 bought and settled (by lateness, below); 99 "status cleared" is neither.
+const EXPERIAN_WRITTEN_OFF = new Set(["02", "04", "06", "08"]);
+const EXPERIAN_SETTLED = new Set(["03", "09"]);
+/** A settled loan: written off if it was ever 90+ days past due (after settling it reports 0), otherwise an NPA. */
+const settledLoan = (worstDays: number): LoanFlags => ({ writtenOff: worstDays >= 90, npa: worstDays < 90 });
+const loanDpd = (loan: string, closed: boolean, months: MonthEntry[], latest: { key: string; reported: number | null } | null): LoanDpd => ({
+  loan, open: !closed, dpd_now: latest?.reported ?? null,
+  dpd_highest: months.length ? Math.max(...months.map((month) => month.daysPastDue)) : null, month: latest?.key ?? null,
+});
+// Asset classification that makes a loan an NPA: sub-standard, doubtful, loss (Experian B/D/L, CRIF SUB/DBT/LSS).
+const NPA_CLASSES = new Set(["B", "D", "L", "SUB", "DBT", "LSS"]);
+const WRITTEN_OFF_TEXT = /writ(?:e|ten)[\s-]*off/i; // CRIF: "Written Off", "Post Write Off Settled"
+const worst = (loans: LoanFlags[]): LoanCategory =>
+  loans.some((loan) => loan.writtenOff) ? "WRITE_OFF" : loans.some((loan) => loan.npa) ? "NPA" : "OTHER";
 
 // Experian account type codes (most common ones; the rest fall back to a generic label).
 const EXPERIAN_ACCOUNT_TYPES: Record<string, string> = {
@@ -79,7 +109,10 @@ function monthsSince(isoDay: string, now = new Date()) {
   return (now.getFullYear() - year!) * 12 + (now.getMonth() + 1 - month!);
 }
 
-function finish(score: number, accounts: NormalizedAccount[], history: MonthEntry[], enquiries: number | null, now = new Date()): NormalizedReport {
+function finish(
+  score: number, accounts: NormalizedAccount[], history: MonthEntry[], enquiries: number | null, loans: LoanFlags[], dpdDays: LoanDpd[],
+  now = new Date(),
+): ParsedReport {
   const open = accounts.filter((account) => account.status === "Active");
 
   // Worst status per calendar month across all accounts.
@@ -128,27 +161,44 @@ function finish(score: number, accounts: NormalizedAccount[], history: MonthEntr
     accounts,
     paymentHistory,
     insights,
+    loanCategory: worst(loans),
+    dpdDays,
   };
 }
 
-export function normalizeExperian(inprofile: any, now = new Date()): NormalizedReport | null {
+export function normalizeExperian(inprofile: any, now = new Date()): ParsedReport | null {
   const score = validScore(inprofile?.SCORE?.BureauScore);
   if (score === null) return null;
   const history: MonthEntry[] = [];
+  const loans: LoanFlags[] = [];
+  const dpdDays: LoanDpd[] = [];
   const accounts = asList<any>(inprofile?.CAIS_Account?.CAIS_Account_DETAILS).map((account): NormalizedAccount => {
     const own: MonthEntry[] = [];
+    let latest: any = null; // the newest reported month, for the NPA check
+    let worstDays = 0; // for a settled loan
     for (const month of asList<any>(account.CAIS_Account_History)) {
       const days = count(month?.Days_Past_Due);
-      if (days !== null && /^\d{4}$/.test(String(month?.Year)) && /^\d{1,2}$/.test(String(month?.Month))) {
-        own.push({ month: `${month.Year}-${String(month.Month).padStart(2, "0")}`, daysPastDue: days });
+      if (/^\d{4}$/.test(String(month?.Year)) && /^\d{1,2}$/.test(String(month?.Month))) {
+        const key = `${month.Year}-${String(month.Month).padStart(2, "0")}`;
+        if (days !== null) own.push({ month: key, daysPastDue: days });
+        worstDays = Math.max(worstDays, days ?? 0);
+        if (!latest || key > latest.key) latest = { key, days: days ?? 0, reported: days, assetClass: String(month.Asset_Classification ?? "").trim() };
       }
     }
     history.push(...own);
+    const closed = Boolean(String(account.Date_Closed ?? "").trim());
+    const type = EXPERIAN_ACCOUNT_TYPES[String(account.Account_Type)] ?? "Credit Account";
+    dpdDays.push(loanDpd(type, closed, own, latest));
+    const settleStatus = String(account.Written_off_Settled_Status ?? "").trim();
+    loans.push(EXPERIAN_SETTLED.has(settleStatus) ? settledLoan(worstDays) : {
+      writtenOff: EXPERIAN_WRITTEN_OFF.has(settleStatus) || amount(account.Written_Off_Amt_Total) > 0,
+      npa: !closed && Boolean(latest) && (latest.days >= 90 || NPA_CLASSES.has(latest.assetClass)),
+    });
     return {
-      type: EXPERIAN_ACCOUNT_TYPES[String(account.Account_Type)] ?? "Credit Account",
+      type,
       lender: String(account.Subscriber_Name ?? "").trim() || "Unknown lender",
       balance: amount(account.Current_Balance),
-      status: String(account.Date_Closed ?? "").trim() ? "Closed" : "Active",
+      status: closed ? "Closed" : "Active",
       accountNumber: mask(account.Account_Number),
       creditLimit: amount(account.Credit_Limit_Amount) || undefined,
       sanctionedAmount: amount(account.Highest_Credit_or_Original_Loan_Amount) || undefined,
@@ -157,31 +207,48 @@ export function normalizeExperian(inprofile: any, now = new Date()): NormalizedR
       history: toHistory(own),
     };
   });
-  return finish(score, accounts, history, count(inprofile?.TotalCAPS_Summary?.TotalCAPSLast180Days), now);
+  return finish(score, accounts, history, count(inprofile?.TotalCAPS_Summary?.TotalCAPSLast180Days), loans, dpdDays, now);
 }
 
-export function normalizeCrif(creditReport: any, now = new Date()): NormalizedReport | null {
+export function normalizeCrif(creditReport: any, now = new Date()): ParsedReport | null {
   if (creditReport?.HEADER?.STATUS && creditReport.HEADER.STATUS !== "SUCCESS") return null;
   const score = validScore(asList<any>(creditReport?.SCORES?.SCORE)[0]?.["SCORE-VALUE"]);
   if (score === null) return null;
   const history: MonthEntry[] = [];
+  const loans: LoanFlags[] = [];
+  const dpdDays: LoanDpd[] = [];
   const accounts = asList<any>(creditReport?.RESPONSES?.RESPONSE).map((entry): NormalizedAccount => {
     const loan = entry?.["LOAN-DETAILS"] ?? {};
     const own: MonthEntry[] = [];
+    let latest: { key: string; days: number; reported: number | null; assetClass: string } | null = null; // the newest reported month
+    let worstDays = 0; // for a settled loan
     // "Oct:2026,000/XXX|Sep:2026,XXX/STD|" -> days past due per month; "XXX/STD" = reported standard (on time)
     for (const part of String(loan["COMBINED-PAYMENT-HISTORY"] ?? "").split("|")) {
       const match = part.match(/^([A-Za-z]{3}):(\d{4}),([^/]+)\/(\w+)/);
       if (!match) continue;
       const monthIndex = MONTHS.indexOf(match[1]!.toUpperCase());
       const days = /^\d+$/.test(match[3]!) ? Number(match[3]) : match[4] === "STD" ? 0 : null;
-      if (monthIndex >= 0 && days !== null) own.push({ month: `${match[2]}-${String(monthIndex + 1).padStart(2, "0")}`, daysPastDue: days });
+      if (monthIndex < 0) continue;
+      const key = `${match[2]}-${String(monthIndex + 1).padStart(2, "0")}`;
+      if (days !== null) own.push({ month: key, daysPastDue: days });
+      worstDays = Math.max(worstDays, days ?? 0);
+      if (!latest || key > latest.key) latest = { key, days: days ?? 0, reported: days, assetClass: match[4]!.toUpperCase() };
     }
     history.push(...own);
+    const closed = Boolean(loan["CLOSED-DATE"] || /closed/i.test(String(loan["ACCOUNT-STATUS"] ?? "")));
+    const type = String(loan["ACCT-TYPE"] ?? "").trim() || "Credit Account";
+    dpdDays.push(loanDpd(type, closed, own, latest));
+    const statusText = `${loan["WRITTEN-OFF-SETTLED-STATUS"] ?? ""} ${loan["ACCOUNT-STATUS"] ?? ""}`;
+    // "Settled" (but not "Post Write Off Settled", which was written off first) goes by lateness.
+    loans.push(!WRITTEN_OFF_TEXT.test(statusText) && /settled/i.test(statusText) ? settledLoan(worstDays) : {
+      writtenOff: WRITTEN_OFF_TEXT.test(statusText) || amount(loan["WRITE-OFF-AMT"]) > 0 || amount(loan["PRINCIPAL-WRITE-OFF-AMT"]) > 0,
+      npa: !closed && latest !== null && (latest.days >= 90 || NPA_CLASSES.has(latest.assetClass)),
+    });
     return {
-      type: String(loan["ACCT-TYPE"] ?? "").trim() || "Credit Account",
+      type,
       lender: String(loan["CREDIT-GUARANTOR"] ?? "").trim() || "Unknown lender",
       balance: amount(loan["CURRENT-BAL"]),
-      status: loan["CLOSED-DATE"] || /closed/i.test(String(loan["ACCOUNT-STATUS"] ?? "")) ? "Closed" : "Active",
+      status: closed ? "Closed" : "Active",
       accountNumber: mask(loan["ACCT-NUMBER"]),
       creditLimit: amount(loan["CREDIT-LIMIT"]) || undefined,
       sanctionedAmount: amount(loan["DISBURSED-AMT"]) || undefined,
@@ -191,11 +258,11 @@ export function normalizeCrif(creditReport: any, now = new Date()): NormalizedRe
     };
   });
   const enquiries = count(creditReport?.["ACCOUNTS-SUMMARY"]?.["DERIVED-ATTRIBUTES"]?.["INQURIES-IN-LAST-SIX-MONTHS"]);
-  return finish(score, accounts, history, enquiries, now);
+  return finish(score, accounts, history, enquiries, loans, dpdDays, now);
 }
 
 /** Demo report for mock mode and seeding: a synthetic Experian response run through the real parser (no personal data). */
-export function demoReport(score: number, now = new Date()): NormalizedReport {
+export function demoReport(score: number, now = new Date()): ParsedReport {
   const months = (count: number, late: Record<number, string> = {}) => Array.from({ length: count }, (_, index) => {
     const date = new Date(now.getFullYear(), now.getMonth() - 1 - index, 1);
     return { Year: String(date.getFullYear()), Month: String(date.getMonth() + 1).padStart(2, "0"), Days_Past_Due: late[index] ?? "0" };

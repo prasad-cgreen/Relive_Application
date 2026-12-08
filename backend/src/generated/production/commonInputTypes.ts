@@ -484,6 +484,13 @@ export type JsonNullableFilterBase<$PrismaModel = never> = {
   not?: runtime.InputJsonValue | Prisma.JsonFieldRefInput<$PrismaModel> | Prisma.JsonNullValueFilter
 }
 
+export type EnumLoanCategoryNullableFilter<$PrismaModel = never> = {
+  equals?: $Enums.LoanCategory | Prisma.EnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  in?: $Enums.LoanCategory[] | Prisma.ListEnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  notIn?: $Enums.LoanCategory[] | Prisma.ListEnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedEnumLoanCategoryNullableFilter<$PrismaModel> | $Enums.LoanCategory | null
+}
+
 export type EnumReportStatusFilter<$PrismaModel = never> = {
   equals?: $Enums.ReportStatus | Prisma.EnumReportStatusFieldRefInput<$PrismaModel>
   in?: $Enums.ReportStatus[] | Prisma.ListEnumReportStatusFieldRefInput<$PrismaModel>
@@ -543,6 +550,16 @@ export type JsonNullableWithAggregatesFilterBase<$PrismaModel = never> = {
   _count?: Prisma.NestedIntNullableFilter<$PrismaModel>
   _min?: Prisma.NestedJsonNullableFilter<$PrismaModel>
   _max?: Prisma.NestedJsonNullableFilter<$PrismaModel>
+}
+
+export type EnumLoanCategoryNullableWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.LoanCategory | Prisma.EnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  in?: $Enums.LoanCategory[] | Prisma.ListEnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  notIn?: $Enums.LoanCategory[] | Prisma.ListEnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedEnumLoanCategoryNullableWithAggregatesFilter<$PrismaModel> | $Enums.LoanCategory | null
+  _count?: Prisma.NestedIntNullableFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumLoanCategoryNullableFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumLoanCategoryNullableFilter<$PrismaModel>
 }
 
 export type EnumReportStatusWithAggregatesFilter<$PrismaModel = never> = {
@@ -1043,6 +1060,13 @@ export type NestedEnumKycStatusWithAggregatesFilter<$PrismaModel = never> = {
   _max?: Prisma.NestedEnumKycStatusFilter<$PrismaModel>
 }
 
+export type NestedEnumLoanCategoryNullableFilter<$PrismaModel = never> = {
+  equals?: $Enums.LoanCategory | Prisma.EnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  in?: $Enums.LoanCategory[] | Prisma.ListEnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  notIn?: $Enums.LoanCategory[] | Prisma.ListEnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedEnumLoanCategoryNullableFilter<$PrismaModel> | $Enums.LoanCategory | null
+}
+
 export type NestedEnumReportStatusFilter<$PrismaModel = never> = {
   equals?: $Enums.ReportStatus | Prisma.EnumReportStatusFieldRefInput<$PrismaModel>
   in?: $Enums.ReportStatus[] | Prisma.ListEnumReportStatusFieldRefInput<$PrismaModel>
@@ -1096,6 +1120,16 @@ export type NestedJsonNullableFilterBase<$PrismaModel = never> = {
   gt?: runtime.InputJsonValue | Prisma.JsonFieldRefInput<$PrismaModel>
   gte?: runtime.InputJsonValue | Prisma.JsonFieldRefInput<$PrismaModel>
   not?: runtime.InputJsonValue | Prisma.JsonFieldRefInput<$PrismaModel> | Prisma.JsonNullValueFilter
+}
+
+export type NestedEnumLoanCategoryNullableWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.LoanCategory | Prisma.EnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  in?: $Enums.LoanCategory[] | Prisma.ListEnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  notIn?: $Enums.LoanCategory[] | Prisma.ListEnumLoanCategoryFieldRefInput<$PrismaModel> | null
+  not?: Prisma.NestedEnumLoanCategoryNullableWithAggregatesFilter<$PrismaModel> | $Enums.LoanCategory | null
+  _count?: Prisma.NestedIntNullableFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumLoanCategoryNullableFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumLoanCategoryNullableFilter<$PrismaModel>
 }
 
 export type NestedEnumReportStatusWithAggregatesFilter<$PrismaModel = never> = {

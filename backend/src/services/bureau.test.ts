@@ -76,4 +76,59 @@ describe("bureau normalization", () => {
     expect(normalizeCrif({ HEADER: { STATUS: "FAILED" }, SCORES: { SCORE: { "SCORE-VALUE": "700" } } })).toBeNull();
     expect(normalizeCrif({ SCORES: { SCORE: { "SCORE-VALUE": "0" } } })).toBeNull();
   });
+
+  it("lists each loan's days past due: in its latest month and the highest ever, null when the bureau gave no number", () => {
+    expect(normalizeExperian(experian, NOW)!.dpdDays).toEqual([
+      { loan: "Credit Card", open: true, dpd_now: 0, dpd_highest: 45, month: "2026-10" },
+      { loan: "Consumer Loan", open: false, dpd_now: 0, dpd_highest: 0, month: "2026-09" }, // the blank month is skipped
+    ]);
+    const card = experian.CAIS_Account.CAIS_Account_DETAILS[0]!;
+    const blankNow = { ...card, CAIS_Account_History: [{ Year: "2026", Month: "10", Days_Past_Due: "", Asset_Classification: "D" }, { Year: "2026", Month: "08", Days_Past_Due: "30" }] };
+    expect(normalizeExperian({ ...experian, CAIS_Account: { CAIS_Account_DETAILS: [blankNow] } }, NOW)!.dpdDays)
+      .toEqual([{ loan: "Credit Card", open: true, dpd_now: null, dpd_highest: 30, month: "2026-10" }]);
+    expect(normalizeCrif(crif, NOW)!.dpdDays).toEqual([
+      { loan: "Credit Card", open: true, dpd_now: 0, dpd_highest: 0, month: "2026-10" },
+      { loan: "Education Loan", open: false, dpd_now: 95, dpd_highest: 95, month: "2024-09" },
+    ]);
+  });
+
+  it("groups the customer by their worst loan: written off, else NPA (open, 90+ days or sub-standard/doubtful/loss), else other", () => {
+    const card = experian.CAIS_Account.CAIS_Account_DETAILS[0]!;
+    const closedLoan = experian.CAIS_Account.CAIS_Account_DETAILS[1]!;
+    const withLoans = (...loans: Record<string, unknown>[]) => normalizeExperian({ ...experian, CAIS_Account: { CAIS_Account_DETAILS: loans } }, NOW)!.loanCategory;
+    const latest = (month: Record<string, string>) => ({ ...card, CAIS_Account_History: [month, { Year: "2026", Month: "08", Days_Past_Due: "0" }] });
+
+    expect(normalizeExperian(experian, NOW)!.loanCategory).toBe("OTHER"); // 45 days late once, then on time
+    expect(withLoans(latest({ Year: "2026", Month: "10", Days_Past_Due: "120" }))).toBe("NPA");
+    expect(withLoans(latest({ Year: "2026", Month: "10", Days_Past_Due: "", Asset_Classification: "D" }))).toBe("NPA");
+    expect(withLoans(latest({ Year: "2026", Month: "10", Days_Past_Due: "60", Asset_Classification: "M" }))).toBe("OTHER"); // special mention
+    expect(withLoans({ ...closedLoan, CAIS_Account_History: [{ Year: "2026", Month: "09", Days_Past_Due: "180" }] })).toBe("OTHER"); // closed
+    // Written off wins over NPA, by status code or by a written-off amount; "status cleared" (99) is neither.
+    expect(withLoans(latest({ Year: "2026", Month: "10", Days_Past_Due: "120" }), { ...closedLoan, Written_off_Settled_Status: "02" })).toBe("WRITE_OFF");
+    expect(withLoans({ ...closedLoan, Written_Off_Amt_Total: "48,000" })).toBe("WRITE_OFF");
+    expect(withLoans({ ...card, Written_off_Settled_Status: "99" })).toBe("OTHER");
+    // Settled (03, closed and on time since): never OTHER. Ever 90+ days late: written off; otherwise NPA, whatever the
+    // written-off (waived) amount.
+    const settled = (worstDays: string, extra: Record<string, unknown> = {}) => ({
+      ...closedLoan, Written_off_Settled_Status: "03", ...extra,
+      CAIS_Account_History: [{ Year: "2026", Month: "09", Days_Past_Due: "0" }, { Year: "2025", Month: "03", Days_Past_Due: worstDays }],
+    });
+    expect(withLoans(settled("148"))).toBe("WRITE_OFF");
+    expect(withLoans(settled("90"))).toBe("WRITE_OFF");
+    expect(withLoans(settled("89", { Written_Off_Amt_Total: "11,774" }))).toBe("NPA");
+    expect(withLoans(settled("0"))).toBe("NPA");
+
+    const crifCard = crif.RESPONSES.RESPONSE[0]!;
+    const crifClosed = crif.RESPONSES.RESPONSE[1]!;
+    const crifWith = (...loans: Record<string, unknown>[]) =>
+      normalizeCrif({ ...crif, RESPONSES: { RESPONSE: loans.map((loan) => ({ "LOAN-DETAILS": loan })) } }, NOW)!.loanCategory;
+    expect(normalizeCrif(crif, NOW)!.loanCategory).toBe("OTHER"); // the sub-standard month is on a closed loan
+    expect(crifWith({ ...crifCard["LOAN-DETAILS"], "COMBINED-PAYMENT-HISTORY": "Oct:2026,XXX/DBT|Sep:2026,000/STD|" })).toBe("NPA");
+    expect(crifWith({ ...crifCard["LOAN-DETAILS"], "COMBINED-PAYMENT-HISTORY": "Sep:2026,000/STD|Oct:2026,091/XXX|" })).toBe("NPA"); // newest month, in any order
+    expect(crifWith({ ...crifClosed["LOAN-DETAILS"], "WRITTEN-OFF-SETTLED-STATUS": "Post Write Off Settled" })).toBe("WRITE_OFF");
+    expect(crifWith({ ...crifClosed["LOAN-DETAILS"], "WRITE-OFF-AMT": "12,000" })).toBe("WRITE_OFF");
+    // Settled: by its worst month (the closed loan was 95 days late once), not by the waived amount.
+    expect(crifWith({ ...crifClosed["LOAN-DETAILS"], "WRITTEN-OFF-SETTLED-STATUS": "Settled" })).toBe("WRITE_OFF");
+    expect(crifWith({ ...crifClosed["LOAN-DETAILS"], "ACCOUNT-STATUS": "Settled", "WRITE-OFF-AMT": "5,000", "COMBINED-PAYMENT-HISTORY": "Sep:2024,030/SMA|" })).toBe("NPA");
+  });
 });

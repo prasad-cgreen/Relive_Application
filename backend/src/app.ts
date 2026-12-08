@@ -650,8 +650,9 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
           false);
       }
     }
+    const { loanCategory, dpdDays, ...report } = pull.report; // both have their own columns
     const saved = await production.creditReport.create({ data: {
-      userId, bureau: pull.bureau, score: pull.report.score, reportJson: pull.report, rawResponse: pull.raw as object,
+      userId, bureau: pull.bureau, score: report.score, reportJson: report, loanCategory, dpdDays, rawResponse: pull.raw as object,
       providerRef: pull.providerRef, idempotencyKey, status: "CURRENT", expiresAt: new Date(Date.now() + REPORT_TTL_MS),
     }});
     // The bureau's PDF link is temporary: copy the file now, in the background, so "Download PDF" keeps working.
@@ -733,7 +734,7 @@ app.post("/api/v1/credit/no-history", requireAuth, sensitiveLimiter, async (req,
   const existing = await production.creditReport.findFirst({ where: { userId } });
   if (!existing) {
     await production.creditReport.create({ data: {
-      userId, bureau: "NONE", score: 0, reportJson: { noRecord: true }, status: "NO_RECORD",
+      userId, bureau: "NONE", score: 0, reportJson: { noRecord: true }, loanCategory: "OTHER", dpdDays: [], status: "NO_RECORD", // no loans: other
       idempotencyKey: randomUUID(), expiresAt: new Date(Date.now() + REPORT_TTL_MS),
     }});
     await trackJourney({
@@ -860,10 +861,14 @@ app.delete("/api/v1/admin/agents/:id", requireAdmin, async (req, res) => {
   res.status(204).end();
 });
 
-/** The site the page is open on, if it is an allowed origin (so a local test gets local links), else the live site. */
+/**
+ * The customer site a QR code points to: the site the page is open on, if it is an allowed origin (so a local test gets
+ * local links), without "admin." (staff and merchants work on admin.relive.co.in; customers sign up on relive.co.in);
+ * else the live site.
+ */
 function siteFor(req: Request) {
   const origin = req.header("origin");
-  return origin && env.FRONTEND_ORIGIN.split(",").map((v) => v.trim()).includes(origin) ? origin : "https://relive.co.in";
+  return origin && env.FRONTEND_ORIGIN.split(",").map((v) => v.trim()).includes(origin) ? origin.replace("://admin.", "://") : "https://relive.co.in";
 }
 
 // A partner's default QR code, or (?qr=) one of a merchant's pamphlets.
@@ -880,11 +885,11 @@ app.get("/api/v1/admin/agents/:id/qr", requireAdmin, async (req, res) => {
 });
 
 // One partner's numbers: totals, each QR code and their latest customers (masked), as the merchant sees them, plus
-// where their scans happen (staff only).
+// (staff only) each customer's loan category and where their scans happen.
 app.get("/api/v1/admin/agents/:id/performance", requireAdmin, async (req, res) => {
   const id = agentId.parse(req.params.id);
   if (!(await production.agent.findUnique({ where: { id }, select: { id: true } }))) throw new HttpError(404, "AGENT_NOT_FOUND", "This agent no longer exists");
-  const [performance, areas] = await Promise.all([partnerPerformance(id), scanAreas(id)]);
+  const [performance, areas] = await Promise.all([partnerPerformance(id, true), scanAreas(id)]);
   res.json({ ...performance, areas });
 });
 

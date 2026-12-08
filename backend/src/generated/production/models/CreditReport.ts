@@ -39,6 +39,7 @@ export type CreditReportMinAggregateOutputType = {
   userId: string | null
   bureau: string | null
   score: number | null
+  loanCategory: $Enums.LoanCategory | null
   status: $Enums.ReportStatus | null
   providerRef: string | null
   idempotencyKey: string | null
@@ -51,6 +52,7 @@ export type CreditReportMaxAggregateOutputType = {
   userId: string | null
   bureau: string | null
   score: number | null
+  loanCategory: $Enums.LoanCategory | null
   status: $Enums.ReportStatus | null
   providerRef: string | null
   idempotencyKey: string | null
@@ -65,6 +67,8 @@ export type CreditReportCountAggregateOutputType = {
   score: number
   reportJson: number
   rawResponse: number
+  loanCategory: number
+  dpdDays: number
   status: number
   providerRef: number
   idempotencyKey: number
@@ -87,6 +91,7 @@ export type CreditReportMinAggregateInputType = {
   userId?: true
   bureau?: true
   score?: true
+  loanCategory?: true
   status?: true
   providerRef?: true
   idempotencyKey?: true
@@ -99,6 +104,7 @@ export type CreditReportMaxAggregateInputType = {
   userId?: true
   bureau?: true
   score?: true
+  loanCategory?: true
   status?: true
   providerRef?: true
   idempotencyKey?: true
@@ -113,6 +119,8 @@ export type CreditReportCountAggregateInputType = {
   score?: true
   reportJson?: true
   rawResponse?: true
+  loanCategory?: true
+  dpdDays?: true
   status?: true
   providerRef?: true
   idempotencyKey?: true
@@ -214,6 +222,8 @@ export type CreditReportGroupByOutputType = {
   score: number
   reportJson: runtime.JsonValue
   rawResponse: runtime.JsonValue | null
+  loanCategory: $Enums.LoanCategory | null
+  dpdDays: runtime.JsonValue | null
   status: $Enums.ReportStatus
   providerRef: string | null
   idempotencyKey: string
@@ -251,6 +261,8 @@ export type CreditReportWhereInput = {
   score?: Prisma.IntFilter<"CreditReport"> | number
   reportJson?: Prisma.JsonFilter<"CreditReport">
   rawResponse?: Prisma.JsonNullableFilter<"CreditReport">
+  loanCategory?: Prisma.EnumLoanCategoryNullableFilter<"CreditReport"> | $Enums.LoanCategory | null
+  dpdDays?: Prisma.JsonNullableFilter<"CreditReport">
   status?: Prisma.EnumReportStatusFilter<"CreditReport"> | $Enums.ReportStatus
   providerRef?: Prisma.StringNullableFilter<"CreditReport"> | string | null
   idempotencyKey?: Prisma.UuidFilter<"CreditReport"> | string
@@ -268,6 +280,8 @@ export type CreditReportOrderByWithRelationInput = {
   score?: Prisma.SortOrder
   reportJson?: Prisma.SortOrder
   rawResponse?: Prisma.SortOrderInput | Prisma.SortOrder
+  loanCategory?: Prisma.SortOrderInput | Prisma.SortOrder
+  dpdDays?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   providerRef?: Prisma.SortOrderInput | Prisma.SortOrder
   idempotencyKey?: Prisma.SortOrder
@@ -289,6 +303,8 @@ export type CreditReportWhereUniqueInput = Prisma.AtLeast<{
   score?: Prisma.IntFilter<"CreditReport"> | number
   reportJson?: Prisma.JsonFilter<"CreditReport">
   rawResponse?: Prisma.JsonNullableFilter<"CreditReport">
+  loanCategory?: Prisma.EnumLoanCategoryNullableFilter<"CreditReport"> | $Enums.LoanCategory | null
+  dpdDays?: Prisma.JsonNullableFilter<"CreditReport">
   status?: Prisma.EnumReportStatusFilter<"CreditReport"> | $Enums.ReportStatus
   providerRef?: Prisma.StringNullableFilter<"CreditReport"> | string | null
   retrievedAt?: Prisma.DateTimeFilter<"CreditReport"> | Date | string
@@ -305,6 +321,8 @@ export type CreditReportOrderByWithAggregationInput = {
   score?: Prisma.SortOrder
   reportJson?: Prisma.SortOrder
   rawResponse?: Prisma.SortOrderInput | Prisma.SortOrder
+  loanCategory?: Prisma.SortOrderInput | Prisma.SortOrder
+  dpdDays?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   providerRef?: Prisma.SortOrderInput | Prisma.SortOrder
   idempotencyKey?: Prisma.SortOrder
@@ -327,6 +345,8 @@ export type CreditReportScalarWhereWithAggregatesInput = {
   score?: Prisma.IntWithAggregatesFilter<"CreditReport"> | number
   reportJson?: Prisma.JsonWithAggregatesFilter<"CreditReport">
   rawResponse?: Prisma.JsonNullableWithAggregatesFilter<"CreditReport">
+  loanCategory?: Prisma.EnumLoanCategoryNullableWithAggregatesFilter<"CreditReport"> | $Enums.LoanCategory | null
+  dpdDays?: Prisma.JsonNullableWithAggregatesFilter<"CreditReport">
   status?: Prisma.EnumReportStatusWithAggregatesFilter<"CreditReport"> | $Enums.ReportStatus
   providerRef?: Prisma.StringNullableWithAggregatesFilter<"CreditReport"> | string | null
   idempotencyKey?: Prisma.UuidWithAggregatesFilter<"CreditReport"> | string
@@ -340,6 +360,8 @@ export type CreditReportCreateInput = {
   score: number
   reportJson: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.ReportStatus
   providerRef?: string | null
   idempotencyKey: string
@@ -357,6 +379,8 @@ export type CreditReportUncheckedCreateInput = {
   score: number
   reportJson: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.ReportStatus
   providerRef?: string | null
   idempotencyKey: string
@@ -372,6 +396,8 @@ export type CreditReportUpdateInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -389,6 +415,8 @@ export type CreditReportUncheckedUpdateInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -405,6 +433,8 @@ export type CreditReportCreateManyInput = {
   score: number
   reportJson: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.ReportStatus
   providerRef?: string | null
   idempotencyKey: string
@@ -418,6 +448,8 @@ export type CreditReportUpdateManyMutationInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -432,6 +464,8 @@ export type CreditReportUncheckedUpdateManyInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -456,6 +490,8 @@ export type CreditReportCountOrderByAggregateInput = {
   score?: Prisma.SortOrder
   reportJson?: Prisma.SortOrder
   rawResponse?: Prisma.SortOrder
+  loanCategory?: Prisma.SortOrder
+  dpdDays?: Prisma.SortOrder
   status?: Prisma.SortOrder
   providerRef?: Prisma.SortOrder
   idempotencyKey?: Prisma.SortOrder
@@ -472,6 +508,7 @@ export type CreditReportMaxOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   bureau?: Prisma.SortOrder
   score?: Prisma.SortOrder
+  loanCategory?: Prisma.SortOrder
   status?: Prisma.SortOrder
   providerRef?: Prisma.SortOrder
   idempotencyKey?: Prisma.SortOrder
@@ -484,6 +521,7 @@ export type CreditReportMinOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   bureau?: Prisma.SortOrder
   score?: Prisma.SortOrder
+  loanCategory?: Prisma.SortOrder
   status?: Prisma.SortOrder
   providerRef?: Prisma.SortOrder
   idempotencyKey?: Prisma.SortOrder
@@ -542,6 +580,10 @@ export type CreditReportUncheckedUpdateManyWithoutUserNestedInput = {
   deleteMany?: Prisma.CreditReportScalarWhereInput | Prisma.CreditReportScalarWhereInput[]
 }
 
+export type NullableEnumLoanCategoryFieldUpdateOperationsInput = {
+  set?: $Enums.LoanCategory | null
+}
+
 export type EnumReportStatusFieldUpdateOperationsInput = {
   set?: $Enums.ReportStatus
 }
@@ -580,6 +622,8 @@ export type CreditReportCreateWithoutUserInput = {
   score: number
   reportJson: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.ReportStatus
   providerRef?: string | null
   idempotencyKey: string
@@ -595,6 +639,8 @@ export type CreditReportUncheckedCreateWithoutUserInput = {
   score: number
   reportJson: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.ReportStatus
   providerRef?: string | null
   idempotencyKey: string
@@ -640,6 +686,8 @@ export type CreditReportScalarWhereInput = {
   score?: Prisma.IntFilter<"CreditReport"> | number
   reportJson?: Prisma.JsonFilter<"CreditReport">
   rawResponse?: Prisma.JsonNullableFilter<"CreditReport">
+  loanCategory?: Prisma.EnumLoanCategoryNullableFilter<"CreditReport"> | $Enums.LoanCategory | null
+  dpdDays?: Prisma.JsonNullableFilter<"CreditReport">
   status?: Prisma.EnumReportStatusFilter<"CreditReport"> | $Enums.ReportStatus
   providerRef?: Prisma.StringNullableFilter<"CreditReport"> | string | null
   idempotencyKey?: Prisma.UuidFilter<"CreditReport"> | string
@@ -653,6 +701,8 @@ export type CreditReportCreateWithoutPdfInput = {
   score: number
   reportJson: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.ReportStatus
   providerRef?: string | null
   idempotencyKey: string
@@ -669,6 +719,8 @@ export type CreditReportUncheckedCreateWithoutPdfInput = {
   score: number
   reportJson: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.ReportStatus
   providerRef?: string | null
   idempotencyKey: string
@@ -699,6 +751,8 @@ export type CreditReportUpdateWithoutPdfInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -715,6 +769,8 @@ export type CreditReportUncheckedUpdateWithoutPdfInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -729,6 +785,8 @@ export type CreditReportCreateWithoutInsightsInput = {
   score: number
   reportJson: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.ReportStatus
   providerRef?: string | null
   idempotencyKey: string
@@ -745,6 +803,8 @@ export type CreditReportUncheckedCreateWithoutInsightsInput = {
   score: number
   reportJson: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.ReportStatus
   providerRef?: string | null
   idempotencyKey: string
@@ -775,6 +835,8 @@ export type CreditReportUpdateWithoutInsightsInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -791,6 +853,8 @@ export type CreditReportUncheckedUpdateWithoutInsightsInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -805,6 +869,8 @@ export type CreditReportCreateManyUserInput = {
   score: number
   reportJson: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: $Enums.ReportStatus
   providerRef?: string | null
   idempotencyKey: string
@@ -818,6 +884,8 @@ export type CreditReportUpdateWithoutUserInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -833,6 +901,8 @@ export type CreditReportUncheckedUpdateWithoutUserInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -848,6 +918,8 @@ export type CreditReportUncheckedUpdateManyWithoutUserInput = {
   score?: Prisma.IntFieldUpdateOperationsInput | number
   reportJson?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   rawResponse?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  loanCategory?: Prisma.NullableEnumLoanCategoryFieldUpdateOperationsInput | $Enums.LoanCategory | null
+  dpdDays?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   status?: Prisma.EnumReportStatusFieldUpdateOperationsInput | $Enums.ReportStatus
   providerRef?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   idempotencyKey?: Prisma.StringFieldUpdateOperationsInput | string
@@ -893,6 +965,8 @@ export type CreditReportSelect<ExtArgs extends runtime.Types.Extensions.Internal
   score?: boolean
   reportJson?: boolean
   rawResponse?: boolean
+  loanCategory?: boolean
+  dpdDays?: boolean
   status?: boolean
   providerRef?: boolean
   idempotencyKey?: boolean
@@ -911,6 +985,8 @@ export type CreditReportSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   score?: boolean
   reportJson?: boolean
   rawResponse?: boolean
+  loanCategory?: boolean
+  dpdDays?: boolean
   status?: boolean
   providerRef?: boolean
   idempotencyKey?: boolean
@@ -926,6 +1002,8 @@ export type CreditReportSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   score?: boolean
   reportJson?: boolean
   rawResponse?: boolean
+  loanCategory?: boolean
+  dpdDays?: boolean
   status?: boolean
   providerRef?: boolean
   idempotencyKey?: boolean
@@ -941,6 +1019,8 @@ export type CreditReportSelectScalar = {
   score?: boolean
   reportJson?: boolean
   rawResponse?: boolean
+  loanCategory?: boolean
+  dpdDays?: boolean
   status?: boolean
   providerRef?: boolean
   idempotencyKey?: boolean
@@ -948,7 +1028,7 @@ export type CreditReportSelectScalar = {
   expiresAt?: boolean
 }
 
-export type CreditReportOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "bureau" | "score" | "reportJson" | "rawResponse" | "status" | "providerRef" | "idempotencyKey" | "retrievedAt" | "expiresAt", ExtArgs["result"]["creditReport"]>
+export type CreditReportOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "bureau" | "score" | "reportJson" | "rawResponse" | "loanCategory" | "dpdDays" | "status" | "providerRef" | "idempotencyKey" | "retrievedAt" | "expiresAt", ExtArgs["result"]["creditReport"]>
 export type CreditReportInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   insights?: boolean | Prisma.CreditReport$insightsArgs<ExtArgs>
@@ -976,6 +1056,8 @@ export type $CreditReportPayload<ExtArgs extends runtime.Types.Extensions.Intern
     score: number
     reportJson: runtime.JsonValue
     rawResponse: runtime.JsonValue | null
+    loanCategory: $Enums.LoanCategory | null
+    dpdDays: runtime.JsonValue | null
     status: $Enums.ReportStatus
     providerRef: string | null
     idempotencyKey: string
@@ -1413,6 +1495,8 @@ export interface CreditReportFieldRefs {
   readonly score: Prisma.FieldRef<"CreditReport", 'Int'>
   readonly reportJson: Prisma.FieldRef<"CreditReport", 'Json'>
   readonly rawResponse: Prisma.FieldRef<"CreditReport", 'Json'>
+  readonly loanCategory: Prisma.FieldRef<"CreditReport", 'LoanCategory'>
+  readonly dpdDays: Prisma.FieldRef<"CreditReport", 'Json'>
   readonly status: Prisma.FieldRef<"CreditReport", 'ReportStatus'>
   readonly providerRef: Prisma.FieldRef<"CreditReport", 'String'>
   readonly idempotencyKey: Prisma.FieldRef<"CreditReport", 'String'>

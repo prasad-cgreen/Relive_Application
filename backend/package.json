@@ -16,6 +16,7 @@
     "admin-password": "tsx src/database/admin-password.ts",
     "mobile": "tsx src/database/mobile.ts",
     "backfill-mobile": "tsx src/database/backfill-mobile.ts",
+    "backfill-loan-category": "tsx src/database/backfill-loan-category.ts",
     "export-users": "tsx src/database/export-users.ts",
     "report-pdf": "tsx src/database/report-pdf.ts"
   },

@@ -20,6 +20,7 @@ frontend/.sites-runtime
 
 # Not needed to build or run the app
 docs
+*.xlsx
 *.html
 *.svg
 README.md
