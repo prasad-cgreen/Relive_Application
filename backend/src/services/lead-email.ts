@@ -3,7 +3,7 @@ import { env } from "../config/env.js";
 import { production } from "../database/clients.js";
 import { decrypt } from "../lib/crypto.js";
 
-const transport = env.SMTP_URL ? nodemailer.createTransport(env.SMTP_URL) : null;
+export const transport = env.SMTP_URL ? nodemailer.createTransport(env.SMTP_URL) : null;
 
 const TOPIC_LABEL: Record<string, string> = {
   OPTIONS: "Understand my options",
@@ -77,16 +77,16 @@ export async function emailLead(supportRequestId: string) {
   });
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const TABLE = 'role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"';
+export const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+export const TABLE = 'role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"';
 
-const row = (label: string, value: string) =>
+export const row = (label: string, value: string) =>
   `<tr><td style="padding:11px 12px 11px 0;border-top:1px solid #d5e3c8;width:38%;vertical-align:top;font-size:13px;line-height:20px;color:#4f6358">${label}</td>` +
   `<td style="padding:11px 0;border-top:1px solid #d5e3c8;vertical-align:top;font-size:15px;line-height:20px;font-weight:600;color:#183b2f;word-break:break-word">${esc(value)}</td></tr>`;
 
-const button = (href: string, label: string, primary: boolean) =>
+export const button = (href: string, label: string, primary: boolean) =>
   `<a href="${esc(href)}" style="display:inline-block;margin:0 8px 10px 0;padding:12px 22px;border:1px solid #216b49;border-radius:8px;` +
   `background:${primary ? "#216b49" : "#ffffff"};color:${primary ? "#ffffff" : "#216b49"};font-size:15px;line-height:20px;font-weight:700;text-decoration:none">${esc(label)}</a>`;
 

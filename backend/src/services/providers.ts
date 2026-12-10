@@ -180,6 +180,14 @@ export function panToProfile(data: any): Omit<PanProfile, "providerRef"> {
   };
 }
 
+/**
+ * The bureau fields IndiConnect gets, besides documentType. Both bureaus get the mobile and the "First Last" name.
+ * Experian (kept for when it's back): unchanged, the PAN as "pan" (and dob for NSDL-verified users).
+ * CRIF: the PAN as "panNumber", the name IndiConnect's CRIF input uses. No PAN typed: name + mobile only.
+ */
+export const bureauRequestFields = (bureau: Bureau, { pan, ...fields }: BureauInput) =>
+  bureau === "EXPERIAN" ? { ...fields, ...(pan && { pan }) } : { ...fields, ...(pan && { panNumber: pan }) };
+
 const NO_RECORD = { code: "NO_CREDIT_RECORD", message: "No credit record was found for these details" };
 const PAN_NOT_VERIFIED = { code: "PAN_NOT_VERIFIED", message: "We could not verify this PAN. Check it and try again, or continue without PAN" };
 
@@ -224,7 +232,8 @@ const indiconnectApi = {
       : `mutation VerifyBureauC($input: VerifyInput!) { verify(input: $input) { ok message status result { ... on BTBureauCResult {
           txn_id api_category api_name billable message status datetime bureauData credit_report_link } } error { status message } } }`;
     const documentType = bureau === "EXPERIAN" ? "bureau-verification-v2-experian" : "bureau-verification-crif";
-    const call = (fields: BureauInput) => verifyMutation(query, NO_RECORD, { input: { documentType, ...fields } }, env.INDICONNECT_BUREAU_TIMEOUT_MS);
+    const call = (fields: BureauInput) =>
+      verifyMutation(query, NO_RECORD, { input: { documentType, ...bureauRequestFields(bureau, fields) } }, env.INDICONNECT_BUREAU_TIMEOUT_MS);
     let result;
     try {
       result = await call(input);

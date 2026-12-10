@@ -361,3 +361,6 @@
 .lp .un{background-size:100% 5px}
 .lp .pr{opacity:.3}
 }
+
+/* Hindi: the big headings' tight line heights (1.05-1.16) would clip Devanagari's vowel marks (see globals.css). */
+html[lang="hi"] .lp :is(.ttl, .h2, .finT){line-height:1.3}

@@ -134,6 +134,75 @@ describe("Relive end-to-end member workflow", () => {
     }
   }, 30_000);
 
+  it("signup with first name, last name and PAN: the typed PAN goes to the bureau, a report naming another PAN is refused", async () => {
+    const typedMobile = "9123456784";
+    const typedPan = "PQRST6789K";
+    const agent = request.agent(app);
+    const otp = await agent.post("/api/v1/auth/request-otp").send({ mobile: typedMobile, consent: true }).expect(201);
+    const typedUser = await production.user.findUniqueOrThrow({ where: { mobileHash: hashMobile(typedMobile) } });
+    // The mock bureau carries no identity: answer as a live one would, with the report's PAN in it.
+    const mockBureau = providers.bureau;
+    let reportPan = "ZZZZZ9999Z";
+    const sent: unknown[] = [];
+    const spy = vi.spyOn(providers, "bureau").mockImplementation(async (bureau, user, input, key, scenario) => {
+      sent.push(input);
+      return { ...(await mockBureau(bureau, user, input, key, scenario)), raw: { CAIS_Holder_Details: { Income_TAX_PAN: reportPan } } };
+    });
+    try {
+      await agent.post("/api/v1/auth/verify-otp").send({ transactionId: otp.body.transactionId, otp: "123456" }).expect(200);
+      await agent.post("/api/v1/profile/pan").send({ firstName: "Ravi", lastName: "", pan: typedPan }).expect(400); // first and last name needed
+      await agent.post("/api/v1/profile/pan").send({ firstName: "Ravi", lastName: "Patil", pan: "NOTAPAN" }).expect(400); // a typed PAN must be valid
+      const saved = await agent.post("/api/v1/profile/pan").send({ firstName: "Ravi", lastName: "Patil", pan: typedPan.toLowerCase() }).expect(200);
+      expect(saved.body).toMatchObject({ stage: "REPORT", kycStatus: "UNVERIFIED", profile: { firstName: "Ravi", lastName: "Patil", source: "MANUAL_UNVERIFIED" } });
+      expect(await production.apiTransaction.count({ where: { userId: typedUser.id, operation: "PAN_DETAILED" } })).toBe(0); // no NSDL lookup
+
+      const refused = await agent.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(422);
+      expect(refused.body.error.code).toBe("REPORT_PAN_MISMATCH");
+      expect(sent[0]).toEqual({ name: "Ravi Patil", mobile: typedMobile, pan: typedPan });
+      expect(await production.creditReport.count({ where: { userId: typedUser.id } })).toBe(0);
+
+      reportPan = typedPan;
+      const report = await agent.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(200);
+      expect(report.body.stage).toBe("DASHBOARD");
+    } finally {
+      spy.mockRestore();
+      await audit.auditLog.deleteMany({ where: { userRef: typedUser.id } });
+      await audit.onboardingJourney.deleteMany({ where: { userRef: typedUser.id } });
+      await production.user.delete({ where: { id: typedUser.id } });
+    }
+  }, 30_000);
+
+  it("signup without PAN: name + mobile go to the bureau, and clearing a typed PAN stops it being sent", async () => {
+    const noPanMobile = "9123456770";
+    const agent = request.agent(app);
+    const otp = await agent.post("/api/v1/auth/request-otp").send({ mobile: noPanMobile, consent: true }).expect(201);
+    const noPanUser = await production.user.findUniqueOrThrow({ where: { mobileHash: hashMobile(noPanMobile) } });
+    const mockBureau = providers.bureau;
+    const sent: unknown[] = [];
+    const spy = vi.spyOn(providers, "bureau").mockImplementation(async (bureau, user, input, key, scenario) => {
+      sent.push(input);
+      return { ...(await mockBureau(bureau, user, input, key, scenario)), raw: { CAIS_Holder_Details: { Income_TAX_PAN: "ZZZZZ9999Z" } } };
+    });
+    try {
+      await agent.post("/api/v1/auth/verify-otp").send({ transactionId: otp.body.transactionId, otp: "123456" }).expect(200);
+      // A PAN typed first (it doesn't match the report), then the details saved again with the PAN left blank.
+      await agent.post("/api/v1/profile/pan").send({ firstName: "Meena", lastName: "Joshi", pan: "PQRST6789K" }).expect(200);
+      const saved = await agent.post("/api/v1/profile/pan").send({ firstName: "Meena", lastName: "Joshi", pan: "" }).expect(200);
+      expect(saved.body).toMatchObject({ stage: "REPORT", profile: { firstName: "Meena", lastName: "Joshi", source: "MANUAL_UNVERIFIED" } });
+      // Kept for the audit trail, but no longer usable for bureau pulls.
+      expect(await production.kycVerification.findFirstOrThrow({ where: { userId: noPanUser.id } })).toMatchObject({ status: "UNVERIFIED", panLast4: "789K", panEncrypted: null });
+
+      const report = await agent.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(200);
+      expect(report.body.stage).toBe("DASHBOARD");
+      expect(sent[0]).toEqual({ name: "Meena Joshi", mobile: noPanMobile });
+    } finally {
+      spy.mockRestore();
+      await audit.auditLog.deleteMany({ where: { userRef: noPanUser.id } });
+      await audit.onboardingJourney.deleteMany({ where: { userRef: noPanUser.id } });
+      await production.user.delete({ where: { id: noPanUser.id } });
+    }
+  }, 30_000);
+
   it("records referrals: an agent's number earns a benefit, another user's is recorded without one", async () => {
     const agentMobile = "9123456790";
     const agentRow = await production.agent.upsert({

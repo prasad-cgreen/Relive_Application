@@ -2,8 +2,10 @@
 
 import { ArrowRight, CircleAlert, LoaderCircle, Lock, RefreshCw, ShieldCheck, Smartphone, UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, apiErrorCode, apiMessage } from "../lib/api";
+import { Trans, useTranslation } from "react-i18next";
+import { api, apiErrorCode } from "../lib/api";
 import { forgetQrReferral, isAgentId, isReferralMobile, qrReferral, qrReferralBody } from "../lib/referral";
+import { useErrorMessage } from "../lib/use-error-message";
 
 export type Workflow = {
   stage: "PROFILE" | "REPORT" | "DASHBOARD";
@@ -18,17 +20,15 @@ const restartLogin = () => void api.post("/auth/logout").finally(() => window.lo
 
 /**
  * What the user can do after each error. Anything not listed (outages, timeouts, network) is retryable.
- * details = name-as-on-PAN form, altMobile = OTP-verify another number, noHistory = confirm new to credit,
+ * details = the name + PAN form again, altMobile = OTP-verify another number, noHistory = confirm new to credit,
  * relogin = start again, [] = nothing now (daily limit).
  */
 type Action = "details" | "retry" | "relogin" | "altMobile" | "noHistory";
 const ACTIONS: Record<string, Action[]> = {
-  PAN_NOT_VERIFIED: ["details", "retry"],
-  PAN_UNAVAILABLE: ["details"],
-  PAN_ATTEMPT_LIMIT: ["details"],
   PAN_ALREADY_LINKED: ["retry", "relogin"], // retry = maybe a typo in the PAN
-  PAN_MOBILE_MISMATCH: ["details", "relogin"], // PAN belongs to another number: log in with it, or enter details
   NO_CREDIT_RECORD: ["altMobile", "details", "noHistory"],
+  // The report names a different PAN than the one typed: most likely a typo, so re-enter the name and PAN.
+  REPORT_PAN_MISMATCH: ["details"],
   // Report's PAN/DOB isn't this user's: fix the DOB, or use the number registered with the bank. Never a plain
   // retry: that repeats a billed pull that would return the same report.
   REPORT_IDENTITY_MISMATCH: ["details", "altMobile"],
@@ -51,16 +51,19 @@ const secondaryButton =
 const linkButton = "text-xs font-semibold text-[#5a7063] hover:text-emerald-600 dark:text-[#8ba295] dark:hover:text-emerald-400";
 const labelClass = "text-xs font-bold text-[#35483d] dark:text-[#a0b8ab]";
 
-const PHASE_TITLES: Record<Phase, string> = {
-  pan: "Verifying your PAN",
-  details: "Saving your details",
-  altMobile: "Verifying your number",
-  report: "Fetching your credit report",
-  noHistory: "Setting up your account",
-};
+// Keys in locales/<language>/onboarding.ts.
+const PHASE_TITLES = {
+  pan: "phase.pan",
+  details: "phase.details",
+  altMobile: "phase.altMobile",
+  report: "phase.report",
+  noHistory: "phase.noHistory",
+} as const satisfies Record<Phase, string>;
 
-/** After OTP for users without a report: PAN (or name as on PAN) -> credit report (Experian, CRIF fallback). */
+/** After OTP for users without a report: first name, last name and PAN -> credit report (Experian, CRIF fallback). */
 export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onComplete: () => void }) {
+  const { t } = useTranslation("onboarding");
+  const errorText = useErrorMessage();
   const [workflow, setWorkflow] = useState(initial);
   const [view, setView] = useState<View>("main");
   const [phase, setPhase] = useState<Phase | null>(null);
@@ -93,7 +96,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
       setReferral("");
       setQrMobile("");
     }
-    setError({ code, message: apiMessage(requestError), actions: ACTIONS[code] ?? ["retry"] });
+    setError({ code, message: errorText(requestError), actions: ACTIONS[code] ?? ["retry"] });
   };
   useEffect(() => {
     let current = true;
@@ -127,7 +130,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
     if (referralHidden || !referral) return {};
     if (referralLocked) return { referral: qrReferralBody(referral) };
     if (!isReferralMobile(referral)) {
-      setError({ code: "REFERRAL_INVALID", message: "Enter the referrer's 10-digit mobile number, or leave the referral code blank", actions: ["retry"] });
+      setError({ code: "REFERRAL_INVALID", message: t("referral.invalid"), actions: ["retry"] });
       return null;
     }
     return { referral: { mobile: referral, source: "MANUAL" } };
@@ -169,20 +172,13 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
     setPhase(null);
   };
 
+  // Name + PAN, as typed (no NSDL lookup): saved, then straight to the bureaus.
   const submitPan = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const pan = String(new FormData(event.currentTarget).get("pan") ?? "");
-    setDraft((current) => ({ ...current, pan }));
-    const extra = referralBody();
-    if (extra) void run("pan", () => api.post("/kyc/verify", { pan, ...extra }));
-  };
-
-  const submitDetails = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const details = Object.fromEntries([...new FormData(event.currentTarget).entries()].map(([key, value]) => [key, String(value)]));
     setDraft((current) => ({ ...current, ...details }));
     const extra = referralBody();
-    if (extra) void run("details", () => api.post("/profile/manual", { ...details, ...extra }));
+    if (extra) void run(view === "details" ? "details" : "pan", () => api.post("/profile/pan", { ...details, ...extra }));
   };
 
   // A merchant's number is private: the locked field shows their name instead.
@@ -190,7 +186,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
   const referralField = referralHidden ? null : (
     <div>
       <label htmlFor="referral" className={labelClass}>
-        Referral code <span className="font-normal text-[#71867a]">(optional)</span>
+        {t("referral.label")} <span className="font-normal text-[#71867a]">{t("optional")}</span>
       </label>
       <div
         className={`mt-1.5 flex h-11 items-center rounded-xl border border-[#d8e2dc] dark:border-[#1e3829] ${
@@ -208,19 +204,19 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
           value={showName ? referrerName : referralLocked ? qrMobile : referral}
           readOnly={referralLocked}
           onChange={(e) => setReferral(e.target.value.replace(/\D/g, ""))}
-          placeholder="Mobile number of who referred you"
+          placeholder={t("referral.placeholder")}
           aria-describedby="referral-help"
           className="h-full min-w-0 flex-1 bg-transparent px-3 text-xs font-semibold outline-none placeholder:font-normal dark:text-white"
         />
-        {referralLocked && <Lock className="mr-3 size-4 shrink-0 text-[#71867a]" aria-label="Locked" />}
+        {referralLocked && <Lock className="mr-3 size-4 shrink-0 text-[#71867a]" aria-label={t("referral.locked")} />}
       </div>
       {referralLocked && referrerName && !showName && (
         <p className="mt-1.5 text-xs text-[#07130c] dark:text-[#e1e9e4]">
-          Referred by: <span className="font-bold text-[#216b49] dark:text-emerald-400">{referrerName}</span>
+          {t("referral.referredBy")} <span className="font-bold text-[#216b49] dark:text-emerald-400">{referrerName}</span>
         </p>
       )}
       <p id="referral-help" className="mt-1 text-[11px] text-[#71867a] dark:text-[#8ba295]">
-        {referralLocked ? "Added from the QR code you scanned." : "Were you referred? Enter their mobile number."}
+        {referralLocked ? t("referral.fromQr") : t("referral.help")}
       </p>
     </div>
   );
@@ -241,7 +237,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
   const submitAltMobile = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const mobile = String(new FormData(event.currentTarget).get("altMobile") ?? "").replace(/\D/g, "");
-    if (!/^[6-9]\d{9}$/.test(mobile)) return setError({ code: "", message: "Enter a valid 10-digit mobile number", actions: [] });
+    if (!/^[6-9]\d{9}$/.test(mobile)) return setError({ code: "", message: t("altMobile.invalid"), actions: [] });
     void sendAltOtp(mobile);
   };
 
@@ -265,14 +261,14 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
   const showPan = workflow.stage === "PROFILE" && view === "main";
   const showReportActions = workflow.stage === "REPORT" && view === "main";
   const header = busy
-    ? { icon: LoaderCircle, title: PHASE_TITLES[phase], text: phase === "report" ? "Checking Experian, then CRIF High Mark if needed. This can take up to a minute; please keep this window open." : "" }
+    ? { icon: LoaderCircle, title: t(PHASE_TITLES[phase]), text: phase === "report" ? t("reportWait") : "" }
     : view === "details"
-      ? { icon: UserRound, title: "Your name as on PAN", text: "Credit bureaus match your record on your full name and mobile number, so enter it exactly as printed on your PAN." }
+      ? { icon: UserRound, title: t("details.title"), text: t("details.text") }
       : view === "altMobile"
-        ? { icon: Smartphone, title: "Try another mobile number", text: "Bureaus find your record using the mobile number you gave your bank or lender. We'll verify it with an OTP first." }
+        ? { icon: Smartphone, title: t("altMobile.title"), text: t("altMobile.text") }
         : showPan
-          ? { icon: ShieldCheck, title: "Enter your PAN", text: "We fetch your name from your PAN, then your credit report from the bureaus." }
-          : { icon: RefreshCw, title: error ? "We couldn't fetch your credit report" : "Fetch your credit report", text: "" };
+          ? { icon: ShieldCheck, title: t("pan.title"), text: t("pan.text") }
+          : { icon: RefreshCw, title: error ? t("report.failedTitle") : t("report.title"), text: "" };
 
   return (
     <div>
@@ -280,7 +276,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
         <header.icon className={`size-5 ${busy ? "animate-spin" : ""}`} />
       </span>
       <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-        Step {workflow.stage === "PROFILE" && phase !== "report" ? 2 : 3} of 3
+        {t("step", { step: workflow.stage === "PROFILE" && phase !== "report" ? 2 : 3 })}
       </p>
       <h2 id="login-title" className="mt-1 text-xl font-bold tracking-tight text-[#0c1a13] dark:text-white">
         {header.title}
@@ -288,10 +284,14 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
       {header.text && <p className="mt-1 text-xs text-[#5c7366] dark:text-[#8ba295]" aria-live="polite">{header.text}</p>}
       {workflow.mobileLast4 && !busy && (
         <p className="mt-3 text-[11px] text-[#71867a] dark:text-[#8ba295]">
-          Signed in as +91 ••••••{workflow.mobileLast4} ·{" "}
-          <button type="button" onClick={restartLogin} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">
-            Use a different number
-          </button>
+          <Trans
+            t={t}
+            i18nKey="signedInAs"
+            values={{ last4: workflow.mobileLast4 }}
+            components={{
+              change: <button type="button" onClick={restartLogin} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400" />,
+            }}
+          />
         </p>
       )}
 
@@ -305,21 +305,30 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
       {busy && (
         <div className="mt-6 flex items-center gap-3 text-xs text-[#5d7367] dark:text-[#8ba295]">
           <LoaderCircle className="size-5 animate-spin text-emerald-600" />
-          <span>Please wait…</span>
+          <span>{t("pleaseWait")}</span>
         </div>
       )}
 
-      {/* Step 1: PAN */}
-      {showPan && !busy && (
+      {/* Step 2: first name + last name, PAN, referral. The same form reopens after a failed report ("details"). */}
+      {(showPan || view === "details") && !busy && (
         <form onSubmit={submitPan} className="mt-6">
-          <label htmlFor="pan" className={labelClass}>PAN</label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className={labelClass}>
+              {t("pan.firstName")}
+              <input required autoFocus name="firstName" maxLength={80} autoComplete="given-name" defaultValue={draft.firstName ?? workflow.profile?.firstName ?? ""} className={inputClass} />
+            </label>
+            {/* Required: the bureau call is only made with first name, last name and PAN all filled in. */}
+            <label className={labelClass}>
+              {t("pan.lastName")}
+              <input required name="lastName" maxLength={120} autoComplete="family-name" defaultValue={draft.lastName ?? workflow.profile?.lastName ?? ""} className={inputClass} />
+            </label>
+          </div>
+          <label htmlFor="pan" className={`mt-4 block ${labelClass}`}>{t("pan.label")}</label>
           <input
             id="pan"
-            required
-            autoFocus
             name="pan"
             pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]"
-            title="10 characters, e.g. ABCDE1234F"
+            title={t("pan.format")}
             maxLength={10}
             autoComplete="off"
             defaultValue={draft.pan ?? ""}
@@ -328,55 +337,27 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
             className={`${inputClass} px-4 font-mono text-sm uppercase tracking-wider`}
           />
           {referralField && <div className="mt-4">{referralField}</div>}
-          {(!error || error.actions.includes("retry")) && (
-            <button type="submit" className={`mt-5 ${primaryButton}`}>
-              {error ? "Try again" : "Verify PAN"} <ArrowRight className="size-4" />
-            </button>
+          {view === "details" ? (
+            <>
+              <button type="submit" className={`mt-5 ${primaryButton}`}>
+                {t("details.submit")} <ArrowRight className="size-4" />
+              </button>
+              <button type="button" onClick={() => switchView("main")} className={`mt-4 w-full text-center ${linkButton}`}>
+                {t("back")}
+              </button>
+            </>
+          ) : (
+            (!error || error.actions.includes("retry")) && (
+              <button type="submit" className={`mt-5 ${primaryButton}`}>
+                {error ? t("tryAgain") : t("pan.verify")} <ArrowRight className="size-4" />
+              </button>
+            )
           )}
           {error?.actions.includes("relogin") && (
             <button type="button" onClick={restartLogin} className={`mt-3 ${secondaryButton}`}>
-              Log in with a different mobile number
+              {t("pan.reloginOther")}
             </button>
           )}
-          {/* When PAN can't be verified at all, entering the name is the main action, not a footnote */}
-          {error?.actions.includes("details") && !error.actions.includes("retry") ? (
-            <button type="button" onClick={() => switchView("details")} className={`mt-5 ${primaryButton}`}>
-              Enter my name as on PAN <ArrowRight className="size-4" />
-            </button>
-          ) : (
-            <button type="button" onClick={() => switchView("details")} className={`mt-4 w-full text-center ${linkButton}`}>
-              Don’t have your PAN handy? Enter your name as on PAN
-            </button>
-          )}
-        </form>
-      )}
-
-      {/* Name as on PAN (no PAN, PAN not found, or correcting the name after "no record") */}
-      {view === "details" && !busy && (
-        <form onSubmit={submitDetails} className="mt-6 grid gap-3">
-          <label className={labelClass}>
-            First name
-            <input required name="firstName" autoComplete="given-name" defaultValue={draft.firstName ?? workflow.profile?.firstName ?? ""} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Middle and last name <span className="font-normal text-[#71867a]">(as on PAN)</span>
-            <input name="lastName" autoComplete="family-name" defaultValue={draft.lastName ?? workflow.profile?.lastName ?? ""} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Date of birth <span className="font-normal text-[#71867a]">(optional)</span>
-            <input type="date" name="dateOfBirth" autoComplete="bday" max={new Date().toISOString().slice(0, 10)} defaultValue={draft.dateOfBirth ?? workflow.profile?.dateOfBirth ?? ""} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Email <span className="font-normal text-[#71867a]">(optional)</span>
-            <input type="email" name="email" autoComplete="email" defaultValue={draft.email ?? workflow.profile?.email ?? ""} className={inputClass} />
-          </label>
-          {referralField}
-          <button type="submit" className={`mt-2 ${primaryButton}`}>
-            Fetch my credit report <ArrowRight className="size-4" />
-          </button>
-          <button type="button" onClick={() => switchView("main")} className={`mt-1 ${linkButton}`}>
-            {workflow.stage === "PROFILE" ? "I have my PAN, verify with PAN instead" : "Back"}
-          </button>
         </form>
       )}
 
@@ -385,7 +366,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
         alt.transactionId ? (
           <form onSubmit={submitAltOtp} className="mt-6 grid gap-3">
             <label className={labelClass}>
-              OTP sent to +91 ••••••{alt.mobile.slice(-4)}
+              {t("altMobile.otpSentTo", { last4: alt.mobile.slice(-4) })}
               <input
                 required
                 autoFocus
@@ -400,25 +381,25 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
             </label>
             {alt.devOtp && (
               <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] text-emerald-900 dark:border-emerald-800/40 dark:bg-emerald-950/40 dark:text-emerald-300">
-                Test Mode OTP: <strong className="font-mono">{alt.devOtp}</strong>
+                {t("altMobile.testMode")} <strong className="font-mono">{alt.devOtp}</strong>
               </p>
             )}
             <button type="submit" className={`mt-2 ${primaryButton}`}>
-              Verify and fetch my report <ArrowRight className="size-4" />
+              {t("altMobile.verify")} <ArrowRight className="size-4" />
             </button>
             <div className="flex justify-between">
               <button type="button" onClick={() => { setAlt({ mobile: alt.mobile }); setError(null); }} className={linkButton}>
-                Change number
+                {t("altMobile.changeNumber")}
               </button>
               <button type="button" disabled={altBusy} onClick={() => void sendAltOtp(alt.mobile)} className={linkButton}>
-                Resend OTP
+                {t("altMobile.resend")}
               </button>
             </div>
           </form>
         ) : (
           <form onSubmit={submitAltMobile} className="mt-6 grid gap-3">
             <label className={labelClass}>
-              Mobile number registered with your bank or lender
+              {t("altMobile.label")}
               <div className="mt-1.5 flex h-11 items-center rounded-xl border border-[#d8e2dc] bg-white focus-within:border-emerald-500 dark:border-[#1e3829] dark:bg-[#07120b]">
                 <span className="border-r border-[#e5ece7] px-3 text-xs font-bold text-[#556b5e] dark:border-[#1e3829] dark:text-[#8ba295]">+91</span>
                 <input
@@ -429,16 +410,16 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
                   autoComplete="tel"
                   maxLength={10}
                   defaultValue={alt.mobile}
-                  placeholder="10-digit mobile number"
+                  placeholder={t("altMobile.placeholder")}
                   className="h-full min-w-0 flex-1 bg-transparent px-3 text-xs font-semibold outline-none dark:text-white"
                 />
               </div>
             </label>
             <button type="submit" disabled={altBusy} className={`mt-2 ${primaryButton}`}>
-              {altBusy ? <LoaderCircle className="size-4 animate-spin" /> : null} Send OTP
+              {altBusy ? <LoaderCircle className="size-4 animate-spin" /> : null} {t("altMobile.sendOtp")}
             </button>
             <button type="button" onClick={() => switchView("main")} className={linkButton}>
-              Back
+              {t("back")}
             </button>
           </form>
         )
@@ -449,28 +430,28 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
         <div className="mt-6 grid gap-3">
           {(!error || error.actions.includes("retry")) && (
             <button type="button" onClick={() => void run("report")} className={primaryButton}>
-              <RefreshCw className="size-4" /> {error ? "Try again" : "Fetch my credit report"}
+              <RefreshCw className="size-4" /> {error ? t("tryAgain") : t("report.fetch")}
             </button>
           )}
           {error?.actions.includes("altMobile") && (
             <button type="button" onClick={() => switchView("altMobile")} className={primaryButton}>
-              <Smartphone className="size-4" /> Try another mobile number
+              <Smartphone className="size-4" /> {t("altMobile.title")}
             </button>
           )}
           {/* Not after a verified PAN: the name and date of birth are NSDL's then, and the API refuses to replace them. */}
           {error?.actions.includes("details") && workflow.profile?.source !== "NSDL" && (
             <button type="button" onClick={() => switchView("details")} className={secondaryButton}>
-              Edit my name as on PAN
+              {t("report.editName")}
             </button>
           )}
           {error?.actions.includes("noHistory") && (
             <button type="button" onClick={confirmNoHistory} className={linkButton}>
-              I don’t have another number, or I’ve never had a loan or credit card
+              {t("report.noHistory")}
             </button>
           )}
           {error?.actions.includes("relogin") && (
             <button type="button" onClick={restartLogin} className={secondaryButton}>
-              Log in again
+              {t("report.relogin")}
             </button>
           )}
         </div>

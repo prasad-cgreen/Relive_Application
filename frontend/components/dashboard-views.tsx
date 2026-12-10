@@ -2,7 +2,10 @@
 
 import { AlertTriangle, Award, CalendarClock, CheckCircle2, Download, Lock, RefreshCw, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { api, apiMessage } from "../lib/api";
+import { Trans, useTranslation } from "react-i18next";
+import { api } from "../lib/api";
+import { intlLocale } from "../lib/i18n";
+import { useErrorMessage } from "../lib/use-error-message";
 import { formatDay } from "./score-hero";
 
 export { CreditAnalysisView } from "./credit-analysis";
@@ -16,13 +19,15 @@ interface ViewProps {
 }
 
 export function MyReportsView({ overview, onRefreshReport, refreshing }: ViewProps) {
+  const { t, i18n } = useTranslation("dashboard");
+  const errorText = useErrorMessage();
   // A current report is reused by the backend until it expires: refreshing earlier changes nothing.
   const locked = overview?.status === "CURRENT" && !!overview?.expiresAt;
-  const [pdfError, setPdfError] = useState("");
+  const [pdfError, setPdfError] = useState<unknown>(null); // the failed request; its message is shown in the page's language
   const [pdfBusy, setPdfBusy] = useState(false);
   // The bureau's own PDF, from the copy the backend saved with the report.
   const openReportPdf = async () => {
-    setPdfError("");
+    setPdfError(null);
     setPdfBusy(true);
     try {
       const { data } = await api.get<Blob>("/credit/report-pdf", { responseType: "blob" });
@@ -35,24 +40,28 @@ export function MyReportsView({ overview, onRefreshReport, refreshing }: ViewPro
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (error) {
-      // With a file request, the API's JSON error arrives as a Blob too.
-      const body = (error as { response?: { data?: unknown } }).response?.data;
-      let message = "";
-      if (body instanceof Blob) {
+      // With a file request, the API's JSON error arrives as a Blob too: read it back in, so the error's message and
+      // code (for the Hindi text) are where errorText looks for them.
+      const response = (error as { response?: { data?: unknown } }).response;
+      const body = response?.data;
+      if (response && body instanceof Blob) {
         try {
-          message = JSON.parse(await body.text())?.error?.message ?? "";
+          const parsed = JSON.parse(await body.text());
+          if (parsed?.error?.message) response.data = parsed;
         } catch {
           /* not JSON: use the generic message */
         }
       }
-      setPdfError(message || apiMessage(error));
+      setPdfError(error);
     } finally {
       setPdfBusy(false);
     }
   };
   const score = overview?.score;
   const bureau = overview?.bureau === "CRIF" ? "CRIF High Mark" : "Experian";
-  const retrievedAt = overview?.retrievedAt ? new Date(overview.retrievedAt).toLocaleDateString("en-IN", { dateStyle: "long" }) : "Today";
+  const retrievedAt = overview?.retrievedAt
+    ? new Date(overview.retrievedAt).toLocaleDateString(intlLocale(i18n.language), { dateStyle: "long" })
+    : t("reports.today");
 
   return (
     <div className="space-y-6">
@@ -60,17 +69,17 @@ export function MyReportsView({ overview, onRefreshReport, refreshing }: ViewPro
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#eef3f0] pb-4 dark:border-[#16291e]">
           <div>
             <h2 className="text-base font-semibold text-[#0c1a13] dark:text-white">
-              Bureau report
+              {t("reports.title")}
             </h2>
             <p className="mt-0.5 text-xs text-[#63786d] dark:text-[#8ba295]">
-              Your latest report as fetched from the credit bureau
+              {t("reports.subtitle")}
             </p>
           </div>
           {/* While the report is current a refresh changes nothing, so say when it will instead of showing a dead button */}
           {locked ? (
             <p className="inline-flex items-center gap-2 rounded-lg bg-[#f1f5f2] px-3 py-2 text-xs text-[#4f6358] dark:bg-white/5 dark:text-[#a0b8ab]">
               <CalendarClock className="size-4 shrink-0" aria-hidden="true" />
-              Next update available on {formatDay(overview.expiresAt)}
+              {t("reports.nextUpdate", { date: formatDay(overview.expiresAt, true, intlLocale(i18n.language)) })}
             </p>
           ) : (
             <button
@@ -80,7 +89,7 @@ export function MyReportsView({ overview, onRefreshReport, refreshing }: ViewPro
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#d8e3dc] px-4 py-2.5 text-sm font-medium text-[#183b2f] transition hover:bg-[#f6f9f7] disabled:opacity-60 sm:w-auto dark:border-[#1a3526] dark:text-white dark:hover:bg-[#12241a]"
             >
               <RefreshCw className={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
-              {refreshing ? "Fetching…" : "Fetch new report"}
+              {refreshing ? t("reports.fetching") : t("reports.fetch")}
             </button>
           )}
         </div>
@@ -92,10 +101,15 @@ export function MyReportsView({ overview, onRefreshReport, refreshing }: ViewPro
           </div>
 
           <h3 className="mt-4 text-base font-semibold text-[#0c1a13] dark:text-white">
-            Your {bureau} Credit Report
+            {t("reports.heading", { bureau })}
           </h3>
           <p className="mx-auto mt-1 max-w-md text-sm text-[#63786d] dark:text-[#8ba295]">
-            {bureau} credit score of <strong className="text-emerald-600 dark:text-emerald-400">{score ?? "—"}</strong>, fetched on {retrievedAt}. Includes your credit accounts and payment history as reported by {bureau}.
+            <Trans
+              t={t}
+              i18nKey="reports.details"
+              values={{ bureau, score: score ?? "—", date: retrievedAt }}
+              components={{ strong: <strong className="text-emerald-600 dark:text-emerald-400" /> }}
+            />
           </p>
 
           <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -106,9 +120,9 @@ export function MyReportsView({ overview, onRefreshReport, refreshing }: ViewPro
               className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#216b49] px-5 text-sm font-medium text-white shadow-sm transition hover:bg-[#155438] disabled:opacity-60 sm:w-auto dark:bg-emerald-500 dark:text-[#07130c] dark:hover:bg-emerald-400"
             >
               <Download className="size-4" />
-              <span>{pdfBusy ? "Preparing PDF…" : "Download PDF Report"}</span>
+              <span>{pdfBusy ? t("reports.preparingPdf") : t("reports.downloadPdf")}</span>
             </button>
-            {pdfError && <p className="w-full text-xs text-red-600 dark:text-red-400">{pdfError}</p>}
+            {pdfError != null && <p className="w-full text-xs text-red-600 dark:text-red-400">{errorText(pdfError)}</p>}
           </div>
         </div>
       </div>
@@ -118,21 +132,23 @@ export function MyReportsView({ overview, onRefreshReport, refreshing }: ViewPro
 
 /** Verify PAN from the profile: confirms identity and lets bureau pulls include PAN + DOB. */
 function VerifyPanCard({ reverify, onVerified }: { reverify: boolean; onVerified?: () => void }) {
+  const { t } = useTranslation("dashboard");
+  const errorText = useErrorMessage();
   const [pan, setPan] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>(null); // the failed request; its message is shown in the page's language
   const valid = /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!valid) return;
     setBusy(true);
-    setError("");
+    setError(null);
     try {
       await api.post("/kyc/verify", { pan });
       onVerified?.();
     } catch (requestError) {
-      setError(apiMessage(requestError));
+      setError(requestError);
     } finally {
       setBusy(false);
     }
@@ -142,12 +158,10 @@ function VerifyPanCard({ reverify, onVerified }: { reverify: boolean; onVerified
     <form onSubmit={submit} className="mt-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4 sm:mt-6 dark:border-amber-900/40 dark:bg-amber-950/20">
       <div className="flex items-center gap-2">
         <ShieldCheck className="size-4 text-amber-700 dark:text-amber-300" />
-        <h3 className="text-sm font-semibold text-amber-950 dark:text-amber-200">{reverify ? "Re-verify your PAN" : "Verify your PAN"}</h3>
+        <h3 className="text-sm font-semibold text-amber-950 dark:text-amber-200">{reverify ? t("pan.reverifyTitle") : t("pan.verifyTitle")}</h3>
       </div>
       <p className="mt-1 text-sm text-amber-900/80 dark:text-amber-300/80">
-        {reverify
-          ? "Verify your PAN once more so we can share it with the bureau for a more accurate match on your next report."
-          : "Your details were entered manually. Verifying your PAN confirms your identity and gives the bureau more to match your report on."}
+        {reverify ? t("pan.reverifyText") : t("pan.verifyText")}
       </p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
         <label className="sr-only" htmlFor="profile-pan">PAN</label>
@@ -165,41 +179,42 @@ function VerifyPanCard({ reverify, onVerified }: { reverify: boolean; onVerified
           disabled={!valid || busy}
           className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#216b49] px-5 text-sm font-medium text-white transition hover:bg-[#155438] disabled:cursor-not-allowed disabled:opacity-40 dark:bg-emerald-500 dark:text-[#07130c] dark:hover:bg-emerald-400"
         >
-          {busy ? "Verifying…" : "Verify PAN"}
+          {busy ? t("pan.verifying") : t("pan.submit")}
         </button>
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{error}</p>}
+      {error != null && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{errorText(error)}</p>}
     </form>
   );
 }
 
 export function ProfileSettingsView({ workflow, onUpdated }: ViewProps) {
+  const { t, i18n } = useTranslation("dashboard");
   const profile = workflow?.profile;
   const verified = workflow?.kycStatus === "VERIFIED";
   const badge = verified
-    ? { text: "PAN verified", ok: true }
+    ? { text: t("profile.badge.verified"), ok: true }
     : workflow?.kycStatus === "MANUAL_REVIEW"
-      ? { text: "PAN under review", ok: false }
+      ? { text: t("profile.badge.review"), ok: false }
       : profile?.source === "MANUAL_UNVERIFIED"
-        ? { text: "PAN not verified · entered manually", ok: false }
-        : { text: "PAN not verified", ok: false };
+        ? { text: t("profile.badge.manual"), ok: false }
+        : { text: t("profile.badge.notVerified"), ok: false };
   // Verified before PANs were stored: one re-verify makes it usable for bureau pulls.
   const needsPan = !(verified && workflow?.panOnFile);
   const dob = profile?.dateOfBirth
-    ? new Date(`${profile.dateOfBirth}T00:00:00`).toLocaleDateString("en-IN", { dateStyle: "long" })
+    ? new Date(`${profile.dateOfBirth}T00:00:00`).toLocaleDateString(intlLocale(i18n.language), { dateStyle: "long" })
     : "—";
   const fields: { label: string; value: string; note?: string; mono?: boolean }[] = [
     {
-      label: "Full name",
+      label: t("profile.fullName"),
       value: [profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || "—",
-      note: profile?.verified && profile?.source ? `Verified via ${profile.source}` : undefined,
+      note: profile?.verified && profile?.source ? t("profile.verifiedVia", { source: profile.source }) : undefined,
     },
-    { label: "Email address", value: profile?.email || "Not provided" },
-    { label: "Date of birth", value: dob },
+    { label: t("profile.email"), value: profile?.email || t("profile.notProvided") },
+    { label: t("profile.dateOfBirth"), value: dob },
     {
-      label: "Registered mobile",
+      label: t("profile.mobile"),
       value: workflow?.mobileLast4 ? `+91 •••••• ${workflow.mobileLast4}` : "—",
-      note: workflow?.mobileLast4 ? "Verified by OTP at sign-in" : undefined,
+      note: workflow?.mobileLast4 ? t("profile.mobileNote") : undefined,
       mono: true,
     },
   ];
@@ -208,8 +223,8 @@ export function ProfileSettingsView({ workflow, onUpdated }: ViewProps) {
     <section className="rounded-2xl border border-[#e1e9e4] bg-white p-4 shadow-xs sm:p-6 dark:border-[#162a1f] dark:bg-[#0c1a12]">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eef3f0] pb-4 dark:border-[#16291e]">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold text-[#0c1a13] dark:text-white">Personal details</h2>
-          <p className="mt-0.5 text-sm text-[#63786d] dark:text-[#8ba295]">As held on your Relive account</p>
+          <h2 className="text-base font-semibold text-[#0c1a13] dark:text-white">{t("profile.title")}</h2>
+          <p className="mt-0.5 text-sm text-[#63786d] dark:text-[#8ba295]">{t("profile.subtitle")}</p>
         </div>
         <span
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
@@ -238,11 +253,14 @@ export function ProfileSettingsView({ workflow, onUpdated }: ViewProps) {
       <div className="mt-4 rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 sm:mt-6 dark:border-emerald-900/40 dark:bg-emerald-950/20">
         <div className="flex items-center gap-2">
           <Lock className="size-4 text-emerald-700 dark:text-emerald-300" />
-          <h3 className="text-sm font-semibold text-emerald-950 dark:text-emerald-200">Consent & privacy</h3>
+          <h3 className="text-sm font-semibold text-emerald-950 dark:text-emerald-200">{t("profile.consentTitle")}</h3>
         </div>
         <p className="mt-1.5 text-sm leading-relaxed text-emerald-900/80 dark:text-emerald-300/80">
-          You consented to Relive fetching your credit report from the bureau when you signed up. Read our{" "}
-          <a href="/privacy-policy" className="font-medium underline underline-offset-2">privacy policy</a> for how your data is used and how to withdraw consent.
+          <Trans
+            t={t}
+            i18nKey="profile.consentText"
+            components={{ privacy: <a href="/privacy-policy" className="font-medium underline underline-offset-2" /> }}
+          />
         </p>
       </div>
     </section>

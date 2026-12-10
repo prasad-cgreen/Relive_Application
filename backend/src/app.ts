@@ -7,10 +7,10 @@ import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import {
   agentImportSchema, agentSchema, bureauMobileSchema, changeAdminPasswordSchema, concernSchema, contactSchema, kycSchema, manualProfileSchema, merchantLoginSchema,
-  pamphletSchema, requestOtpSchema, reportRequestSchema, supportRequestSchema, verifyOtpSchema,
+  pamphletSchema, panProfileSchema, requestOtpSchema, reportRequestSchema, supportRequestSchema, verifyOtpSchema,
 } from "@relive/shared";
 import { z, ZodError } from "zod";
-import { env } from "./config/env.js";
+import { env, turnstileOn } from "./config/env.js";
 import { audit, production } from "./database/clients.js";
 import {
   ADMIN_COOKIE, ADMIN_TTL_MS, adminPassword, adminToken, findMerchantSession, findSession, MERCHANT_COOKIE, requireAdmin, requireAuth, requireMerchant,
@@ -19,7 +19,7 @@ import {
 import { decrypt, encrypt, hashMobile, hashOtp, hashPan, hashToken, newToken, samePassword, secureEqual } from "./lib/crypto.js";
 import { HttpError, ProviderError } from "./lib/errors.js";
 import { stepForStage, trackJourney, writeAudit } from "./services/audit.js";
-import { maskPanPhone, panPhoneMatches, providers, type MockScenario } from "./services/providers.js";
+import { maskPanPhone, panPhoneMatches, providers, type BureauInput, type MockScenario } from "./services/providers.js";
 import { getWorkflow } from "./services/workflow.js";
 import {
   agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
@@ -28,7 +28,9 @@ import {
 } from "./services/referral.js";
 import { getCreditOverview } from "./services/credit-score.js";
 import { getDashboardInsight } from "./services/dashboard-insight.js";
+import { getHindiName } from "./services/hindi-name.js";
 import { emailLead } from "./services/lead-email.js";
+import { emailOnboarded } from "./services/onboarding-email.js";
 import { echoedRequestIdentity, extractReportIdentity, matchReportIdentity } from "./services/report-identity.js";
 import { reportPdfLink, saveReportPdf } from "./services/report-pdf.js";
 import { collectionsSummary } from "./services/collections.js";
@@ -247,9 +249,9 @@ function postForm(url: string, form: URLSearchParams, timeoutMs: number, ipv4Onl
   });
 }
 
-/** Cloudflare Turnstile check, so bots cannot trigger billed OTP SMS. Skipped when TURNSTILE_SECRET_KEY is unset. */
+/** Cloudflare Turnstile check, so bots cannot trigger billed OTP SMS. Skipped when off (config/env.ts, turnstileOn). */
 async function assertHuman(token: string | undefined, requestId?: string) {
-  if (!env.TURNSTILE_SECRET_KEY) return;
+  if (!turnstileOn || !env.TURNSTILE_SECRET_KEY) return;
   if (!token) throw new HttpError(400, "CAPTCHA_REQUIRED", "Please wait for the security check to finish, then try again");
   // A token can be checked only once, so the retries share an idempotency key: Cloudflare then answers a
   // repeat of the same check instead of rejecting it as a duplicate.
@@ -364,11 +366,18 @@ app.post("/api/v1/concern", requireAuth, sensitiveLimiter, async (req, res) => {
   res.status(204).end();
 });
 
+// The customer's name in Hindi for the Hindi dashboard ({ name: null } without a profile). Display only.
+app.get("/api/v1/profile/name-hi", requireAuth, async (req, res) => {
+  res.json({ name: await getHindiName(userContext(req)) });
+});
+
 // Personalised dashboard summary (AI). { insight: null } = keep the rule-based summary (AI off, no report, or it failed).
 app.get("/api/v1/credit/insight", requireAuth, async (req, res) => {
   const userId = userContext(req);
   try {
-    const insight = await getDashboardInsight(userId, (metadata) =>
+    // ?lang=hi: written in Hindi for the Hindi dashboard. Anything else: English, as before.
+    const language = req.query.lang === "hi" ? "hi" : "en";
+    const insight = await getDashboardInsight(userId, language, (metadata) =>
       writeAudit({ eventType: "INSIGHT_GENERATED", userRef: userId, status: "SUCCESS", requestId: req.requestId, metadata }));
     res.json({ insight });
   } catch (error) {
@@ -462,6 +471,40 @@ app.post("/api/v1/profile/manual", requireAuth, sensitiveLimiter, async (req, re
   res.json(await getWorkflow(userId));
 });
 
+// Signup step 2: first name, last name and PAN as typed. No NSDL lookup (not billed): the PAN goes to the bureaus with
+// the name and the OTP-verified mobile, and a report naming a different PAN is never shown (POST /credit/report).
+app.post("/api/v1/profile/pan", requireAuth, sensitiveLimiter, async (req, res) => {
+  const userId = userContext(req);
+  const { referral: referralInput, pan, ...name } = panProfileSchema.parse(req.body);
+  const verified = await production.userProfile.findFirst({ where: { userId, source: "NSDL", verified: true }, select: { id: true } });
+  if (verified) {
+    throw new HttpError(409, "PROFILE_VERIFIED", "Your name and date of birth are already verified from your PAN, so they can't be changed here");
+  }
+  const referral = await resolveReferral(userId, referralInput);
+  const panHash = pan ? hashPan(pan) : null;
+  if (panHash) {
+    const linkedElsewhere = await production.kycVerification.findFirst({ where: { panHash, status: "VERIFIED", userId: { not: userId } }, select: { id: true } });
+    if (linkedElsewhere) {
+      throw new HttpError(409, "PAN_ALREADY_LINKED", `This PAN is already registered with another mobile number. Log in with that number, or call customer care on ${SUPPORT_PHONE}`);
+    }
+  }
+  const profile = { ...name, source: "MANUAL_UNVERIFIED" as const, verified: false };
+  await production.$transaction([
+    production.userProfile.upsert({ where: { userId }, create: { userId, ...profile, email: "" }, update: profile }),
+    pan && panHash
+      ? production.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), panEncrypted: encrypt(pan), status: "UNVERIFIED" } })
+      // No PAN this time: a PAN typed earlier is no longer sent to the bureaus (row kept for the audit trail).
+      : production.kycVerification.updateMany({ where: { userId, status: "UNVERIFIED", panEncrypted: { not: null } }, data: { panEncrypted: null } }),
+  ]);
+  const panLast4 = pan?.slice(-4) ?? null;
+  await trackJourney({
+    userRef: userId, eventType: "DETAILS_SAVED", step: "REPORT", outcome: "SUCCESS", requestId: req.requestId,
+    metadata: { source: "MANUAL_UNVERIFIED", panTyped: Boolean(pan), panLast4 }, set: { identitySource: "MANUAL", ...(panLast4 && { panLast4 }) },
+  });
+  await saveReferral(userId, referral, req.requestId);
+  res.json(await getWorkflow(userId));
+});
+
 app.post("/api/v1/kyc/verify", requireAuth, sensitiveLimiter, async (req, res) => {
   const userId = userContext(req);
   const { pan, referral: referralInput } = kycSchema.parse(req.body);
@@ -541,6 +584,19 @@ const DAY_MS = 24 * 60 * 60_000;
 const PAN_ATTEMPTS_PER_DAY = 5; // PAN lookups are billed
 const REPORT_ATTEMPTS_PER_DAY = 3; // each attempt = up to two billed bureau pulls
 
+/**
+ * A customer's dashboard was just made for the first time: email the team (same inbox as "Get help" leads).
+ * Sent after replying: a slow or failing mail server must not hold up or fail the customer's request.
+ */
+function notifyOnboarded(req: Request, userId: string) {
+  emailOnboarded(userId).catch((error: unknown) =>
+    writeAudit({
+      eventType: "ONBOARDING_EMAIL_FAILED", userRef: userId, status: "FAILURE", requestId: req.requestId,
+      metadata: { reason: String(error instanceof Error ? error.message : error).slice(0, 300) },
+    }).catch(() => undefined),
+  );
+}
+
 app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res) => {
   const userId = userContext(req);
   const { idempotencyKey } = reportRequestSchema.parse(req.body);
@@ -577,19 +633,24 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
   if (reportsInFlight.has(userId)) throw new HttpError(409, "REPORT_IN_PROGRESS", "Your report is already being fetched. Please wait", true);
 
   // PAN-verified users: send the verified PAN + DOB too, so the bureau matches on identity, not just name + mobile.
-  // Manual (unverified) details are never sent as identity: they could be someone else's.
-  const verifiedKyc = await production.kycVerification.findFirst({ where: { userId, status: "VERIFIED" }, orderBy: { createdAt: "desc" } });
-  let verifiedPan: string | undefined;
+  // Otherwise the PAN typed at signup (UNVERIFIED), on its own. A hand-typed DOB is never sent as identity.
+  // A typed PAN counts only while it's on file: saving the details again without a PAN clears it (POST /profile/pan).
+  const [verifiedKyc, typedKyc] = await Promise.all([
+    production.kycVerification.findFirst({ where: { userId, status: "VERIFIED" }, orderBy: { createdAt: "desc" } }),
+    production.kycVerification.findFirst({ where: { userId, status: "UNVERIFIED", panEncrypted: { not: null } }, orderBy: { createdAt: "desc" } }),
+  ]);
+  const panKyc = verifiedKyc ?? typedKyc;
+  let pan: string | undefined;
   try {
-    verifiedPan = verifiedKyc?.panEncrypted ? decrypt(verifiedKyc.panEncrypted) : undefined;
+    pan = panKyc?.panEncrypted ? decrypt(panKyc.panEncrypted) : undefined;
   } catch {
-    verifiedPan = undefined; // unreadable (key rotated): fall back to name + mobile; the identity check still applies
+    pan = undefined; // unreadable (key rotated): fall back to name + mobile; the identity check still applies
   }
   const dateOfBirth = profile.dateOfBirth?.toISOString().slice(0, 10) ?? null;
-  const input = {
+  const input: BureauInput = {
     name: `${profile.firstName} ${profile.lastName}`.trim(),
     mobile,
-    ...(verifiedPan && profile.verified && dateOfBirth && { pan: verifiedPan, dob: dateOfBirth }),
+    ...(pan && (verifiedKyc ? profile.verified && dateOfBirth && { pan, dob: dateOfBirth } : { pan })),
   };
   reportsInFlight.add(userId);
   try {
@@ -629,20 +690,29 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
     // (shared phone, recycled number, SIM swap). Mock reports carry no identity and aren't real people.
     // Date of birth is optional: with neither a verified PAN nor a DOB there's nothing to compare, so the
     // report is shown on name + OTP-verified mobile alone (product decision, accepts the recycled-number risk).
-    if (!(pull.raw as { mock?: boolean } | null)?.mock && (verifiedKyc || dateOfBirth)) {
+    // A PAN typed at signup (not NSDL-checked) is compared the same way, but a report with nothing to compare it with
+    // is still shown (name + OTP-verified mobile, as above); one naming a different PAN never is.
+    // ponytail: a typed PAN proves nothing by itself; someone who knows another person's name AND PAN could pull
+    // that person's report with their own mobile. Close it by also requiring the report to list the OTP-verified mobile.
+    if (!(pull.raw as { mock?: boolean } | null)?.mock && (panKyc || dateOfBirth)) {
       const verdict = matchReportIdentity(
         extractReportIdentity(pull.raw),
-        { verifiedPanHash: verifiedKyc?.panHash ?? null, dateOfBirth },
+        { verifiedPanHash: panKyc?.panHash ?? null, dateOfBirth },
         hashPan,
       );
-      if (verdict !== "MATCH") {
+      const typedPanOnly = !verifiedKyc && Boolean(typedKyc);
+      if (typedPanOnly ? verdict === "MISMATCH" : verdict !== "MATCH") {
         // Not saved as this user's report: it may be someone else's. The bureau's answer is still kept with the
         // billed call itself (api_transactions.raw_response), never shown to the user.
         await trackJourney({
           userRef: userId, eventType: "REPORT_IDENTITY_MISMATCH", step: "REPORT", outcome: verdict, requestId: req.requestId, transactionId: idempotencyKey,
-          metadata: { bureau: pull.bureau, panVerified: Boolean(verifiedKyc), mobileLast4: mobile.slice(-4), usingAlternateMobile: Boolean(user.bureauMobileEncrypted) },
+          metadata: { bureau: pull.bureau, panVerified: Boolean(verifiedKyc), panTyped: typedPanOnly, mobileLast4: mobile.slice(-4), usingAlternateMobile: Boolean(user.bureauMobileEncrypted) },
           increment: ["reportAttempts"],
         });
+        if (typedPanOnly) {
+          throw new HttpError(422, "REPORT_PAN_MISMATCH",
+            "The credit report we found doesn't match the PAN you entered, so we can't show it. Check your PAN and name, and try again", false);
+        }
         throw new HttpError(422, "REPORT_IDENTITY_MISMATCH",
           verifiedKyc
             ? "The credit report we received doesn't match your verified PAN, so we can't show it. If this mobile number was recently assigned to you, use the number registered with your bank"
@@ -651,6 +721,7 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
       }
     }
     const { loanCategory, dpdDays, ...report } = pull.report; // both have their own columns
+    const firstDashboard = !(await production.creditReport.findFirst({ where: { userId }, select: { id: true } }));
     const saved = await production.creditReport.create({ data: {
       userId, bureau: pull.bureau, score: report.score, reportJson: report, loanCategory, dpdDays, rawResponse: pull.raw as object,
       providerRef: pull.providerRef, idempotencyKey, status: "CURRENT", expiresAt: new Date(Date.now() + REPORT_TTL_MS),
@@ -667,6 +738,7 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
       increment: ["reportAttempts"], set: { status: "COMPLETED", bureau: pull.bureau },
     });
     res.json(await getWorkflow(userId));
+    if (firstDashboard) notifyOnboarded(req, userId);
   } finally {
     reportsInFlight.delete(userId);
   }
@@ -743,6 +815,7 @@ app.post("/api/v1/credit/no-history", requireAuth, sensitiveLimiter, async (req,
     });
   }
   res.json(await getWorkflow(userId));
+  if (!existing) notifyOnboarded(req, userId);
 });
 
 // The bureau's own PDF of the latest report, as a file. Served from our stored copy: the bureau's link is

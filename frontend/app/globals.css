@@ -193,3 +193,9 @@ html.dark article,
 html.dark section[role="dialog"] { box-shadow: 0 20px 60px rgba(0, 0, 0, 0.38); }
 html.dark section[role="dialog"] { background-color: rgb(13, 13, 15) !important; }
 html.dark ::selection { background: #274d87; color: #ffffff; }
+
+/* Hindi (Devanagari). Phones already carry a Hindi font (Android: Noto Sans Devanagari), so nothing is downloaded.
+   Letter-spacing (tight titles, wide uppercase labels) pulls apart Devanagari's joined letters and vowel marks,
+   so Hindi pages use none; tight line heights clip the marks above and below a line, so headings get more room. */
+html[lang="hi"] body * { letter-spacing: normal !important; }
+html[lang="hi"] :is(h1, h2, h3) { line-height: 1.35; }

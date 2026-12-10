@@ -2,33 +2,36 @@
 
 import { useEffect, useState } from "react";
 import { ArrowRight, Check, CircleCheck, FileSearch, Lock, Phone, ShieldCheck, Users } from "lucide-react";
+import { Trans, useTranslation } from "react-i18next";
 import { SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_TEL } from "../lib/contact";
 import { LiveCards, LiveStrip, type LiveSummary } from "./resolution-impact";
 
-// The landing page's sections (styles: app/landing.css).
+// The landing page's sections (styles: app/landing.css). Text: locales/<language>/landing.ts.
 
-// Same list the backend accepts (CONCERN_OPTIONS in @relive/shared); the answers personalise the dashboard summary.
+// `value` is the list the backend accepts (CONCERN_OPTIONS in @relive/shared), sent as is in either language; the answers
+// personalise the dashboard summary. `label` is only what the chip shows.
 const CONCERNS = [
-  "I am struggling with overdue payments",
-  "I want to explore closing my debts",
-  "My monthly repayments are too high",
-  "Something in my report looks wrong",
-  "I need help speaking to my lenders",
-  "I am not sure where to start",
-];
+  { value: "I am struggling with overdue payments", label: "concerns.overdue" },
+  { value: "I want to explore closing my debts", label: "concerns.closing" },
+  { value: "My monthly repayments are too high", label: "concerns.high" },
+  { value: "Something in my report looks wrong", label: "concerns.wrong" },
+  { value: "I need help speaking to my lenders", label: "concerns.lenders" },
+  { value: "I am not sure where to start", label: "concerns.unsure" },
+] as const;
 // Picking a concern brings its closest story to the front and keeps it there (auto-rotation stops).
 const STORY_FOR_CONCERN = [0, 4, 1, 3, 2, 5];
 
+// Each story's words: slides.<id>.tag / title / accent / body / note.
 const SLIDES = [
-  { src: "/hero/story1.webp", tag: "Repayment difficulty", title: "Income down.", accent: "EMIs unchanged.", body: "Tell us what has changed. Let us help you explore a practical way forward.", note: "Your situation deserves to be heard." },
-  { src: "/hero/story2.webp", tag: "Microfinance & group loans", title: "Group-loan", accent: "instalments getting difficult?", body: "Reduced earnings or a payment problem? Explain it in your own words.", note: "Speak in a language you are comfortable with." },
-  { src: "/hero/story3.webp", tag: "Payment not reflected", title: "Payment made.", accent: "Still overdue?", body: "Get help checking the evidence and asking for your account record to be reviewed.", note: "Start with what does not look right." },
-  { src: "/hero/story4.webp", tag: "Unfamiliar account", title: "Not your loan?", accent: "Why is it on your report?", body: "Let us help verify the account and work out the next step for a dispute.", note: "Checking first. Not jumping to conclusions." },
-  { src: "/hero/story5.webp", tag: "Old-loan settlement", title: "Could not pay then.", accent: "Have some money now?", body: "Explore whether your lender will consider settling your old loan for less.", note: "Settlement requires lender agreement." },
-  { src: "/hero/story6.webp", tag: "New-loan difficulty", title: "New loan", accent: "not getting approved?", body: "Understand the stated reasons and the existing account issues worth reviewing.", note: "A clearer next step, not a loan guarantee." },
-];
+  { src: "/hero/story1.webp", id: "story1" },
+  { src: "/hero/story2.webp", id: "story2" },
+  { src: "/hero/story3.webp", id: "story3" },
+  { src: "/hero/story4.webp", id: "story4" },
+  { src: "/hero/story5.webp", id: "story5" },
+  { src: "/hero/story6.webp", id: "story6" },
+] as const;
 
-const TRUST = ["No impact on your credit score", "About three minutes", "Real people to help"];
+const TRUST = ["trust.noImpact", "trust.threeMinutes", "trust.realPeople"] as const;
 
 const Tick = ({ size = 14 }: { size?: number }) => <Check className="ico" size={size} strokeWidth={3} aria-hidden="true" />;
 
@@ -49,60 +52,61 @@ type HeroProps = {
 export function LandingHero({ concern, onConcern, details, onDetails, onStart, summary }: HeroProps) {
   const [slide, setSlide] = useState(0);
   const [paused, setPaused] = useState(false);
-  const current = SLIDES[slide];
+  const { t } = useTranslation("landing");
+  const current = SLIDES[slide].id;
 
   return (
     <section className="hero">
       <div className="hbg" aria-hidden="true" />
       <div className="glow g1" aria-hidden="true" />
       <div className="glow g2" aria-hidden="true" />
-      <h1 className="vh">Relive helps you understand your debt and find a practical way forward.</h1>
+      <h1 className="vh">{t("tagline")}</h1>
 
       <div className="wrap heroGrid">
         <div className="hl">
           <p className="htag">
             <span className="edot" aria-hidden="true" />
             <span key={slide} className="sx">
-              {current.tag}
+              {t(`slides.${current}.tag`)}
             </span>
           </p>
           {/* Keyed by slide, so each change replays the words' entrance. */}
           <div className="hstack">
             <p key={`t${slide}`} className="ttl dsp sw">
-              {current.title}{" "}
+              {t(`slides.${current}.title`)}{" "}
               <span className="acc">
-                <span className="un">{current.accent}</span>
+                <span className="un">{t(`slides.${current}.accent`)}</span>
               </span>
             </p>
             <p key={`b${slide}`} className="sbody sw dl1">
-              {current.body}
+              {t(`slides.${current}.body`)}
             </p>
             <p key={`n${slide}`} className="snote sw dl2">
               <ShieldCheck className="ico" size={18} aria-hidden="true" />
-              {current.note}
+              {t(`slides.${current}.note`)}
             </p>
           </div>
 
           <div className="qrow">
             <p className="qlab" id="concern-question">
-              What brings you to Relive today?
+              {t("hero.question")}
             </p>
-            <span className="stepB">Step 1 of 3</span>
+            <span className="stepB">{t("hero.step")}</span>
           </div>
           <div className="chips" id="start" role="group" aria-labelledby="concern-question">
             {CONCERNS.map((option, i) => (
               <button
-                key={option}
+                key={option.value}
                 type="button"
-                className={option === concern ? "chip on" : "chip"}
-                aria-pressed={option === concern}
+                className={option.value === concern ? "chip on" : "chip"}
+                aria-pressed={option.value === concern}
                 onClick={() => {
-                  onConcern(option);
+                  onConcern(option.value);
                   setSlide(STORY_FOR_CONCERN[i]);
                 }}
               >
                 <Check className="ico" aria-hidden="true" />
-                {option}
+                {t(option.label)}
               </button>
             ))}
           </div>
@@ -110,7 +114,7 @@ export function LandingHero({ concern, onConcern, details, onDetails, onStart, s
             {concern && (
               <div className="more">
                 <label htmlFor="concern-details" className="talab">
-                  Tell us in your own words <span>Optional</span>
+                  <Trans t={t} i18nKey="hero.detailsLabel" components={{ opt: <span /> }} />
                 </label>
                 <textarea
                   id="concern-details"
@@ -119,14 +123,14 @@ export function LandingHero({ concern, onConcern, details, onDetails, onStart, s
                   maxLength={800}
                   value={details}
                   onChange={(e) => onDetails(e.target.value)}
-                  placeholder="For example: I want to close my debts, but I do not know which lender to approach first."
+                  placeholder={t("hero.detailsPlaceholder")}
                 />
               </div>
             )}
           </div>
           <div className="ctaRow">
             <button type="button" className="btn btnE btnGo" onClick={onStart}>
-              Start My Journey
+              {t("hero.start")}
               <span className="arc">
                 <ArrowRight className="ico" size={18} aria-hidden="true" />
               </span>
@@ -135,7 +139,7 @@ export function LandingHero({ concern, onConcern, details, onDetails, onStart, s
               {TRUST.map((item) => (
                 <li key={item}>
                   <Tick />
-                  {item}
+                  {t(item)}
                 </li>
               ))}
             </ul>
@@ -156,13 +160,13 @@ export function LandingHero({ concern, onConcern, details, onDetails, onStart, s
                 key={story.src}
                 type="button"
                 className={`dk p${position}`}
-                aria-label={`Show story: ${story.tag}`}
+                aria-label={t("hero.showStory", { tag: t(`slides.${story.id}.tag`) })}
                 tabIndex={position >= 2 && position <= 4 ? -1 : undefined}
                 onClick={() => setSlide(i)}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- static files in public/, nothing for next/image to optimise */}
                 <img src={story.src} alt="" width={244} height={286} draggable={false} />
-                <span className="dcap">{story.tag}</span>
+                <span className="dcap">{t(`slides.${story.id}.tag`)}</span>
               </button>
             );
           })}
@@ -175,7 +179,7 @@ export function LandingHero({ concern, onConcern, details, onDetails, onStart, s
                 key={story.src}
                 type="button"
                 className="dotB"
-                aria-label={`Story ${i + 1} of ${SLIDES.length}: ${story.tag}`}
+                aria-label={t("hero.storyDot", { n: i + 1, total: SLIDES.length, tag: t(`slides.${story.id}.tag`) })}
                 aria-current={i === slide || undefined}
                 onClick={() => setSlide(i)}
               >
@@ -197,6 +201,7 @@ export function LandingHero({ concern, onConcern, details, onDetails, onStart, s
 function SortDemo() {
   const [sorted, setSorted] = useState(false);
   const [auto, setAuto] = useState(true); // flips by itself until a button is used
+  const { t } = useTranslation("landing");
   useEffect(() => {
     if (!auto || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = setInterval(() => setSorted((value) => !value), 3600);
@@ -208,30 +213,30 @@ function SortDemo() {
   };
   return (
     <div className="jill">
-      <div className="seg" role="group" aria-label="How your accounts are ordered">
+      <div className="seg" role="group" aria-label={t("sortDemo.label")}>
         <button type="button" className={sorted ? "sg" : "sg on"} aria-pressed={!sorted} onClick={() => choose(false)}>
-          As on your report
+          {t("sortDemo.asOnReport")}
         </button>
         <button type="button" className={sorted ? "sg on" : "sg"} aria-pressed={sorted} onClick={() => choose(true)}>
-          With Relive
+          {t("sortDemo.withRelive")}
         </button>
       </div>
       <div className={sorted ? "rows sorted" : "rows"}>
         <div className="row rA">
-          <span>Personal loan</span>
-          <span className="tag gr">On track</span>
+          <span>{t("sortDemo.personalLoan")}</span>
+          <span className="tag gr">{t("sortDemo.onTrack")}</span>
         </div>
         <div className="row rB">
-          <span>Credit card</span>
-          <span className="tag am">Needs attention first</span>
+          <span>{t("sortDemo.creditCard")}</span>
+          <span className="tag am">{t("sortDemo.attentionFirst")}</span>
         </div>
         <div className="row rC">
-          <span>Group loan</span>
-          <span className="tag gr">On track</span>
+          <span>{t("sortDemo.groupLoan")}</span>
+          <span className="tag gr">{t("sortDemo.onTrack")}</span>
         </div>
         <div className="row rD">
-          <span>Two-wheeler loan</span>
-          <span className="tag am">Needs attention</span>
+          <span>{t("sortDemo.twoWheelerLoan")}</span>
+          <span className="tag am">{t("sortDemo.attention")}</span>
         </div>
       </div>
     </div>
@@ -239,25 +244,27 @@ function SortDemo() {
 }
 
 export function HowItWorks() {
+  const { t } = useTranslation("landing");
   return (
     <section id="how-it-works" className="how">
       <div className="wrap">
         <div className="hhead reveal">
           <div>
             <p className="eyebrow">
-              <span className="edot" aria-hidden="true" />A practical path forward
+              <span className="edot" aria-hidden="true" />
+              {t("how.eyebrow")}
             </p>
-            <h2 className="h2 dsp">How Relive works</h2>
+            <h2 className="h2 dsp">{t("how.title")}</h2>
           </div>
           <div>
             <p className="lead" style={{ margin: 0 }}>
-              From the first worry to a clear next step.
+              {t("how.lead")}
             </p>
             <ul className="nos">
-              {["No passwords", "No unwanted agent calls", "No hidden sign-ups"].map((item) => (
+              {(["how.nos.passwords", "how.nos.agentCalls", "how.nos.signUps"] as const).map((item) => (
                 <li key={item}>
                   <Tick />
-                  {item}
+                  {t(item)}
                 </li>
               ))}
             </ul>
@@ -273,30 +280,32 @@ export function HowItWorks() {
               <span className="jn dsp">1</span>
               <div className="jcard">
                 <div className="jill" aria-hidden="true">
-                  <p className="illT">What brings you to Relive today?</p>
+                  <p className="illT">{t("hero.question")}</p>
                   <p className="mchip">
                     <Tick />
-                    My monthly repayments are too high
+                    {t("concerns.high")}
                   </p>
                   <p className="mchip m2">
-                    <Tick />I want to explore closing my debts
+                    <Tick />
+                    {t("concerns.closing")}
                   </p>
                   <p className="mchip m3">
-                    <Tick />I am not sure where to start
+                    <Tick />
+                    {t("concerns.unsure")}
                   </p>
                   <div className="vline">
                     <span className="vp">
                       <Tick size={13} />
-                      Mobile number verified
+                      {t("how.mobileVerified")}
                     </span>
                     <span className="vp">
                       <Tick size={13} />
-                      PAN verified
+                      {t("how.panVerified")}
                     </span>
                   </div>
                 </div>
-                <h3 className="jt dsp">Tell us what is weighing on you</h3>
-                <p className="jp">Choose your main concern, then verify your mobile number and PAN. It takes about three minutes.</p>
+                <h3 className="jt dsp">{t("how.step1Title")}</h3>
+                <p className="jp">{t("how.step1Text")}</p>
               </div>
             </li>
 
@@ -304,10 +313,8 @@ export function HowItWorks() {
               <span className="jn dsp">2</span>
               <div className="jcard">
                 <SortDemo />
-                <h3 className="jt dsp">See your debt clearly</h3>
-                <p className="jp">
-                  We fetch your credit report with a soft enquiry, so your score is not affected, and arrange your accounts by what needs attention first.
-                </p>
+                <h3 className="jt dsp">{t("how.step2Title")}</h3>
+                <p className="jp">{t("how.step2Text")}</p>
               </div>
             </li>
 
@@ -324,19 +331,19 @@ export function HowItWorks() {
                     </span>
                   </div>
                   <div className="vrow">
-                    <span>Call about this account</span>
+                    <span>{t("how.callAbout")}</span>
                     <span className="ok">
                       <Tick />
-                      Requested
+                      {t("how.requested")}
                     </span>
                   </div>
                   <p className="illF">
                     <Users className="ico" size={16} />
-                    Real people to help
+                    {t("trust.realPeople")}
                   </p>
                 </div>
-                <h3 className="jt dsp">Get help moving forward</h3>
-                <p className="jp">Request a call from the Relive team about any account, and prepare for the conversation with your lender.</p>
+                <h3 className="jt dsp">{t("how.step3Title")}</h3>
+                <p className="jp">{t("how.step3Text")}</p>
               </div>
             </li>
           </ol>
@@ -346,14 +353,16 @@ export function HowItWorks() {
   );
 }
 
+// Each point's words: security.points.<id>.title / text.
 const PRIVACY_POINTS = [
-  { icon: Lock, title: "Encrypted end to end", text: "Your data is encrypted in transit and at rest." },
-  { icon: ShieldCheck, title: "Your consent, every time", text: "We only fetch your report with your explicit, time-stamped consent." },
-  { icon: CircleCheck, title: "Never sold", text: "We do not sell your data to telemarketers or lenders." },
-  { icon: FileSearch, title: "Full audit trail", text: "Every access to your report is logged." },
-];
+  { icon: Lock, id: "encrypted" },
+  { icon: ShieldCheck, id: "consent" },
+  { icon: CircleCheck, id: "neverSold" },
+  { icon: FileSearch, id: "audit" },
+] as const;
 
 export function Security() {
+  const { t } = useTranslation("landing");
   return (
     <section id="security" className="sec">
       <div className="glow g3" aria-hidden="true" />
@@ -361,11 +370,11 @@ export function Security() {
         <div className="reveal">
           <p className="eyebrow lt">
             <span className="edot" aria-hidden="true" />
-            Security &amp; privacy
+            {t("security.eyebrow")}
           </p>
-          <h2 className="h2 lt dsp">Your financial privacy is non-negotiable</h2>
+          <h2 className="h2 lt dsp">{t("security.title")}</h2>
           <p className="lead lt" style={{ maxWidth: 460 }}>
-            Debt is personal. Your report and what you tell us are used only to help you, and only with your permission.
+            {t("security.lead")}
           </p>
           <div className="lockW" aria-hidden="true">
             <span className="lring" />
@@ -375,14 +384,14 @@ export function Security() {
           </div>
         </div>
         <ul className="gcards">
-          {PRIVACY_POINTS.map(({ icon: Icon, title, text }) => (
-            <li key={title} className="reveal">
+          {PRIVACY_POINTS.map(({ icon: Icon, id }) => (
+            <li key={id} className="reveal">
               <div className="gcard">
                 <span className="gtile">
                   <Icon className="ico" size={22} aria-hidden="true" />
                 </span>
-                <h3 className="gh dsp">{title}</h3>
-                <p className="gp">{text}</p>
+                <h3 className="gh dsp">{t(`security.points.${id}.title`)}</h3>
+                <p className="gp">{t(`security.points.${id}.text`)}</p>
               </div>
             </li>
           ))}
@@ -393,6 +402,7 @@ export function Security() {
 }
 
 export function FinalCta() {
+  const { t } = useTranslation("landing");
   return (
     <section className="fin">
       <span className="orb o1" aria-hidden="true" />
@@ -413,20 +423,20 @@ export function FinalCta() {
         <ellipse className="mdot" cx="38.5" cy="42" rx="11.5" ry="12" fill="#e0a22b" opacity="0.75" />
       </svg>
       <div className="wrap reveal">
-        <p className="eyebrow finE">One step at a time</p>
+        <p className="eyebrow finE">{t("final.eyebrow")}</p>
         <p className="finT dsp">
-          You do not have to decide which lender to pay first today. <strong>Start by understanding your situation.</strong>
+          <Trans t={t} i18nKey="final.text" components={{ strong: <strong /> }} />
         </p>
         <div className="finRow">
           <a className="btn btnD" href="#start">
-            Let&rsquo;s get started
+            {t("final.cta")}
             <ArrowRight className="ico arw" size={18} aria-hidden="true" />
           </a>
           <ul className="trustD">
             {TRUST.slice(0, 2).map((item) => (
               <li key={item}>
                 <Tick size={15} />
-                {item}
+                {t(item)}
               </li>
             ))}
           </ul>
@@ -437,6 +447,7 @@ export function FinalCta() {
 }
 
 export function LandingFooter() {
+  const { t } = useTranslation("landing");
   return (
     <footer className="foot">
       <div className="wrap footIn">
@@ -444,7 +455,7 @@ export function LandingFooter() {
           <div style={{ maxWidth: 380 }}>
             {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing for next/image to optimise */}
             <img src="/relive-logo.svg" alt="Relive" width={105} height={30} className="flogo" />
-            <p className="ftxt">Relive helps you understand your debt and find a practical way forward.</p>
+            <p className="ftxt">{t("tagline")}</p>
             <p className="fcon">
               <a className="fcl" href={`mailto:${SUPPORT_EMAIL}`}>
                 {SUPPORT_EMAIL}
@@ -454,24 +465,24 @@ export function LandingFooter() {
               </a>
             </p>
           </div>
-          <nav className="fnav" aria-label="Footer">
+          <nav className="fnav" aria-label={t("footer.navLabel")}>
             <a className="fl0" href="#how-it-works">
-              How it works
+              {t("footer.howItWorks")}
             </a>
             <a className="fl0" href="#security">
-              Security
+              {t("footer.security")}
             </a>
             <a className="fl0" href="/privacy-policy" target="_blank" rel="noopener noreferrer">
-              Privacy Policy
+              {t("footer.privacy")}
             </a>
             <a className="fl0" href="/terms-conditions" target="_blank" rel="noopener noreferrer">
-              Terms of Service
+              {t("footer.terms")}
             </a>
           </nav>
         </div>
         <div className="fbot">
-          <p>© 2026 Relive Inc. All rights reserved.</p>
-          <p>Relive does not guarantee a settlement, reduced dues or a score increase. Any arrangement needs your lender&rsquo;s approval.</p>
+          <p>{t("footer.copyright")}</p>
+          <p>{t("footer.disclaimer")}</p>
         </div>
       </div>
     </footer>

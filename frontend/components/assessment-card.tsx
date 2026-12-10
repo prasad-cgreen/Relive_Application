@@ -1,18 +1,21 @@
 "use client";
 
 import { ChevronRight, Info, Sparkles } from "lucide-react";
+import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { intlLocale } from "../lib/i18n";
 import type { AccountItem } from "./accounts-table";
 import { formatDay } from "./score-hero";
 
 type Summary = { creditUtilization?: number | null; enquiriesLast6Months?: number | null } | undefined;
 
 const rupees = (value: number) => `₹${value.toLocaleString("en-IN")}`;
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const B = ({ children }: { children: ReactNode }) => <strong className="font-semibold text-[#183b2f] dark:text-white">{children}</strong>;
+// children is filled in by <Trans> (the <b> tags in locales/<language>/dashboard.ts).
+const B = ({ children }: { children?: ReactNode }) => <strong className="font-semibold text-[#183b2f] dark:text-white">{children}</strong>;
 
 /** Plain-language reading of the report. Rule-based: every sentence comes straight from reported numbers. */
-export function buildAssessment(accounts: AccountItem[], summary: Summary) {
+export function buildAssessment(accounts: AccountItem[], summary: Summary, t: TFunction<"dashboard">) {
   const overdue = accounts.filter((a) => (a.pastDue ?? 0) > 0);
   const pastDue = overdue.reduce((total, a) => total + (a.pastDue ?? 0), 0);
   const lateOnRecord = accounts.filter((a) => (a.history ?? []).some((m) => m.status === "late"));
@@ -26,46 +29,55 @@ export function buildAssessment(accounts: AccountItem[], summary: Summary) {
     const max = Math.max(...delays);
     return {
       tone: "attention" as const,
-      title: "Your overdue debt needs a clear resolution plan.",
+      title: t("assessment.attention.title"),
       body: [
         <>
-          Your report shows <B>{plural(overdue.length, "overdue account")}</B> with <B>{rupees(pastDue)} past due</B>.
+          <Trans t={t} i18nKey="assessment.attention.overdue" count={overdue.length} values={{ amount: rupees(pastDue) }} components={{ b: <B /> }} />
           {delays.length > 0 && (
             <>
-              {" "}The latest reported {delays.length === 1 || min === max ? "delay is" : "delays range from"}{" "}
-              <B>{min === max ? `${max} days` : `${min} to ${max} days`}</B>.
+              {" "}
+              {/* One delay, or all the same length: "delay is N days"; otherwise "delays range from N to M days" */}
+              {min === max ? (
+                <Trans t={t} i18nKey="assessment.attention.delay" values={{ days: max }} components={{ b: <B /> }} />
+              ) : (
+                <Trans t={t} i18nKey="assessment.attention.delayRange" values={{ min, max }} components={{ b: <B /> }} />
+              )}
             </>
           )}
         </>,
-        <>Start by confirming current dues and what you can manage. Then explore lender discussions and resolution options, one account at a time.</>,
+        <>{t("assessment.attention.plan")}</>,
       ],
-      action: "View overdue accounts",
+      action: t("assessment.attention.action"),
     };
   }
 
   if (lateOnRecord.length > 0) {
     return {
       tone: "watch" as const,
-      title: "Nothing is overdue, but past delays are still on record.",
+      title: t("assessment.watch.title"),
       body: [
         <>
-          <B>{plural(lateOnRecord.length, "account")}</B> {lateOnRecord.length === 1 ? "shows" : "show"} late payments in the reported history. No amount is overdue today.
+          <Trans t={t} i18nKey="assessment.watch.late" count={lateOnRecord.length} components={{ b: <B /> }} />
         </>,
-        <>Keep every account on time. The impact of older delays fades as on-time months build up.</>,
+        <>{t("assessment.watch.advice")}</>,
       ],
-      action: "View accounts with late payments",
+      action: t("assessment.watch.action"),
     };
   }
 
   const tips: ReactNode[] = [];
-  if (utilisation != null && utilisation > 30) tips.push(<>Your card utilisation is <B>{utilisation}%</B>. Bringing it under 30% can lift your score.</>);
-  if (enquiries != null && enquiries > 3) tips.push(<>You have <B>{plural(enquiries, "enquiry")}</B> in 6 months. Spacing out new applications protects your score.</>);
+  if (utilisation != null && utilisation > 30) {
+    tips.push(<Trans t={t} i18nKey="assessment.good.utilisation" values={{ percent: utilisation }} components={{ b: <B /> }} />);
+  }
+  if (enquiries != null && enquiries > 3) {
+    tips.push(<Trans t={t} i18nKey="assessment.good.enquiries" count={enquiries} components={{ b: <B /> }} />);
+  }
   return {
     tone: "good" as const,
-    title: "Your accounts are in good standing.",
+    title: t("assessment.good.title"),
     body: [
-      <>No overdue amounts or late payments are reported across your <B>{plural(accounts.length, "account")}</B>.</>,
-      ...(tips.length ? tips : [<>Keep paying on time and using a small share of your card limits to stay here.</>]),
+      <Trans key="clean" t={t} i18nKey="assessment.good.clean" count={accounts.length} components={{ b: <B /> }} />,
+      ...(tips.length ? tips : [<>{t("assessment.good.keepGoing")}</>]),
     ],
     action: null,
   };
@@ -90,8 +102,9 @@ interface AssessmentCardProps {
 }
 
 export function AssessmentCard({ accounts, summary, bureau, retrievedAt, insight, personalizing, firstName, onViewAccounts }: AssessmentCardProps) {
+  const { t, i18n } = useTranslation("dashboard");
   // Tone and the accounts link stay rule-based (straight from the numbers); the words come from the AI when available.
-  const rules = buildAssessment(accounts, summary);
+  const rules = buildAssessment(accounts, summary, t);
   const { action, tone } = rules;
   const title = insight?.title ?? rules.title;
   const body: ReactNode[] = insight?.insights ?? rules.body;
@@ -108,7 +121,7 @@ export function AssessmentCard({ accounts, summary, bureau, retrievedAt, insight
           <span className="grid size-8 place-items-center rounded-lg bg-white/70 text-[#216b49] dark:bg-emerald-950 dark:text-emerald-400">
             <Sparkles className="size-4" aria-hidden="true" />
           </span>
-          Relive assessment
+          {t("assessment.label")}
         </p>
         <span
           className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
@@ -119,15 +132,15 @@ export function AssessmentCard({ accounts, summary, bureau, retrievedAt, insight
                 : "bg-white/70 text-[#216b49] dark:bg-emerald-500/15 dark:text-emerald-300"
           }`}
         >
-          {insight ? "Personalised for you" : generating ? "Personalising…" : "Initial review"}
+          {insight ? t("assessment.personalised") : generating ? t("assessment.personalising") : t("assessment.initial")}
         </span>
       </div>
 
-      {name && <p className="mt-5 text-base font-medium text-[#216b49] dark:text-emerald-300">Hi, {name}</p>}
+      {name && <p className="mt-5 text-base font-medium text-[#216b49] dark:text-emerald-300">{t("assessment.hi", { name })}</p>}
 
       {generating ? (
         // Text skeleton in the shape of the assessment: title, paragraph, next steps
-        <div role="status" aria-label="Generating your personalised insights" className={`${name ? "mt-3" : "mt-5"} animate-pulse motion-reduce:animate-none`}>
+        <div role="status" aria-label={t("assessment.generating")} className={`${name ? "mt-3" : "mt-5"} animate-pulse motion-reduce:animate-none`}>
           <div className="max-w-lg space-y-2.5">
             <div className={`h-7 w-full ${BONE}`} />
             <div className={`h-7 w-3/5 ${BONE}`} />
@@ -159,7 +172,7 @@ export function AssessmentCard({ accounts, summary, bureau, retrievedAt, insight
 
         {steps.length > 0 && (
           <div className="mt-5 max-w-xl">
-            <p className="text-xs font-semibold uppercase tracking-[1px] text-[#183b2f] dark:text-emerald-300">Your next steps</p>
+            <p className="text-xs font-semibold uppercase tracking-[1px] text-[#183b2f] dark:text-emerald-300">{t("assessment.nextSteps")}</p>
             <ol className="mt-2 space-y-2 text-sm leading-relaxed text-[#465a50] dark:text-[#a0b8ab]">
               {steps.map((step, i) => (
                 <li key={i} className="flex gap-2.5">
@@ -190,8 +203,9 @@ export function AssessmentCard({ accounts, summary, bureau, retrievedAt, insight
       <div className="mt-auto pt-6">
         <p className="flex items-start gap-2 border-t border-[#d5e3c8] pt-4 text-xs text-[#63776b] dark:border-[#1a3827] dark:text-[#8ba295]">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          Based on your {bureau} report{retrievedAt ? ` from ${formatDay(retrievedAt)}` : ""}
-          {insight ? " and what you told us, summarised with AI" : ""}. Current balances and lender terms are not yet confirmed.
+          {retrievedAt
+            ? t(insight ? "assessment.footer.datedAi" : "assessment.footer.dated", { bureau, date: formatDay(retrievedAt, true, intlLocale(i18n.language)) })
+            : t(insight ? "assessment.footer.ai" : "assessment.footer.base", { bureau })}
         </p>
       </div>
     </section>

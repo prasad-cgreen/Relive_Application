@@ -46,6 +46,7 @@ enum KycStatus {
   VERIFIED
   FAILED
   MANUAL_REVIEW
+  UNVERIFIED // typed by the user on the signup form, not looked up with NSDL; sent to the bureaus as typed
 }
 
 /// Expiry is not a status: a CURRENT report past expires_at is expired.
@@ -279,6 +280,11 @@ model UserProfile {
   verified    Boolean       @default(false)
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // The name in Hindi (Devanagari) for the Hindi dashboard, written once by AI. nameHiSource is the English
+  // "first|last" it was written from: when the name is edited they no longer match and it is written again.
+  firstNameHi  String?      @map("first_name_hi")
+  lastNameHi   String?      @map("last_name_hi")
+  nameHiSource String?      @map("name_hi_source")
   user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_profiles")
@@ -339,7 +345,7 @@ model KycVerification {
   userId        String    @map("user_id") @db.Uuid
   panHash       String    @map("pan_hash")
   panLast4      String    @map("pan_last4")
-  panEncrypted  String?   @map("pan_encrypted") // AES-256-GCM, VERIFIED rows only: bureau pulls send the verified PAN
+  panEncrypted  String?   @map("pan_encrypted") // AES-256-GCM, VERIFIED and UNVERIFIED rows: bureau pulls send it
   // What NSDL answered, kept on the lookup itself so it survives later profile edits. Set whenever NSDL returned a
   // record (VERIFIED and MANUAL_REVIEW). On MANUAL_REVIEW the PAN may be someone else's: for staff review only.
   nameOnPan     String?   @map("name_on_pan")

@@ -1,6 +1,8 @@
 "use client";
 
+import type { TFunction } from "i18next";
 import { ArrowDown, CalendarClock, CreditCard, Layers, Search, ShieldCheck } from "lucide-react";
+import { Trans, useTranslation } from "react-i18next";
 
 export type Rating = "Excellent" | "Good" | "Fair" | "Poor" | "N/A";
 
@@ -23,7 +25,12 @@ type Summary = {
   lateMonths?: { upTo30: number; upTo60: number; over60: number };
 };
 
-export const ageText = (months: number) => (months < 12 ? `${months} mo` : `${Math.floor(months / 12)}y ${months % 12}m`);
+/** Display labels (keys in locales/<language>/report.ts) for a rating and an impact; the values themselves stay English. */
+export const RATING_LABEL = { Excellent: "rating.excellent", Good: "rating.good", Fair: "rating.fair", Poor: "rating.poor", "N/A": "rating.na" } as const satisfies Record<Rating, string>;
+export const IMPACT_LABEL = { High: "impact.high", Medium: "impact.medium", Low: "impact.low" } as const satisfies Record<Factor["impact"], string>;
+
+export const ageText = (months: number, t: TFunction<"report">) =>
+  months < 12 ? t("age.months", { count: months }) : t("age.yearsMonths", { years: Math.floor(months / 12), months: months % 12 });
 
 // Relive's guidance bands, not bureau-published cut-offs.
 const band = (value: number, [excellent, good, fair]: number[], higherIsBetter = true): Rating => {
@@ -31,7 +38,10 @@ const band = (value: number, [excellent, good, fair]: number[], higherIsBetter =
   return ok(excellent) ? "Excellent" : ok(good) ? "Good" : ok(fair) ? "Fair" : "Poor";
 };
 
-export function buildFactors(summary: Summary | undefined, accounts: { type: string }[]): Factor[] {
+/** name, value and desc come out in t's language; key, impact and rating stay the English values the code compares. */
+export function buildFactors(
+  summary: Summary | undefined, accounts: { type: string }[], t: TFunction<"report">, typeName: (type: string) => string = (type) => type,
+): Factor[] {
   const s = summary ?? {};
   const onTime = s.onTimePayments;
   const util = s.creditUtilization;
@@ -43,53 +53,53 @@ export function buildFactors(summary: Summary | undefined, accounts: { type: str
   return [
     {
       key: "payment",
-      name: "Payment history",
+      name: t("paymentHistory"),
       impact: "High",
       value: onTime == null ? "—" : `${onTime}%`,
       rating: onTime == null ? "N/A" : band(onTime, [100, 98, 90]),
       pct: onTime ?? null,
       // lateMonths counts each account once per late month, so these are late payments, not calendar months.
-      desc: late === 0 ? "No late payments on record. Keep paying every EMI and card bill on time." : `${late} late payment${late === 1 ? "" : "s"} on record. Late payments hurt your score the most.`,
+      desc: late === 0 ? t("factors.payment.noLate") : t("factors.payment.late", { count: late }),
       icon: ShieldCheck,
     },
     {
       key: "utilization",
-      name: "Credit card utilisation",
+      name: t("factors.utilization.name"),
       impact: "High",
       value: util == null ? "—" : `${util}%`,
       rating: util == null ? "N/A" : band(util, [10, 30, 50], false),
       pct: util == null ? null : Math.max(0, 100 - util),
-      desc: util == null ? "No active credit cards are reported." : "Share of your card limits in use. Keeping it under 30% is ideal.",
+      desc: util == null ? t("factors.utilization.none") : t("factors.utilization.desc"),
       icon: CreditCard,
     },
     {
       key: "age",
-      name: "Credit age",
+      name: t("factors.age.name"),
       impact: "Medium",
-      value: age == null ? "—" : ageText(age),
+      value: age == null ? "—" : ageText(age, t),
       rating: age == null ? "N/A" : band(age, [96, 60, 24]),
       pct: age == null ? null : Math.min(100, Math.round((age / 120) * 100)),
-      desc: age == null ? "No account opening dates were reported." : "Average age of your active accounts. Older accounts build trust, so avoid closing them.",
+      desc: age == null ? t("factors.age.none") : t("factors.age.desc"),
       icon: CalendarClock,
     },
     {
       key: "enquiries",
-      name: "Credit enquiries",
+      name: t("factors.enquiries.name"),
       impact: "Medium",
       value: enq == null ? "—" : String(enq),
       rating: enq == null ? "N/A" : band(enq, [0, 2, 4], false),
       pct: enq == null ? null : Math.max(0, 100 - enq * 20),
-      desc: enq == null ? "Your report did not include enquiry counts." : "Loan and card applications in the last 6 months. Space out new applications.",
+      desc: enq == null ? t("factors.enquiries.none") : t("factors.enquiries.desc"),
       icon: Search,
     },
     {
       key: "mix",
-      name: "Credit mix",
+      name: t("factors.mix.name"),
       impact: "Low",
-      value: types.length ? `${types.length} type${types.length === 1 ? "" : "s"}` : "—",
+      value: types.length ? t("factors.mix.types", { count: types.length }) : "—",
       rating: types.length ? band(types.length, [3, 2, 1]) : "N/A",
       pct: types.length ? Math.min(100, types.length * 33) : null,
-      desc: types.length ? types.join(", ") : "No credit accounts are reported.",
+      desc: types.length ? types.map(typeName).join(", ") : t("noCreditAccounts"),
       icon: Layers,
     },
   ];
@@ -114,6 +124,7 @@ export const focusFactor = (factors: Factor[]) =>
 
 /** One card per factor: value, rating, a bar (100 = best) and what it means. */
 export function ScoreFactorGrid({ factors }: { factors: Factor[] }) {
+  const { t } = useTranslation("report");
   return (
     <ul className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
       {factors.map((f) => {
@@ -126,11 +137,11 @@ export function ScoreFactorGrid({ factors }: { factors: Factor[] }) {
                 <Icon className="size-4" />
               </span>
               <p className="min-w-0 flex-1 truncate text-sm font-medium text-[#3d5246] dark:text-[#b0c8bb]">{f.name}</p>
-              <span className="shrink-0 rounded-full border border-[#e1e9e4] px-2 py-0.5 text-[11px] text-[#6b7f74] dark:border-[#1a3827] dark:text-[#8ba295]">{f.impact} impact</span>
+              <span className="shrink-0 rounded-full border border-[#e1e9e4] px-2 py-0.5 text-[11px] text-[#6b7f74] dark:border-[#1a3827] dark:text-[#8ba295]">{t(IMPACT_LABEL[f.impact])}</span>
             </div>
             <div className="mt-3 flex items-center gap-2">
               <span className="text-2xl font-semibold tracking-tight tabular-nums text-[#0c1a13] dark:text-white">{f.value}</span>
-              <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${style.chip}`}>{f.rating}</span>
+              <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${style.chip}`}>{t(RATING_LABEL[f.rating])}</span>
             </div>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#eef3f0] dark:bg-white/5">
               <div className={`animate-grow-x h-full rounded-full ${style.bar}`} style={{ width: `${f.pct ?? 0}%` }} />
@@ -138,7 +149,7 @@ export function ScoreFactorGrid({ factors }: { factors: Factor[] }) {
             <p className="mt-2.5 text-[13px] leading-relaxed text-[#60756a] sm:text-sm dark:text-[#8ba295]">{f.desc}</p>
             {/* Each factor has a detail section on the Credit Analysis page with id factor-<key> */}
             <a href={`#factor-${f.key}`} className="mt-auto inline-flex w-fit items-center gap-1 pt-3 text-sm font-medium text-[#216b49] hover:underline dark:text-emerald-400">
-              See details<span className="sr-only"> on {f.name.toLowerCase()}</span>
+              <Trans t={t} i18nKey="factors.seeDetails" values={{ name: f.name.toLowerCase() }} components={{ sr: <span className="sr-only" /> }} />
               <ArrowDown className="size-3.5" aria-hidden="true" />
             </a>
           </li>

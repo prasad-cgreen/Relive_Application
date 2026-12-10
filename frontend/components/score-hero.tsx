@@ -1,10 +1,13 @@
 "use client";
 
 import { ArrowDownRight, ArrowUpRight, CalendarClock, FileText, RefreshCw } from "lucide-react";
-import { CreditScoreGauge, type ScoreBand } from "./credit-score-gauge";
+import { Trans, useTranslation } from "react-i18next";
+import { intlLocale } from "../lib/i18n";
+import { CreditScoreGauge, useBandLabel, type ScoreBand } from "./credit-score-gauge";
 
-export const formatDay = (iso: string, withYear = true) =>
-  new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", ...(withYear && { year: "numeric" }) });
+/** e.g. "8 Dec 2026"; pass intlLocale(i18n.language) as locale for the user's language (Hindi month names, digits 0-9). */
+export const formatDay = (iso: string, withYear = true, locale = "en-IN") =>
+  new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short", ...(withYear && { year: "numeric" }) });
 
 interface ScoreHeroProps {
   score: number;
@@ -25,6 +28,9 @@ interface ScoreHeroProps {
 /** The score meter on a dark brand surface; sits beside the assessment card on the overview. */
 export function ScoreHero({ score, min, max, bands, category, delta, bureau, retrievedAt, expiresAt, current, refreshing, onRefresh, onViewReport }: ScoreHeroProps) {
   // The backend reuses a current report until it expires, so refreshing before then changes nothing.
+  const { t, i18n } = useTranslation("report");
+  const bandLabel = useBandLabel();
+  const locale = intlLocale(i18n.language);
   const locked = current && !!expiresAt;
   const next = bands.find((band) => band.min > score);
 
@@ -35,10 +41,10 @@ export function ScoreHero({ score, min, max, bands, category, delta, bureau, ret
       {/* Top bar */}
       <div className="relative flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-4 sm:px-8">
         <div className="min-w-0">
-          <p className="text-sm font-semibold">Your credit score</p>
+          <p className="text-sm font-semibold">{t("hero.title")}</p>
           <p className="text-xs text-white/55">
             {bureau}
-            {retrievedAt && ` · Updated ${formatDay(retrievedAt)}`}
+            {retrievedAt && ` · ${t("hero.updated", { date: formatDay(retrievedAt, true, locale) })}`}
           </p>
         </div>
         <span
@@ -47,7 +53,7 @@ export function ScoreHero({ score, min, max, bands, category, delta, bureau, ret
           }`}
         >
           <span className={`size-1.5 rounded-full ${current ? "bg-emerald-400" : "bg-amber-400"}`} />
-          {current ? "Up to date" : "Refresh needed"}
+          {current ? t("hero.upToDate") : t("hero.refreshNeeded")}
         </span>
       </div>
 
@@ -61,16 +67,14 @@ export function ScoreHero({ score, min, max, bands, category, delta, bureau, ret
             {delta != null && delta !== 0 && (
               <span className={`inline-flex items-center gap-0.5 font-medium ${delta > 0 ? "text-emerald-300" : "text-rose-300"}`}>
                 {delta > 0 ? <ArrowUpRight className="size-4" /> : <ArrowDownRight className="size-4" />}
-                {Math.abs(delta)} pts since last report
+                {t("hero.sinceLast", { points: Math.abs(delta) })}
               </span>
             )}
             <span className="text-white/60">
               {next ? (
-                <>
-                  <span className="font-semibold text-white">{next.min - score} pts</span> to {next.label}
-                </>
+                <Trans t={t} i18nKey="hero.toNextBand" values={{ points: next.min - score, band: bandLabel(next) }} components={{ b: <span className="font-semibold text-white" /> }} />
               ) : (
-                "Top score band"
+                t("hero.topBand")
               )}
             </span>
           </div>
@@ -85,12 +89,12 @@ export function ScoreHero({ score, min, max, bands, category, delta, bureau, ret
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#fff] px-4 py-2.5 text-sm font-semibold text-[#0b2416] transition hover:bg-emerald-50"
             >
               <FileText className="size-4" />
-              View full report
+              {t("hero.viewReport")}
             </button>
             {locked ? (
               <p className="inline-flex items-center justify-center gap-2 text-xs text-white/55">
                 <CalendarClock className="size-4 shrink-0" />
-                Next score update on {formatDay(expiresAt!)}
+                {t("hero.nextUpdate", { date: formatDay(expiresAt!, true, locale) })}
               </p>
             ) : (
               <button
@@ -100,7 +104,7 @@ export function ScoreHero({ score, min, max, bands, category, delta, bureau, ret
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/10 disabled:opacity-60"
               >
                 <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
-                {refreshing ? "Updating…" : "Refresh score"}
+                {refreshing ? t("hero.updating") : t("hero.refresh")}
               </button>
             )}
           </div>
