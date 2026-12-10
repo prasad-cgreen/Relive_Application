@@ -1,12 +1,24 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { I18nProvider } from "../components/i18n-provider";
 import { ThemeProvider } from "../components/theme-provider";
+import { DEFAULT_LANGUAGE, isLanguage, LANGUAGE_COOKIE, loadMessages, type Language } from "../lib/i18n";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "Relive | Understand your credit health",
-  description: "A clear, secure way to understand your Experian credit score and report.",
-  icons: { icon: "/relive-symbol.svg", shortcut: "/relive-symbol.svg" },
-};
+/** The visitor's chosen language (cookie set by the language toggle), or English. */
+async function currentLanguage(): Promise<Language> {
+  const chosen = (await cookies()).get(LANGUAGE_COOKIE)?.value;
+  return isLanguage(chosen) ? chosen : DEFAULT_LANGUAGE;
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { common } = await loadMessages(await currentLanguage());
+  return {
+    title: common.meta.title,
+    description: common.meta.description,
+    icons: { icon: "/relive-symbol.svg", shortcut: "/relive-symbol.svg" },
+  };
+}
 
 // Runs before the landing page paints, hiding it while the page works out where the visitor should be:
 //  - a visitor who reached the dashboard before (see lib/session.ts), while it checks the session, so Back from
@@ -21,9 +33,12 @@ const authCheckScript = `try{if(location.pathname==="/"&&(/[?&]login=/.test(loca
 const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID ?? "";
 const googleTagScript = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());`;
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // Rendered in the chosen language from the first paint (no English flash), with only that language's text sent.
+  const language = await currentLanguage();
+  const messages = await loadMessages(language);
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={language} suppressHydrationWarning>
       <body className="antialiased">
         {GTM_ID && (
           <>
@@ -32,7 +47,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </>
         )}
         <script dangerouslySetInnerHTML={{ __html: authCheckScript }} />
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <I18nProvider language={language} messages={messages}>
+            {children}
+          </I18nProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -35,6 +35,9 @@ export type UserProfileMinAggregateOutputType = {
   verified: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
+  firstNameHi: string | null
+  lastNameHi: string | null
+  nameHiSource: string | null
 }
 
 export type UserProfileMaxAggregateOutputType = {
@@ -48,6 +51,9 @@ export type UserProfileMaxAggregateOutputType = {
   verified: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
+  firstNameHi: string | null
+  lastNameHi: string | null
+  nameHiSource: string | null
 }
 
 export type UserProfileCountAggregateOutputType = {
@@ -61,6 +67,9 @@ export type UserProfileCountAggregateOutputType = {
   verified: number
   createdAt: number
   updatedAt: number
+  firstNameHi: number
+  lastNameHi: number
+  nameHiSource: number
   _all: number
 }
 
@@ -76,6 +85,9 @@ export type UserProfileMinAggregateInputType = {
   verified?: true
   createdAt?: true
   updatedAt?: true
+  firstNameHi?: true
+  lastNameHi?: true
+  nameHiSource?: true
 }
 
 export type UserProfileMaxAggregateInputType = {
@@ -89,6 +101,9 @@ export type UserProfileMaxAggregateInputType = {
   verified?: true
   createdAt?: true
   updatedAt?: true
+  firstNameHi?: true
+  lastNameHi?: true
+  nameHiSource?: true
 }
 
 export type UserProfileCountAggregateInputType = {
@@ -102,6 +117,9 @@ export type UserProfileCountAggregateInputType = {
   verified?: true
   createdAt?: true
   updatedAt?: true
+  firstNameHi?: true
+  lastNameHi?: true
+  nameHiSource?: true
   _all?: true
 }
 
@@ -188,6 +206,9 @@ export type UserProfileGroupByOutputType = {
   verified: boolean
   createdAt: Date
   updatedAt: Date
+  firstNameHi: string | null
+  lastNameHi: string | null
+  nameHiSource: string | null
   _count: UserProfileCountAggregateOutputType | null
   _min: UserProfileMinAggregateOutputType | null
   _max: UserProfileMaxAggregateOutputType | null
@@ -222,6 +243,9 @@ export type UserProfileWhereInput = {
   verified?: Prisma.BoolFilter<"UserProfile"> | boolean
   createdAt?: Prisma.DateTimeFilter<"UserProfile"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"UserProfile"> | Date | string
+  firstNameHi?: Prisma.StringNullableFilter<"UserProfile"> | string | null
+  lastNameHi?: Prisma.StringNullableFilter<"UserProfile"> | string | null
+  nameHiSource?: Prisma.StringNullableFilter<"UserProfile"> | string | null
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
 }
 
@@ -236,6 +260,9 @@ export type UserProfileOrderByWithRelationInput = {
   verified?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  firstNameHi?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastNameHi?: Prisma.SortOrderInput | Prisma.SortOrder
+  nameHiSource?: Prisma.SortOrderInput | Prisma.SortOrder
   user?: Prisma.UserOrderByWithRelationInput
 }
 
@@ -253,6 +280,9 @@ export type UserProfileWhereUniqueInput = Prisma.AtLeast<{
   verified?: Prisma.BoolFilter<"UserProfile"> | boolean
   createdAt?: Prisma.DateTimeFilter<"UserProfile"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"UserProfile"> | Date | string
+  firstNameHi?: Prisma.StringNullableFilter<"UserProfile"> | string | null
+  lastNameHi?: Prisma.StringNullableFilter<"UserProfile"> | string | null
+  nameHiSource?: Prisma.StringNullableFilter<"UserProfile"> | string | null
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
 }, "id" | "userId">
 
@@ -267,6 +297,9 @@ export type UserProfileOrderByWithAggregationInput = {
   verified?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  firstNameHi?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastNameHi?: Prisma.SortOrderInput | Prisma.SortOrder
+  nameHiSource?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.UserProfileCountOrderByAggregateInput
   _max?: Prisma.UserProfileMaxOrderByAggregateInput
   _min?: Prisma.UserProfileMinOrderByAggregateInput
@@ -286,6 +319,9 @@ export type UserProfileScalarWhereWithAggregatesInput = {
   verified?: Prisma.BoolWithAggregatesFilter<"UserProfile"> | boolean
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"UserProfile"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"UserProfile"> | Date | string
+  firstNameHi?: Prisma.StringNullableWithAggregatesFilter<"UserProfile"> | string | null
+  lastNameHi?: Prisma.StringNullableWithAggregatesFilter<"UserProfile"> | string | null
+  nameHiSource?: Prisma.StringNullableWithAggregatesFilter<"UserProfile"> | string | null
 }
 
 export type UserProfileCreateInput = {
@@ -298,6 +334,9 @@ export type UserProfileCreateInput = {
   verified?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
+  firstNameHi?: string | null
+  lastNameHi?: string | null
+  nameHiSource?: string | null
   user: Prisma.UserCreateNestedOneWithoutProfileInput
 }
 
@@ -312,6 +351,9 @@ export type UserProfileUncheckedCreateInput = {
   verified?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
+  firstNameHi?: string | null
+  lastNameHi?: string | null
+  nameHiSource?: string | null
 }
 
 export type UserProfileUpdateInput = {
@@ -324,6 +366,9 @@ export type UserProfileUpdateInput = {
   verified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  firstNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameHiSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   user?: Prisma.UserUpdateOneRequiredWithoutProfileNestedInput
 }
 
@@ -338,6 +383,9 @@ export type UserProfileUncheckedUpdateInput = {
   verified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  firstNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameHiSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type UserProfileCreateManyInput = {
@@ -351,6 +399,9 @@ export type UserProfileCreateManyInput = {
   verified?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
+  firstNameHi?: string | null
+  lastNameHi?: string | null
+  nameHiSource?: string | null
 }
 
 export type UserProfileUpdateManyMutationInput = {
@@ -363,6 +414,9 @@ export type UserProfileUpdateManyMutationInput = {
   verified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  firstNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameHiSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type UserProfileUncheckedUpdateManyInput = {
@@ -376,6 +430,9 @@ export type UserProfileUncheckedUpdateManyInput = {
   verified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  firstNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameHiSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type UserProfileNullableScalarRelationFilter = {
@@ -394,6 +451,9 @@ export type UserProfileCountOrderByAggregateInput = {
   verified?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  firstNameHi?: Prisma.SortOrder
+  lastNameHi?: Prisma.SortOrder
+  nameHiSource?: Prisma.SortOrder
 }
 
 export type UserProfileMaxOrderByAggregateInput = {
@@ -407,6 +467,9 @@ export type UserProfileMaxOrderByAggregateInput = {
   verified?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  firstNameHi?: Prisma.SortOrder
+  lastNameHi?: Prisma.SortOrder
+  nameHiSource?: Prisma.SortOrder
 }
 
 export type UserProfileMinOrderByAggregateInput = {
@@ -420,6 +483,9 @@ export type UserProfileMinOrderByAggregateInput = {
   verified?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  firstNameHi?: Prisma.SortOrder
+  lastNameHi?: Prisma.SortOrder
+  nameHiSource?: Prisma.SortOrder
 }
 
 export type UserProfileCreateNestedOneWithoutUserInput = {
@@ -468,6 +534,9 @@ export type UserProfileCreateWithoutUserInput = {
   verified?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
+  firstNameHi?: string | null
+  lastNameHi?: string | null
+  nameHiSource?: string | null
 }
 
 export type UserProfileUncheckedCreateWithoutUserInput = {
@@ -480,6 +549,9 @@ export type UserProfileUncheckedCreateWithoutUserInput = {
   verified?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
+  firstNameHi?: string | null
+  lastNameHi?: string | null
+  nameHiSource?: string | null
 }
 
 export type UserProfileCreateOrConnectWithoutUserInput = {
@@ -508,6 +580,9 @@ export type UserProfileUpdateWithoutUserInput = {
   verified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  firstNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameHiSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 export type UserProfileUncheckedUpdateWithoutUserInput = {
@@ -520,6 +595,9 @@ export type UserProfileUncheckedUpdateWithoutUserInput = {
   verified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  firstNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastNameHi?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  nameHiSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
 
@@ -535,6 +613,9 @@ export type UserProfileSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   verified?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  firstNameHi?: boolean
+  lastNameHi?: boolean
+  nameHiSource?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["userProfile"]>
 
@@ -549,6 +630,9 @@ export type UserProfileSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   verified?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  firstNameHi?: boolean
+  lastNameHi?: boolean
+  nameHiSource?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["userProfile"]>
 
@@ -563,6 +647,9 @@ export type UserProfileSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   verified?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  firstNameHi?: boolean
+  lastNameHi?: boolean
+  nameHiSource?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["userProfile"]>
 
@@ -577,9 +664,12 @@ export type UserProfileSelectScalar = {
   verified?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  firstNameHi?: boolean
+  lastNameHi?: boolean
+  nameHiSource?: boolean
 }
 
-export type UserProfileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "firstName" | "lastName" | "email" | "dateOfBirth" | "source" | "verified" | "createdAt" | "updatedAt", ExtArgs["result"]["userProfile"]>
+export type UserProfileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "firstName" | "lastName" | "email" | "dateOfBirth" | "source" | "verified" | "createdAt" | "updatedAt" | "firstNameHi" | "lastNameHi" | "nameHiSource", ExtArgs["result"]["userProfile"]>
 export type UserProfileInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }
@@ -606,6 +696,9 @@ export type $UserProfilePayload<ExtArgs extends runtime.Types.Extensions.Interna
     verified: boolean
     createdAt: Date
     updatedAt: Date
+    firstNameHi: string | null
+    lastNameHi: string | null
+    nameHiSource: string | null
   }, ExtArgs["result"]["userProfile"]>
   composites: {}
 }
@@ -1040,6 +1133,9 @@ export interface UserProfileFieldRefs {
   readonly verified: Prisma.FieldRef<"UserProfile", 'Boolean'>
   readonly createdAt: Prisma.FieldRef<"UserProfile", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"UserProfile", 'DateTime'>
+  readonly firstNameHi: Prisma.FieldRef<"UserProfile", 'String'>
+  readonly lastNameHi: Prisma.FieldRef<"UserProfile", 'String'>
+  readonly nameHiSource: Prisma.FieldRef<"UserProfile", 'String'>
 }
     
 

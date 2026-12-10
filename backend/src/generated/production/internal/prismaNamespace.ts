@@ -2013,7 +2013,10 @@ export const UserProfileScalarFieldEnum = {
   source: 'source',
   verified: 'verified',
   createdAt: 'createdAt',
-  updatedAt: 'updatedAt'
+  updatedAt: 'updatedAt',
+  firstNameHi: 'firstNameHi',
+  lastNameHi: 'lastNameHi',
+  nameHiSource: 'nameHiSource'
 } as const
 
 export type UserProfileScalarFieldEnum = (typeof UserProfileScalarFieldEnum)[keyof typeof UserProfileScalarFieldEnum]

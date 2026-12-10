@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
+import type { TFunction } from "i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { api } from "../lib/api";
+import { intlLocale } from "../lib/i18n";
 
 /** POS resolved in a period, and the accounts it came from. */
 type PeriodTotal = { pos: number; accounts: number };
@@ -29,12 +32,12 @@ function financialYear(now: Date) {
 export const money = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
 const shortMoney = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : money(n));
 
-function timeAgo(at: string, now: Date) {
+function timeAgo(at: string, now: Date, t: TFunction<"landing">, language: string) {
   const minutes = Math.floor((now.getTime() - new Date(at).getTime()) / 60_000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
-  return new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  if (minutes < 1) return t("live.justNow");
+  if (minutes < 60) return t("live.minutesAgo", { minutes });
+  if (minutes < 24 * 60) return t("live.hoursAgo", { hours: Math.floor(minutes / 60) });
+  return new Date(at).toLocaleDateString(intlLocale(language), { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 }
 
 /** The live figures, refreshed every 15 s. A failed refresh keeps the last figures on screen. */
@@ -111,6 +114,7 @@ function Odometer({ text, ready }: { text: string; ready: boolean }) {
 
 function TodayCard({ today }: { today: PeriodTotal | null | undefined }) {
   const rise = useRises(today?.pos);
+  const { t } = useTranslation("landing");
   // The counter shows the figure at zero first, then rolls up to it.
   const hasFigure = today != null;
   const [ready, setReady] = useState(false);
@@ -124,7 +128,7 @@ function TodayCard({ today }: { today: PeriodTotal | null | undefined }) {
     <div className="fl fl2">
       <p className="plabel">
         <span className="ldot" aria-hidden="true" />
-        POS resolved today
+        {t("live.todayLabel")}
       </p>
       {/* Re-mounted (key) on each rise, so the "+₹" floats up every time. */}
       {rise.rises > 0 && (
@@ -132,16 +136,17 @@ function TodayCard({ today }: { today: PeriodTotal | null | undefined }) {
           +{money(rise.added)}
         </span>
       )}
-      <p className="vh">{text} POS resolved today</p>
+      <p className="vh">{t("live.todayScreenReader", { amount: text })}</p>
       <Odometer text={text} ready={ready} />
       <p className="psub">
-        <strong>{today ? today.accounts.toLocaleString("en-IN") : "—"}</strong> {today?.accounts === 1 ? "account" : "accounts"}
+        <strong>{today ? today.accounts.toLocaleString("en-IN") : "—"}</strong> {t("live.accounts", { count: today?.accounts ?? 0 })}
       </p>
     </div>
   );
 }
 
-const waiting = (summary: LiveSummary) => (summary === undefined ? "Loading live resolutions…" : "Live resolutions will appear here shortly.");
+/** The note shown until figures arrive (a landing.ts key). */
+const waiting = (summary: LiveSummary) => (summary === undefined ? "live.loading" : "live.soon");
 
 /**
  * The two cards floating on the hero's picture deck: the latest resolution and the POS resolved today. Always shown, like the strip:
@@ -149,6 +154,7 @@ const waiting = (summary: LiveSummary) => (summary === undefined ? "Loading live
  */
 export function LiveCards({ summary }: { summary: LiveSummary }) {
   const last = summary?.feed[0];
+  const { t, i18n } = useTranslation("landing");
   return (
     <>
       <div className="fl fl1">
@@ -159,18 +165,23 @@ export function LiveCards({ summary }: { summary: LiveSummary }) {
           // Re-mounted (key) for each new resolution, so it pops in.
           <div key={resolutionKey(last)} className="sx" style={{ minWidth: 0 }}>
             <p className="fl1t">
-              <strong>{last.maskedName ?? "A customer"}</strong> resolved <strong>{money(last.pos)}</strong> POS
+              <Trans
+                t={t}
+                i18nKey="live.cardResolved"
+                values={{ name: last.maskedName ?? t("live.aCustomer"), amount: money(last.pos) }}
+                components={{ strong: <strong /> }}
+              />
             </p>
             <p className="fl1s">
-              {last.product} · {timeAgo(last.resolvedAt, new Date())}
+              {last.product} · {timeAgo(last.resolvedAt, new Date(), t, i18n.language)}
             </p>
           </div>
         ) : (
           <div style={{ minWidth: 0 }}>
             <p className="fl1t">
-              <strong>Latest resolution</strong>
+              <strong>{t("live.latest")}</strong>
             </p>
-            <p className="fl1s">{waiting(summary)}</p>
+            <p className="fl1s">{t(waiting(summary))}</p>
           </div>
         )}
         <span className="ldot fdot" aria-hidden="true" />
@@ -199,11 +210,13 @@ export function LiveStrip({ summary }: { summary: LiveSummary }) {
   const feed = summary?.feed ?? [];
   // The feed is short (a few rows): repeat it so one copy outruns the strip, then twice for a seamless loop.
   const copy = feed.length ? Array.from({ length: Math.ceil(8 / feed.length) }, () => feed).flat() : [];
+  const { t } = useTranslation("landing");
+  // Keyed by period, not label, so switching language doesn't re-mount the counters.
   const stats = [
-    ["Today", summary?.totals.today],
-    ["This month", summary?.totals.month],
-    [financialYear(new Date()), summary?.totals.year],
-    ["Till date", summary?.totals.all],
+    ["today", t("live.today"), summary?.totals.today],
+    ["month", t("live.thisMonth"), summary?.totals.month],
+    ["year", financialYear(new Date()), summary?.totals.year],
+    ["all", t("live.tillDate"), summary?.totals.all],
   ] as const;
 
   return (
@@ -211,11 +224,11 @@ export function LiveStrip({ summary }: { summary: LiveSummary }) {
       <div className="wrap stripIn">
         <p className="live">
           <span className="ldot" aria-hidden="true" />
-          Resolution in action · Live
+          {t("live.title")}
         </p>
         <div className="sfix">
-          {stats.map(([label, total]) => (
-            <Stat key={label} label={label} total={total} />
+          {stats.map(([period, label, total]) => (
+            <Stat key={period} label={label} total={total} />
           ))}
         </div>
         {copy.length ? (
@@ -224,20 +237,18 @@ export function LiveStrip({ summary }: { summary: LiveSummary }) {
               {[...copy, ...copy].map((row, i) => (
                 <span key={i} className="tkt">
                   <span className="tav">{row.maskedName?.[0] ?? <Check size={13} strokeWidth={3} />}</span>
-                  {row.maskedName ? (
-                    <>
-                      <strong>{row.maskedName}</strong> resolved
-                    </>
-                  ) : (
-                    "Resolved"
-                  )}{" "}
-                  <span className="amt">{money(row.pos)}</span> POS · {row.product}
+                  <Trans
+                    t={t}
+                    i18nKey={row.maskedName ? "live.tickerNamed" : "live.tickerAnonymous"}
+                    values={{ name: row.maskedName, amount: money(row.pos), product: row.product }}
+                    components={{ strong: <strong />, amt: <span className="amt" /> }}
+                  />
                 </span>
               ))}
             </div>
           </div>
         ) : (
-          <p className="lnote">{waiting(summary)}</p>
+          <p className="lnote">{t(waiting(summary))}</p>
         )}
       </div>
     </div>

@@ -146,7 +146,7 @@ const sections: LegalSection[] = [
 export default function TermsPage() {
   return (
     <LegalPage
-      title="Terms of Use"
+      document="terms"
       icon={FileCheck2}
       intro="Please read these Terms carefully. They explain what Relive does, what you agree to when you use it, and how to reach us."
       sections={sections}

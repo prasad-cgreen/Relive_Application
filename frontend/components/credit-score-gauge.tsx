@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 export type ScoreBand = {
   key: string;
@@ -10,6 +11,22 @@ export type ScoreBand = {
   max: number;
   color: string;
 };
+
+// The backend's band keys (backend/src/services/credit-score.ts).
+const BAND_LABEL = {
+  POOR: "band.POOR",
+  FAIR: "band.FAIR",
+  GOOD: "band.GOOD",
+  VERY_GOOD: "band.VERY_GOOD",
+  EXCELLENT: "band.EXCELLENT",
+} as const;
+
+/** A score band's name in the current language, found by its key; a band we don't know keeps the backend's label. */
+export function useBandLabel() {
+  const { t } = useTranslation("report");
+  return (band: { key?: string; label: string }) =>
+    band.key && Object.prototype.hasOwnProperty.call(BAND_LABEL, band.key) ? t(BAND_LABEL[band.key as keyof typeof BAND_LABEL]) : band.label;
+}
 
 type CreditScoreGaugeProps = {
   score: number | null;
@@ -57,6 +74,8 @@ export function CreditScoreGauge({
   delta = null,
   inverted = false,
 }: CreditScoreGaugeProps) {
+  const { t } = useTranslation("report");
+  const bandLabel = useBandLabel();
   const safeMin = min ?? 300;
   const safeMax = max ?? 900;
   const targetPct = score == null || safeMax <= safeMin ? 0 : clamp((score - safeMin) / (safeMax - safeMin), 0, 1);
@@ -219,7 +238,7 @@ export function CreditScoreGauge({
                   textAnchor="middle"
                   className="fill-white text-[10px] font-bold tracking-tight dark:fill-emerald-950"
                 >
-                  {delta > 0 ? `▲ +${delta}` : `▼ ${delta}`} pts
+                  {delta > 0 ? `▲ +${delta}` : `▼ ${delta}`} {t("gauge.pts")}
                 </text>
               </g>
             </g>
@@ -246,7 +265,7 @@ export function CreditScoreGauge({
                   style={{ backgroundColor: `${category.color}18`, color: category.color }}
                 >
                   <span className="size-1.5 rounded-full" style={{ backgroundColor: category.color }} />
-                  {category.label}
+                  {bandLabel(category)}
                 </span>
               )}
             </>
@@ -262,7 +281,7 @@ export function CreditScoreGauge({
           className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0d1f17] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#163327] disabled:opacity-60 sm:w-auto dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
         >
           <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
-          {refreshing ? "Updating score…" : "Update credit score"}
+          {refreshing ? t("gauge.updating") : t("gauge.update")}
         </button>
       )}
     </div>

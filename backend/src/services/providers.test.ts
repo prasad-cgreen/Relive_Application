@@ -3,7 +3,21 @@ import { describe, expect, it } from "vitest";
 // Pure parsing helpers: no database needed, so give env.ts placeholder URLs before importing.
 process.env.DATABASE_URL ??= "postgresql://test@localhost/test";
 process.env.DATABASE_URL_UNPOOLED ??= "postgresql://test@localhost/test";
-const { normalizeDob, panToProfile, otpSmsText, smartpingResult, normalizePanPhone, panPhoneMatches, maskPanPhone } = await import("./providers.js");
+const { normalizeDob, panToProfile, otpSmsText, smartpingResult, normalizePanPhone, panPhoneMatches, maskPanPhone, bureauRequestFields } = await import("./providers.js");
+
+describe("IndiConnect bureau request fields", () => {
+  const person = { name: "Prasad Nikam", mobile: "9604451908" };
+  it("CRIF gets mobile, name and the PAN as panNumber", () => {
+    expect(bureauRequestFields("CRIF", { ...person, pan: "BXTPN1262L" })).toEqual({ ...person, panNumber: "BXTPN1262L" });
+  });
+  it("Experian is unchanged: the PAN as pan, dob when given", () => {
+    expect(bureauRequestFields("EXPERIAN", { ...person, pan: "BXTPN1262L", dob: "1990-01-01" })).toEqual({ ...person, pan: "BXTPN1262L", dob: "1990-01-01" });
+  });
+  it("no PAN: name + mobile only, for both bureaus", () => {
+    expect(bureauRequestFields("CRIF", person)).toEqual(person);
+    expect(bureauRequestFields("EXPERIAN", person)).toEqual(person);
+  });
+});
 
 describe("PAN record mobile vs the OTP-verified mobile", () => {
   const login = "9100953181";

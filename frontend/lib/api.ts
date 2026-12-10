@@ -13,6 +13,12 @@ export function apiErrorCode(error: unknown): string | undefined {
   return axios.isAxiosError(error) ? error.response?.data?.error?.code : undefined;
 }
 
+/** Values that came with the error (e.g. attemptsRemaining, mobileLast4), used to fill in translated messages. */
+export function apiErrorDetails(error: unknown): Record<string, unknown> | undefined {
+  const details = axios.isAxiosError(error) ? error.response?.data?.error?.details : undefined;
+  return details && typeof details === "object" ? details : undefined;
+}
+
 export function apiRetryAfter(error: unknown): number | undefined {
   return axios.isAxiosError(error) ? error.response?.data?.error?.details?.retryAfterSeconds : undefined;
 }

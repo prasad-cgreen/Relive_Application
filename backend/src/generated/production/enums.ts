@@ -63,7 +63,8 @@ export type OtpStatus = (typeof OtpStatus)[keyof typeof OtpStatus]
 export const KycStatus = {
   VERIFIED: 'VERIFIED',
   FAILED: 'FAILED',
-  MANUAL_REVIEW: 'MANUAL_REVIEW'
+  MANUAL_REVIEW: 'MANUAL_REVIEW',
+  UNVERIFIED: 'UNVERIFIED'
 } as const
 
 export type KycStatus = (typeof KycStatus)[keyof typeof KycStatus]

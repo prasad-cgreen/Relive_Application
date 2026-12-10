@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 
-export const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
+// NEXT_PUBLIC_TURNSTILE_ENABLED=false switches the check off on a developer's machine (the API reads the same switch).
+// Production builds ignore it: there the API always demands the check.
+const switchedOff = process.env.NEXT_PUBLIC_TURNSTILE_ENABLED === "false" && process.env.NODE_ENV !== "production";
+export const TURNSTILE_SITE_KEY = switchedOff ? "" : (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "");
 
 export type CaptchaState = { token: string; failed: boolean };
 

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import OpenAI from "openai";
+import { accountTypeHi, lenderNameHi } from "@relive/shared";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { production } from "../database/clients.js";
@@ -36,14 +37,27 @@ const INSIGHT_JSON_SCHEMA = {
 
 const rupees = (value: number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
 
+export type InsightLanguage = "en" | "hi";
+
+/**
+ * Added after the prompt file for the Hindi dashboard, so the prompt file itself stays one English text.
+ * Lender names and account types in report_facts are already in Hindi (shared/src/lender-name.ts), the same as the dashboard shows them.
+ */
+export const HINDI_INSTRUCTIONS = `Language: the customer reads Hindi and may not read English. Write the title, the paragraph and every recommendation in simple, everyday Hindi in Devanagari script, the way people in villages and small towns speak: short sentences and common words (लोन, किस्त, बकाया, क्रेडिट कार्ड, स्कोर, बैंक), no difficult or formal Hindi. This replaces the instruction to write in English; every other rule still applies.
+- Write lender names and account types exactly as they appear in report_facts.
+- Keep rupee amounts and other numbers as digits, exactly as given (for example ₹17,499).
+- Address the customer as "आप".
+- Call the "Get help" option "मदद लें", which is its name on the Hindi dashboard.
+- The customer may have written in English or Hindi: answer in Hindi either way.`;
+
 /** What the model sees of the report: figures only. No names, PAN, mobile or account numbers. */
-export function buildReportFacts(report: NormalizedReport, bureau: string, retrievedAt: Date) {
+export function buildReportFacts(report: NormalizedReport, bureau: string, retrievedAt: Date, language: InsightLanguage = "en") {
   const s = report.summary;
   const accounts = report.accounts.map((account) => {
     const late = account.history.filter((month) => month.daysPastDue > 0);
     return {
-      type: account.type,
-      lender: account.lender,
+      type: language === "hi" ? accountTypeHi(account.type) : account.type,
+      lender: language === "hi" ? lenderNameHi(account.lender) : account.lender,
       status: account.status,
       outstanding_balance: rupees(account.balance),
       overdue_amount: rupees(account.pastDue),
@@ -97,7 +111,7 @@ export function renderPrompt(template: string, input: PromptInputs) {
 }
 
 let client: OpenAI | null = null;
-const openai = () => (client ??= new OpenAI({ apiKey: env.OPENAI_API_KEY, timeout: 90_000, maxRetries: 1 }));
+export const openai = () => (client ??= new OpenAI({ apiKey: env.OPENAI_API_KEY, timeout: 90_000, maxRetries: 1 }));
 
 export const insightsEnabled = () => Boolean(env.OPENAI_API_KEY);
 
@@ -124,13 +138,13 @@ async function generate(prompt: string) {
 
 const inFlight = new Map<string, Promise<DashboardInsightContent>>();
 
-type GeneratedMeta = { model: string; concerns: number; hasText: boolean; input: number; output: number };
+type GeneratedMeta = { model: string; language: InsightLanguage; concerns: number; hasText: boolean; input: number; output: number };
 
 /**
  * The personalised summary for the user's latest report, or null when AI summaries are off or there is no report.
  * Throws when generation fails; the dashboard then keeps the rule-based summary.
  */
-export async function getDashboardInsight(userId: string, onGenerated?: (meta: GeneratedMeta) => Promise<void>) {
+export async function getDashboardInsight(userId: string, language: InsightLanguage, onGenerated?: (meta: GeneratedMeta) => Promise<void>) {
   if (!insightsEnabled()) return null;
   const [report, concern, template] = await Promise.all([
     production.creditReport.findFirst({ where: { userId, status: { not: "NO_RECORD" } }, orderBy: { retrievedAt: "desc" } }),
@@ -148,7 +162,9 @@ export async function getDashboardInsight(userId: string, onGenerated?: (meta: G
   }
 
   const model = env.OPENAI_MODEL;
-  const inputHash = createHash("sha256").update(JSON.stringify([template, model, selected_concern, customer_text])).digest("hex");
+  // English keeps its original key, so summaries already written stay cached; Hindi is cached separately.
+  const keyParts = [template, model, selected_concern, customer_text, ...(language === "hi" ? ["hi"] : [])];
+  const inputHash = createHash("sha256").update(JSON.stringify(keyParts)).digest("hex");
   const cached = await production.dashboardInsight.findUnique({ where: { reportId_inputHash: { reportId: report.id, inputHash } } });
   if (cached) return cached.content as DashboardInsightContent;
 
@@ -156,14 +172,17 @@ export async function getDashboardInsight(userId: string, onGenerated?: (meta: G
   const pending = inFlight.get(key);
   if (pending) return pending;
   const job = (async () => {
-    const facts = buildReportFacts(report.reportJson as NormalizedReport, report.bureau, report.retrievedAt);
-    const { content, usage } = await generate(renderPrompt(template, { selected_concern, customer_text, facts }));
+    const facts = buildReportFacts(report.reportJson as NormalizedReport, report.bureau, report.retrievedAt, language);
+    const prompt = renderPrompt(template, { selected_concern, customer_text, facts });
+    const { content, usage } = await generate(language === "hi" ? `${prompt}
+
+${HINDI_INSTRUCTIONS}` : prompt);
     await production.dashboardInsight.upsert({
       where: { reportId_inputHash: { reportId: report.id, inputHash } },
       create: { reportId: report.id, inputHash, content, model },
       update: {},
     });
-    await onGenerated?.({ model, concerns: selected_concern.length, hasText: Boolean(customer_text), ...usage });
+    await onGenerated?.({ model, language, concerns: selected_concern.length, hasText: Boolean(customer_text), ...usage });
     return content;
   })();
   inFlight.set(key, job);

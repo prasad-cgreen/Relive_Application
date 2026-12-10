@@ -43,6 +43,9 @@ const schema = z.object({
   SMTP_URL: z.string().url().optional(),
   // Cloudflare Turnstile: stops bots from triggering (billed) OTP SMS. Unset = no check (local dev, tests).
   TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
+  // One switch for the check, website and API together: "false" in frontend/.env.local (also read here) turns it off
+  // on a developer's machine. Ignored in production, where the check always runs.
+  NEXT_PUBLIC_TURNSTILE_ENABLED: z.enum(["true", "false"]).optional(),
   // OpenAI key for the personalised dashboard summary (prompt: prompts/dashboard-summary.md). Unset = rule-based summary.
   OPENAI_API_KEY: z.string().min(1).optional(),
   OPENAI_MODEL: z.string().min(1).default("gpt-5.4-mini"),
@@ -85,6 +88,9 @@ const schema = z.object({
 
 // Blank lines like `INDICONNECT_SERVICE_KEY=` in .env mean "not set", not "empty value".
 export const env = schema.parse(Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== "")));
+
+/** Whether OTP requests must carry a Cloudflare Turnstile token. */
+export const turnstileOn = Boolean(env.TURNSTILE_SECRET_KEY) && (env.NODE_ENV === "production" || env.NEXT_PUBLIC_TURNSTILE_ENABLED !== "false");
 
 export function databaseUrl(database = "neondb", pooled = true) {
   if (database === "relive_audit") {

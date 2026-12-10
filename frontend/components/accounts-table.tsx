@@ -1,8 +1,11 @@
 "use client";
 
+import type { TFunction } from "i18next";
 import { ArrowRight, ChevronDown, FileSearch, ShieldCheck } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
-import { PaymentHistoryGrid, type HistoryMonth } from "./payment-history-grid";
+import { useTranslation } from "react-i18next";
+import { MONTH_NAMES, PaymentHistoryGrid, type HistoryMonth } from "./payment-history-grid";
+import { useAccountType, useLenderName } from "../lib/lender-name";
 
 /** One account exactly as normalized from the bureau report. Missing fields are shown as "—". */
 export interface AccountItem {
@@ -29,11 +32,12 @@ interface AccountsTableProps {
   onGetHelp?: (account: AccountItem) => void;
 }
 
-const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const formatDate = (iso?: string) => {
+const formatDate = (t: TFunction<"report">, iso?: string) => {
   const match = iso?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return match ? `${match[3]} ${MONTH_NAMES[Number(match[2]) - 1]} ${match[1]}` : "—";
+  return match ? `${match[3]} ${t(MONTH_NAMES[Number(match[2]) - 1])} ${match[1]}` : "—";
 };
+// The backend normalizes account status to "Active" / "Closed"; any other value is shown as reported.
+const STATUS_LABEL: Record<string, "status.active" | "status.closed"> = { Active: "status.active", Closed: "status.closed" };
 export const rupees = (value?: number) => (value == null ? "—" : `₹${value.toLocaleString("en-IN")}`);
 /** Overdue now, or any month reported late. */
 export const isNegative = (account: AccountItem) => (account.pastDue ?? 0) > 0 || (account.history ?? []).some((month) => month.status === "late");
@@ -57,6 +61,7 @@ export function LenderAvatar({ name }: { name: string }) {
 
 /** Credit cards only: how much of the limit is in use. */
 function CardUsage({ account }: { account: AccountItem }) {
+  const { t } = useTranslation("report");
   if (!/card/i.test(account.type) || !account.creditLimit) return null;
   const pct = Math.min(100, Math.round((account.balance / account.creditLimit) * 100));
   return (
@@ -64,12 +69,16 @@ function CardUsage({ account }: { account: AccountItem }) {
       <div className="h-1 w-16 overflow-hidden rounded-full bg-[#e8eee9] dark:bg-white/10">
         <div className={`h-full rounded-full ${pct <= 30 ? "bg-emerald-500" : pct <= 50 ? "bg-amber-500" : "bg-rose-500"}`} style={{ width: `${pct}%` }} />
       </div>
-      <span className="text-[11px] tabular-nums text-[#6b7f74] dark:text-[#8ba295]">{pct}% used</span>
+      <span className="text-[11px] tabular-nums text-[#6b7f74] dark:text-[#8ba295]">{t("pctUsed", { pct })}</span>
     </div>
   );
 }
 
 export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defaultFilter = "all", focus = null, onGetHelp }: AccountsTableProps) {
+  const { t } = useTranslation("report");
+  const lenderName = useLenderName();
+  const typeName = useAccountType();
+  const statusText = (status: string) => (Object.prototype.hasOwnProperty.call(STATUS_LABEL, status) ? t(STATUS_LABEL[status]) : status);
   const accounts = [...reported].sort(byPriority);
   const [activeTab, setActiveTab] = useState<"negative" | "all" | "enquiries">(defaultFilter);
   const [expanded, setExpanded] = useState<AccountItem | null>(focus ?? accounts[0] ?? null);
@@ -110,18 +119,18 @@ export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defa
             : "bg-[#f1f5f2] text-[#55695d] dark:bg-white/5 dark:text-[#9bb2a5]"
       }`}
     >
-      {(account.pastDue ?? 0) > 0 ? `Overdue ${rupees(account.pastDue)}` : account.status}
+      {(account.pastDue ?? 0) > 0 ? t("accounts.overdue", { amount: rupees(account.pastDue) }) : statusText(account.status)}
     </span>
   );
 
   const latePill = (account: AccountItem) =>
-    isNegative(account) && !(account.pastDue ?? 0) && <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400">Late payments</span>;
+    isNegative(account) && !(account.pastDue ?? 0) && <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400">{t("latePayments")}</span>;
 
   const historyPanel = (account: AccountItem) => (
     <>
     <PaymentHistoryGrid
-      title={account.lender}
-      subtitle={`${account.type} • ${account.accountNumber || "—"} • Opened ${formatDate(account.openDate)} • ${account.status}`}
+      title={lenderName(account.lender)}
+      subtitle={t("accounts.subtitle", { type: typeName(account.type), number: account.accountNumber || "—", date: formatDate(t, account.openDate), status: statusText(account.status) })}
       history={account.history ?? []}
       onTimePercent={
         account.history?.length
@@ -138,15 +147,15 @@ export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defa
     {onGetHelp && (
       <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#d5e3c8] bg-[#edf3e6] p-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1a3827] dark:bg-[#0c1a12]">
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-[#183b2f] dark:text-white">Need help with this account?</p>
-          <p className="mt-0.5 text-xs text-[#4f6358] dark:text-[#8ba295]">Talk to the Relive team about your options with {account.lender}.</p>
+          <p className="text-sm font-semibold text-[#183b2f] dark:text-white">{t("accounts.helpTitle")}</p>
+          <p className="mt-0.5 text-xs text-[#4f6358] dark:text-[#8ba295]">{t("accounts.helpText", { lender: lenderName(account.lender) })}</p>
         </div>
         <button
           type="button"
           onClick={() => onGetHelp(account)}
           className="group inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#216b49] px-4 text-sm font-semibold text-white transition hover:bg-[#155438] dark:bg-emerald-500 dark:text-[#07130c] dark:hover:bg-emerald-400"
         >
-          Get help with this account
+          {t("accounts.helpButton")}
           <ArrowRight className="size-4 transition group-hover:translate-x-0.5" aria-hidden="true" />
         </button>
       </div>
@@ -157,18 +166,18 @@ export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defa
   return (
     <div className="space-y-4">
       <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
-        {tab("all", "All", accounts.length, "bg-emerald-500")}
-        {tab("negative", "Negative", negativeAccounts.length, "bg-rose-500")}
-        {tab("enquiries", "Enquiries", enquiries ?? "—", "bg-amber-500")}
+        {tab("all", t("accounts.tabAll"), accounts.length, "bg-emerald-500")}
+        {tab("negative", t("accounts.tabNegative"), negativeAccounts.length, "bg-rose-500")}
+        {tab("enquiries", t("accounts.tabEnquiries"), enquiries ?? "—", "bg-amber-500")}
       </div>
 
       {activeTab === "enquiries" && (
         <div className="rounded-xl border border-[#e3ebdc] bg-[#f7faf3] p-6 text-center dark:border-[#162a1f] dark:bg-[#09150f]">
           <FileSearch className="mx-auto size-10 text-[#71867a] dark:text-[#8ba295]" />
           <h4 className="mt-2 text-sm font-bold text-[#0c1a13] dark:text-white">
-            {enquiries == null ? "Enquiries not reported" : `${enquiries} lender ${enquiries === 1 ? "enquiry" : "enquiries"} in the last 6 months`}
+            {enquiries == null ? t("accounts.enquiriesNotReported") : t("accounts.enquiries", { count: enquiries })}
           </h4>
-          <p className="mt-1 text-xs text-[#5d7367] dark:text-[#8ba295]">As reported by {bureauLabel}.</p>
+          <p className="mt-1 text-xs text-[#5d7367] dark:text-[#8ba295]">{t("accounts.asReportedBy", { bureau: bureauLabel })}</p>
         </div>
       )}
 
@@ -176,12 +185,12 @@ export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defa
         <div className="rounded-xl border border-[#e3ebdc] bg-[#f7faf3] p-6 text-center dark:border-[#162a1f] dark:bg-[#09150f]">
           <ShieldCheck className="mx-auto size-10 text-emerald-600 dark:text-emerald-400" />
           <h4 className="mt-2 text-sm font-bold text-[#0c1a13] dark:text-white">
-            {activeTab === "negative" ? "No negative accounts" : "No accounts reported"}
+            {activeTab === "negative" ? t("accounts.noNegative") : t("accounts.noAccounts")}
           </h4>
           <p className="mt-1 text-xs text-[#5d7367] dark:text-[#8ba295]">
             {activeTab === "negative"
-              ? "None of your accounts has an overdue amount or a late month on record."
-              : `${bureauLabel} did not report any credit accounts.`}
+              ? t("accounts.noNegativeText")
+              : t("accounts.noAccountsText", { bureau: bureauLabel })}
           </p>
         </div>
       )}
@@ -207,29 +216,29 @@ export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defa
                     <div className="flex items-start gap-3">
                       <LenderAvatar name={account.lender} />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-[#0c1a13] dark:text-white">{account.lender}</p>
+                        <p className="truncate text-sm font-semibold text-[#0c1a13] dark:text-white">{lenderName(account.lender)}</p>
                         <p className="mt-0.5 truncate text-xs text-[#63786d] dark:text-[#8ba295]">
-                          {account.type} · <span className="font-mono">{account.accountNumber || "—"}</span>
+                          {typeName(account.type)} · <span className="font-mono">{account.accountNumber || "—"}</span>
                         </p>
                       </div>
                       <ChevronDown className={`size-4 shrink-0 text-[#62776c] transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
                     </div>
                     <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                       <div>
-                        <dt className="text-[#6b7f74] dark:text-[#8ba295]">Balance</dt>
+                        <dt className="text-[#6b7f74] dark:text-[#8ba295]">{t("balance")}</dt>
                         <dd className="font-semibold tabular-nums text-[#0c1a13] dark:text-white">{rupees(account.balance)}</dd>
                         <CardUsage account={account} />
                       </div>
                       <div>
-                        <dt className="text-[#6b7f74] dark:text-[#8ba295]">Limit / sanctioned</dt>
+                        <dt className="text-[#6b7f74] dark:text-[#8ba295]">{t("limitSanctioned")}</dt>
                         <dd className="font-medium tabular-nums text-[#3d5246] dark:text-[#b0c8bb]">{rupees(account.creditLimit ?? account.sanctionedAmount)}</dd>
                       </div>
                       <div>
-                        <dt className="text-[#6b7f74] dark:text-[#8ba295]">Opened</dt>
-                        <dd className="font-medium text-[#3d5246] dark:text-[#b0c8bb]">{formatDate(account.openDate)}</dd>
+                        <dt className="text-[#6b7f74] dark:text-[#8ba295]">{t("opened")}</dt>
+                        <dd className="font-medium text-[#3d5246] dark:text-[#b0c8bb]">{formatDate(t, account.openDate)}</dd>
                       </div>
                       <div>
-                        <dt className="text-[#6b7f74] dark:text-[#8ba295]">Status</dt>
+                        <dt className="text-[#6b7f74] dark:text-[#8ba295]">{t("accounts.status")}</dt>
                         <dd className="flex flex-wrap items-center gap-1">
                           {statusPill(account)}
                           {latePill(account)}
@@ -249,14 +258,14 @@ export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defa
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-[#e7efe1] bg-[#f7faf3] text-xs text-[#62776c] dark:border-[#162a1f] dark:bg-[#09160f] dark:text-[#8ba295]">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Lender</th>
-                    <th className="px-4 py-3 font-medium lg:max-xl:hidden">Type</th>
-                    <th className="px-4 py-3 font-medium">Account</th>
-                    <th className="px-4 py-3 text-right font-medium">Balance</th>
-                    <th className="hidden px-4 py-3 text-right font-medium xl:table-cell">Limit / sanctioned</th>
-                    <th className="hidden px-4 py-3 font-medium xl:table-cell">Opened</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="w-10 px-3 py-3"><span className="sr-only">Expand</span></th>
+                    <th className="px-4 py-3 font-medium">{t("accounts.lender")}</th>
+                    <th className="px-4 py-3 font-medium lg:max-xl:hidden">{t("accounts.type")}</th>
+                    <th className="px-4 py-3 font-medium">{t("accounts.account")}</th>
+                    <th className="px-4 py-3 text-right font-medium">{t("balance")}</th>
+                    <th className="hidden px-4 py-3 text-right font-medium xl:table-cell">{t("limitSanctioned")}</th>
+                    <th className="hidden px-4 py-3 font-medium xl:table-cell">{t("opened")}</th>
+                    <th className="px-4 py-3 font-medium">{t("accounts.status")}</th>
+                    <th className="w-10 px-3 py-3"><span className="sr-only">{t("accounts.expand")}</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#eef3f0] dark:divide-[#162a1f]">
@@ -272,20 +281,20 @@ export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defa
                           <div className="flex items-center gap-3">
                             <LenderAvatar name={account.lender} />
                             <span className="min-w-0">
-                              <span className="block font-medium text-[#0c1a13] dark:text-white">{account.lender}</span>
+                              <span className="block font-medium text-[#0c1a13] dark:text-white">{lenderName(account.lender)}</span>
                               {/* Small laptops: the sidebar takes the room of the Type column, so the type sits here */}
-                              <span className="hidden text-xs font-normal text-[#63786d] lg:max-xl:block dark:text-[#8ba295]">{account.type}</span>
+                              <span className="hidden text-xs font-normal text-[#63786d] lg:max-xl:block dark:text-[#8ba295]">{typeName(account.type)}</span>
                             </span>
                           </div>
                         </td>
-                        <td className="px-4 py-3.5 text-[#3d5246] lg:max-xl:hidden dark:text-[#b0c8bb]">{account.type}</td>
+                        <td className="px-4 py-3.5 text-[#3d5246] lg:max-xl:hidden dark:text-[#b0c8bb]">{typeName(account.type)}</td>
                         <td className="px-4 py-3.5 font-mono text-xs text-[#586c62] dark:text-[#8ba295]">{account.accountNumber || "—"}</td>
                         <td className="px-4 py-3.5 text-right font-semibold tabular-nums text-[#0c1a13] dark:text-white">
                           {rupees(account.balance)}
                           <div className="flex justify-end"><CardUsage account={account} /></div>
                         </td>
                         <td className="hidden px-4 py-3.5 text-right tabular-nums text-[#586c62] xl:table-cell dark:text-[#8ba295]">{rupees(account.creditLimit ?? account.sanctionedAmount)}</td>
-                        <td className="hidden whitespace-nowrap px-4 py-3.5 text-[#586c62] xl:table-cell dark:text-[#8ba295]">{formatDate(account.openDate)}</td>
+                        <td className="hidden whitespace-nowrap px-4 py-3.5 text-[#586c62] xl:table-cell dark:text-[#8ba295]">{formatDate(t, account.openDate)}</td>
                         <td className="px-4 py-3.5">
                           <span className="flex flex-wrap items-center gap-1.5">
                             {statusPill(account)}
@@ -293,7 +302,7 @@ export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defa
                           </span>
                         </td>
                         <td className="px-3 py-3.5 text-right">
-                          <button type="button" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} payment history for ${account.lender}`} className="rounded-md p-1 text-[#62776c] dark:text-[#8ba295]">
+                          <button type="button" aria-expanded={open} aria-label={open ? t("accounts.hideHistory", { lender: lenderName(account.lender) }) : t("accounts.showHistory", { lender: lenderName(account.lender) })} className="rounded-md p-1 text-[#62776c] dark:text-[#8ba295]">
                             <ChevronDown className={`size-4 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
                           </button>
                         </td>

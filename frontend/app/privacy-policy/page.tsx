@@ -61,7 +61,8 @@ const sections: LegalSection[] = [
     heading: "How we use AI for your summary",
     content: [
       "The Relive assessment on your dashboard is written by an AI model provided by OpenAI, acting as our service provider. To write it, we send the figures from your credit report (score, accounts, lender names, balances and payment history), the concern you selected and the text you wrote.",
-      "We do not send your name, PAN, mobile number, date of birth, email address or account numbers. The summary only helps you understand your report. It is not used to make any decision about you.",
+      "We do not send your name, PAN, mobile number, date of birth, email address or account numbers with it. The summary only helps you understand your report. It is not used to make any decision about you.",
+      "If you use Relive in Hindi, we also send your first and last name to OpenAI on their own, once, so it can write your name in Hindi script. Nothing else is sent with your name.",
     ],
   },
   {
@@ -156,7 +157,7 @@ const sections: LegalSection[] = [
 export default function PrivacyPage() {
   return (
     <LegalPage
-      title="Privacy Policy"
+      document="privacy"
       icon={ShieldCheck}
       intro="Your financial information is personal. This policy explains, in plain language, what Relive collects, why, and how you stay in control."
       sections={sections}

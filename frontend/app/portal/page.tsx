@@ -1,7 +1,8 @@
 "use client";
 
 import { AlertTriangle, CalendarCheck, CircleAlert, FileSearch, Wallet } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AccountSummaryCards } from "../../components/account-summary-cards";
 import { AccountsTable } from "../../components/accounts-table";
 import { AssessmentCard, type PersonalInsight } from "../../components/assessment-card";
@@ -17,8 +18,9 @@ import {
 import { type HistoryMonth } from "../../components/payment-history-grid";
 import { ScoreHero } from "../../components/score-hero";
 import { SupportRequestView } from "../../components/support-request";
-import { api, apiMessage } from "../../lib/api";
+import { api } from "../../lib/api";
 import { logout, redirectToLogin, setSignedInHint, useSessionGuard } from "../../lib/session";
+import { useErrorMessage } from "../../lib/use-error-message";
 
 type Stage = "PROFILE" | "REPORT" | "DASHBOARD";
 
@@ -106,17 +108,21 @@ function tabFromUrl(): SidebarTab {
   return tab && tab in TAB_TITLES ? (tab as SidebarTab) : "overview";
 }
 
+/** Key of the time-of-day greeting in locales/<language>/dashboard.ts. */
 function greeting() {
   const hour = new Date().getHours();
-  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  return hour < 12 ? ("greeting.morning" as const) : hour < 17 ? ("greeting.afternoon" as const) : ("greeting.evening" as const);
 }
 
 export default function PortalPage() {
+  const { t, i18n } = useTranslation("dashboard");
+  const errorText = useErrorMessage();
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
   const [overview, setOverview] = useState<CreditOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  // The failed request itself, not its message: the message then follows the language if the user switches.
+  const [error, setError] = useState<unknown>(null);
   const [activeTab, setActiveTab] = useState<SidebarTab>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountsFilter, setAccountsFilter] = useState<"all" | "negative">("all");
@@ -127,18 +133,53 @@ export default function PortalPage() {
 
   useSessionGuard();
 
-  // Loaded after the dashboard so a slow (or failed) AI call never holds the page up.
-  const loadInsight = useCallback(async () => {
+  // The customer's name in Hindi, for the Hindi site: fetched once per name (GET /profile/name-hi).
+  const [hindiName, setHindiName] = useState<{ key: string; firstName: string; lastName: string } | null>(null);
+  const isHindi = i18n.language === "hi";
+  const profileKey = workflow?.profile ? `${workflow.profile.firstName}|${workflow.profile.lastName}` : null;
+  const hindiNameKey = hindiName?.key;
+  useEffect(() => {
+    if (!isHindi || !profileKey || hindiNameKey === profileKey) return;
+    let cancelled = false;
+    api
+      .get<{ name: { firstName: string; lastName: string } | null }>("/profile/name-hi")
+      .then(({ data }) => {
+        if (!cancelled && data.name) setHindiName({ key: profileKey, ...data.name });
+      })
+      .catch(() => undefined); // keep the English name
+    return () => {
+      cancelled = true;
+    };
+  }, [isHindi, profileKey, hindiNameKey]);
+
+  // Only the latest request counts: switching language twice quickly must not show the first answer last.
+  const insightRequest = useRef(0);
+
+  // Loaded after the dashboard so a slow (or failed) AI call never holds the page up. Written in the page language.
+  const loadInsight = useCallback(async (language: string) => {
+    const request = ++insightRequest.current;
     setPersonalizing(true);
     try {
-      const { data } = await api.get<{ insight: PersonalInsight | null }>("/credit/insight", { timeout: 120_000 });
-      setInsight(data.insight);
+      const { data } = await api.get<{ insight: PersonalInsight | null }>("/credit/insight", { params: { lang: language }, timeout: 120_000 });
+      if (request === insightRequest.current) setInsight(data.insight);
     } catch {
       /* keep the rule-based summary */
     } finally {
-      setPersonalizing(false);
+      if (request === insightRequest.current) setPersonalizing(false);
     }
   }, []);
+
+  // Language switched: the rule-based summary (already in the new language) shows until the AI one in that language arrives.
+  const hasScore = overview?.score != null;
+  useEffect(() => {
+    if (!hasScore) return;
+    const onLanguageChanged = (language: string) => {
+      setInsight(null);
+      void loadInsight(language);
+    };
+    i18n.on("languageChanged", onLanguageChanged);
+    return () => i18n.off("languageChanged", onLanguageChanged);
+  }, [hasScore, i18n, loadInsight]);
 
   // Open the tab named in the URL (refresh, shared link) and follow Back/Forward between tabs.
   useEffect(() => {
@@ -167,19 +208,19 @@ export default function PortalPage() {
       setSignedInHint(true);
       setWorkflow(workflowResponse.data);
       setOverview(overviewResponse.data);
-      setError("");
+      setError(null);
       setLoading(false);
-      if (overviewResponse.data.score != null) void loadInsight();
+      if (overviewResponse.data.score != null) void loadInsight(i18n.language);
     } catch (requestError: unknown) {
       const status = (requestError as { response?: { status?: number } }).response?.status;
       if (status === 401) {
         redirectToLogin();
         return;
       }
-      setError(apiMessage(requestError));
+      setError(requestError);
       setLoading(false);
     }
-  }, [loadInsight]);
+  }, [i18n, loadInsight]);
 
   useEffect(() => {
     void load();
@@ -188,13 +229,13 @@ export default function PortalPage() {
   const run = useCallback(
     async (operation: () => Promise<unknown>) => {
       setBusy(true);
-      setError("");
+      setError(null);
       try {
         await operation();
         await load();
         return true;
       } catch (requestError) {
-        setError(apiMessage(requestError));
+        setError(requestError);
         return false;
       } finally {
         setBusy(false);
@@ -221,8 +262,14 @@ export default function PortalPage() {
   const summary = report?.summary;
   const accounts = report?.accounts ?? [];
 
-  const firstName = workflow?.profile?.firstName;
-  const userName = firstName ? `${firstName} ${workflow?.profile?.lastName ?? ""}`.trim() : "Member"; // never show a made-up identity
+  // Hindi site: the name as saved in Hindi (written once by AI). English shows until it arrives.
+  const shownProfile = workflow?.profile && hindiName?.key === profileKey && isHindi
+    ? { ...workflow.profile, firstName: hindiName.firstName, lastName: hindiName.lastName }
+    : workflow?.profile;
+  // Display only: the English name stays the one saved and sent anywhere.
+  const shownWorkflow = workflow && shownProfile !== workflow.profile ? { ...workflow, profile: shownProfile ?? null } : workflow;
+  const firstName = shownProfile?.firstName;
+  const userName = firstName ? `${firstName} ${shownProfile?.lastName ?? ""}`.trim() : t("member"); // never show a made-up identity
   const userEmail = workflow?.profile?.email ?? "";
 
   const openAccountsCount = summary?.openAccounts ?? accounts.length;
@@ -237,8 +284,8 @@ export default function PortalPage() {
   // workflow is only set client-side, so the time-based greeting never mismatches the server render.
   const heading =
     activeTab === "overview" && workflow
-      ? { title: `${greeting()}${firstName ? `, ${firstName}` : ""}`, description: `Your ${bureauLabel} credit snapshot` }
-      : TAB_TITLES[activeTab];
+      ? { title: `${t(greeting())}${firstName ? `, ${firstName}` : ""}`, description: t("snapshot", { bureau: bureauLabel }) }
+      : { title: t(TAB_TITLES[activeTab].title), description: t(TAB_TITLES[activeTab].description) };
 
   return (
     <div className="portal-root flex min-h-screen bg-[#f6f8f7] text-[#0c1a13] dark:bg-[#070e0a] dark:text-[#f0fdf4]">
@@ -269,28 +316,28 @@ export default function PortalPage() {
         />
 
         <main className="mx-auto w-full max-w-[1400px] flex-1 space-y-4 p-4 pb-24 sm:space-y-6 sm:p-6 sm:pb-24 lg:p-8">
-          {error && (
+          {error != null && (
             <div
               role="alert"
               className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
             >
               <CircleAlert className="mt-0.5 size-4.5 shrink-0 text-red-600 dark:text-red-400" />
               <div className="min-w-0 flex-1">
-                <p className="font-semibold">Unable to process request</p>
-                <p className="mt-0.5 break-words">{error}</p>
+                <p className="font-semibold">{t("portal.errorTitle")}</p>
+                <p className="mt-0.5 break-words">{errorText(error)}</p>
               </div>
               <button
                 type="button"
                 onClick={() => void load()}
                 className="shrink-0 rounded-lg bg-red-100 px-3 py-1 text-xs font-semibold text-red-800 transition hover:bg-red-200 dark:bg-red-900 dark:text-red-100"
               >
-                Retry
+                {t("portal.retry")}
               </button>
             </div>
           )}
 
           {loading && (
-            <div className="space-y-4 animate-pulse sm:space-y-6" aria-busy="true" aria-label="Loading dashboard">
+            <div className="space-y-4 animate-pulse sm:space-y-6" aria-busy="true" aria-label={t("portal.loading")}>
               <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[1.45fr_1fr]">
                 <div className="h-80 rounded-3xl bg-black/5 sm:h-96 dark:bg-white/5" />
                 <div className="h-80 rounded-3xl bg-black/5 sm:h-96 dark:bg-white/5" />
@@ -306,14 +353,14 @@ export default function PortalPage() {
           {/* Both bureaus confirmed no record and the user has no other number: new to credit */}
           {!loading && overview?.status === "NO_RECORD" && (
             <div className={CARD}>
-              <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Your credit profile</p>
-              <h2 className="mt-1 text-xl font-semibold text-[#0c1a13] dark:text-white">No credit history yet</h2>
-              <p className="mt-2 max-w-2xl text-sm text-[#5d7367] dark:text-[#8ba295]">{overview.insight}</p>
+              <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-700 dark:text-emerald-400">{t("portal.noRecord.eyebrow")}</p>
+              <h2 className="mt-1 text-xl font-semibold text-[#0c1a13] dark:text-white">{t("portal.noRecord.title")}</h2>
+              <p className="mt-2 max-w-2xl text-sm text-[#5d7367] dark:text-[#8ba295]">{t("portal.noRecord.text")}</p>
               <ul className="mt-6 grid grid-cols-1 gap-3 text-sm text-[#2d4236] sm:grid-cols-3 dark:text-[#b0c8bb]">
                 {[
-                  ["Start small", "A secured credit card against a fixed deposit is the easiest first step."],
-                  ["Pay on time, every time", "Your payment history is the biggest factor in your score."],
-                  ["Check back in 6 months", "Bureaus usually generate a score after about 6 months of activity."],
+                  [t("portal.noRecord.startSmallTitle"), t("portal.noRecord.startSmallText")],
+                  [t("portal.noRecord.payOnTimeTitle"), t("portal.noRecord.payOnTimeText")],
+                  [t("portal.noRecord.checkBackTitle"), t("portal.noRecord.checkBackText")],
                 ].map(([title, text]) => (
                   <li key={title} className="rounded-xl border border-[#eef3f0] bg-[#f8faf9] p-4 dark:border-[#16291e] dark:bg-[#08150f]">
                     <p className="font-semibold text-[#0c1a13] dark:text-white">{title}</p>
@@ -327,7 +374,7 @@ export default function PortalPage() {
                 onClick={() => void retrieveReport()}
                 className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#d8e3dc] px-5 text-sm font-medium text-[#0c1a13] transition hover:bg-[#f6f9f7] disabled:opacity-60 sm:w-auto dark:border-[#1a3526] dark:text-white dark:hover:bg-[#12241a]"
               >
-                {busy ? "Checking…" : "Check the bureaus again"}
+                {busy ? t("portal.noRecord.checking") : t("portal.noRecord.checkAgain")}
               </button>
             </div>
           )}
@@ -367,17 +414,17 @@ export default function PortalPage() {
 
                   <dl className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
                     {[
-                      { label: "Outstanding", value: `₹${totalBalance.toLocaleString("en-IN")}`, hint: "Across all lenders", icon: Wallet },
+                      { label: t("portal.stats.outstanding"), value: `₹${totalBalance.toLocaleString("en-IN")}`, hint: t("portal.stats.outstandingHint"), icon: Wallet },
                       {
-                        label: "Accounts overdue",
+                        label: t("portal.stats.overdue"),
                         value: String(overdue.length),
-                        hint: overdue.length ? `₹${pastDueTotal.toLocaleString("en-IN")} past due` : "Nothing overdue",
+                        hint: overdue.length ? t("portal.stats.pastDue", { amount: `₹${pastDueTotal.toLocaleString("en-IN")}` }) : t("portal.stats.nothingOverdue"),
                         icon: AlertTriangle,
                         alert: overdue.length > 0,
                         onClick: () => changeTab("accounts", "negative"),
                       },
-                      { label: "On-time payments", value: `${onTimePayments}%`, hint: "Repayment rate", icon: CalendarCheck, onClick: () => changeTab("analysis") },
-                      { label: "Enquiries", value: enquiries == null ? "—" : String(enquiries), hint: "Last 6 months", icon: FileSearch, onClick: () => changeTab("analysis") },
+                      { label: t("portal.stats.onTime"), value: `${onTimePayments}%`, hint: t("portal.stats.onTimeHint"), icon: CalendarCheck, onClick: () => changeTab("analysis") },
+                      { label: t("portal.stats.enquiries"), value: enquiries == null ? "—" : String(enquiries), hint: t("portal.stats.enquiriesHint"), icon: FileSearch, onClick: () => changeTab("analysis") },
                     ].map(({ label, value, hint, icon: Icon, alert, onClick }) => (
                       <div key={label} className={`relative min-w-0 rounded-2xl border border-[#e1e9e4] bg-white p-4 shadow-xs sm:p-5 dark:border-[#162a1f] dark:bg-[#0c1a12] ${onClick ? "transition duration-200 hover:-translate-y-0.5 hover:border-[#b8cdb0] hover:shadow-md hover:shadow-black/5 dark:hover:border-emerald-800" : ""}`}>
                         <dt className="flex items-center justify-between gap-2 text-xs text-[#63786d] dark:text-[#8ba295]">
@@ -403,11 +450,11 @@ export default function PortalPage() {
                     <section className={`min-w-0 xl:col-span-8 ${CARD} ${FLAT_ON_PHONE}`}>
                       <div className="flex items-center justify-between gap-2 border-b border-[#eef3f0] pb-4 dark:border-[#16291e]">
                         <div>
-                          <h2 className="text-base font-semibold text-[#0c1a13] dark:text-white">My accounts</h2>
-                          <p className="mt-0.5 text-sm text-[#63786d] dark:text-[#8ba295]">Most urgent first</p>
+                          <h2 className="text-base font-semibold text-[#0c1a13] dark:text-white">{t("portal.myAccounts")}</h2>
+                          <p className="mt-0.5 text-sm text-[#63786d] dark:text-[#8ba295]">{t("portal.mostUrgent")}</p>
                         </div>
                         <button type="button" onClick={() => changeTab("accounts")} className="shrink-0 text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400">
-                          View all ({accounts.length})
+                          {t("portal.viewAll", { total: accounts.length })}
                         </button>
                       </div>
                       <div className="mt-4">
@@ -427,8 +474,8 @@ export default function PortalPage() {
               {activeTab === "accounts" && (
                 <section className={`${CARD} ${FLAT_ON_PHONE}`}>
                   <CardHeader
-                    title={`All credit accounts (${accounts.length || openAccountsCount})`}
-                    aside={<span className="text-xs text-[#63786d] dark:text-[#8ba295]">Reported by {bureauLabel}</span>}
+                    title={t("portal.allAccounts", { total: accounts.length || openAccountsCount })}
+                    aside={<span className="text-xs text-[#63786d] dark:text-[#8ba295]">{t("portal.reportedBy", { bureau: bureauLabel })}</span>}
                   />
                   <div className="mt-4 sm:mt-6">
                     <AccountsTable
@@ -458,7 +505,7 @@ export default function PortalPage() {
                 <MyReportsView workflow={workflow} overview={overview} onRefreshReport={() => void retrieveReport()} refreshing={busy} />
               )}
 
-              {activeTab === "profile" && <ProfileSettingsView workflow={workflow} overview={overview} onUpdated={() => void load()} />}
+              {activeTab === "profile" && <ProfileSettingsView workflow={shownWorkflow} overview={overview} onUpdated={() => void load()} />}
             </div>
           )}
         </main>

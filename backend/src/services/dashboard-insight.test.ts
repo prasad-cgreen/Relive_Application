@@ -68,3 +68,10 @@ describe("concernSchema", () => {
     expect(concernSchema.parse({})).toEqual({ selected_concern: [], customer_text: "" });
   });
 });
+
+describe("Hindi dashboard summary", () => {
+  it("gives the model the lender names in Hindi, as the Hindi dashboard shows them", () => {
+    expect(facts.accounts[0]?.lender).toBe("ICICI Bank");
+    expect(buildReportFacts(report, "EXPERIAN", new Date("2026-11-13T10:00:00Z"), "hi").accounts[0]?.lender).toBe("आईसीआईसीआई बैंक");
+  });
+});

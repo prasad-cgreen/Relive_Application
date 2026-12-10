@@ -117,6 +117,15 @@ export const panSchema = z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4
 
 export const kycSchema = z.object({ pan: panSchema, referral: referralSchema.optional() });
 
+/**
+ * Signup step 2: first name and last name (required) and PAN (optional), sent to the bureaus as typed (no NSDL lookup).
+ * A blank or missing PAN becomes undefined: the bureaus are then asked on name + mobile only.
+ */
+export const panProfileSchema = manualProfileSchema.pick({ referral: true, firstName: true }).extend({
+  lastName: z.string().trim().min(1, "Enter your last name").max(120),
+  pan: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), panSchema.optional()),
+});
+
 export const reportRequestSchema = z.object({ idempotencyKey: z.string().uuid() });
 
 // "What brings you to Relive today?" on the landing page. Feeds the personalised dashboard summary.
@@ -161,3 +170,6 @@ export type WorkflowResponse = {
   kycStatus?: string | null;
   reportStatus?: string | null;
 };
+export { lenderNameFor, lenderNameHi } from "./lender-name.js";
+export { accountTypeFor, accountTypeHi } from "./lender-name.js";
+export { isDevanagariName, nameToHindi } from "./name-hindi.js";

@@ -1,24 +1,31 @@
 "use client";
 
 import { ArrowRight, ChevronRight, FileSearch, Fingerprint, LockKeyhole, ShieldCheck, Sparkles, X } from "lucide-react";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { LanguageToggle } from "../components/language-toggle";
 import { FinalCta, HowItWorks, LandingFooter, LandingHero, Security } from "../components/landing";
 import { OnboardingFlow, type Workflow } from "../components/onboarding-flow";
 import { money, useCollections } from "../components/resolution-impact";
 import { preloadTurnstile, Turnstile, TURNSTILE_SITE_KEY, type CaptchaState } from "../components/turnstile";
-import { api, apiErrorCode, apiMessage, apiRetryAfter } from "../lib/api";
+import { api, apiErrorCode, apiRetryAfter } from "../lib/api";
 import { captureScanLocation, linkQrVisit, markQrOtpRequested, recordQrScan, rememberQrReferral } from "../lib/referral";
 import { getSession, hasSignedInHint, setSignedInHint, type Session } from "../lib/session";
+import { useErrorMessage } from "../lib/use-error-message";
 
 type LoginStep = "mobile" | "otp" | "onboarding";
 
-// Bump when the consent text below changes: the backend stores which version each user agreed to.
+// Bump when the consent text (locales/<language>/login.ts, consent) changes: the backend stores which version each user
+// agreed to. Hindi adds "-hi", so the record also shows the consent was given on the Hindi wording.
 const CONSENT_VERSION = "relive-consent-v3"; // v3: links to the full Terms and Privacy Policy, adds the AI summary
 
 // The landing page's typefaces (app/landing.css). Loaded here, not in the layout, so the portal keeps its system font.
 const LANDING_FONTS = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap";
 
 export default function Home() {
+  const { t, i18n } = useTranslation("login");
+  const { t: tCommon } = useTranslation("common");
+  const errorText = useErrorMessage();
   const summary = useCollections();
   const [loginOpen, setLoginOpen] = useState(false);
   const [step, setStep] = useState<LoginStep>("mobile");
@@ -35,11 +42,15 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [captcha, setCaptcha] = useState<CaptchaState>({ token: "", failed: false });
   const [captchaRound, setCaptchaRound] = useState(0); // re-keys <Turnstile> for a fresh single-use token
+  // Continue / Resend pressed before the check finished: the OTP goes out as soon as it does (sendOtp).
+  const [waitingForCheck, setWaitingForCheck] = useState(false);
+  const pendingSend = useRef<{ number: string; resend: boolean } | null>(null);
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
   // ponytail: landing-form answers stay client-side; send them with the OTP/workflow call once the backend has a field for them.
   const [concern, setConcern] = useState("");
   const [concernDetails, setConcernDetails] = useState("");
-  const [sessionNotice, setSessionNotice] = useState("");
+  // A flag, not the message: the notice then follows the language if the user switches while it shows.
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   // The dialog closes only via its Close button or on success: no outside click / Escape, so a stray
   // click or key press can't throw away a half-entered OTP or PAN.
@@ -143,7 +154,7 @@ export default function Home() {
     if (params.has("login") && !hasSignedInHint()) setLoginOpen(true);
     void guardLanding().then((session) => {
       if (!session) return; // redirecting, or API unreachable
-      if (params.has("expired")) setSessionNotice("Your session has expired. Please log in again to continue.");
+      if (params.has("expired")) setSessionExpired(true);
       // ?login=1: after logout, session expiry or "Use a different number". ?onboarding=1: /portal or a refresh mid-onboarding.
       if (params.has("login") || params.has("onboarding")) {
         if (session.authenticated) void resumeSession();
@@ -161,7 +172,9 @@ export default function Home() {
 
   const closeLogin = () => {
     setLoginOpen(false);
-    setSessionNotice("");
+    setSessionExpired(false);
+    pendingSend.current = null;
+    setWaitingForCheck(false);
     if (window.location.search) window.history.replaceState(null, "", "/");
     window.setTimeout(() => {
       setStep("mobile");
@@ -170,17 +183,10 @@ export default function Home() {
     }, 200);
   };
 
-  // Why an OTP can't be sent yet ("" = ready): the Cloudflare bot check has no token.
-  const captchaBlocker = () =>
-    !TURNSTILE_SITE_KEY || captcha.token
-      ? ""
-      : captcha.failed
-        ? "The security check could not load. Check your connection and refresh the page."
-        : "Finishing a quick security check. If you see a \"Verify you are human\" box, tick it, then try again.";
-
-  const requestOtp = async (number: string) => {
+  const requestOtp = async (number: string, turnstileToken: string) => {
     try {
-      const response = await api.post("/auth/request-otp", { mobile: number, consent: true, consentVersion: CONSENT_VERSION, turnstileToken: captcha.token || undefined });
+      const consentVersion = i18n.language === "hi" ? `${CONSENT_VERSION}-hi` : CONSENT_VERSION;
+      const response = await api.post("/auth/request-otp", { mobile: number, consent: true, consentVersion, turnstileToken: turnstileToken || undefined });
       setTransactionId(response.data.transactionId);
       setDevOtp(response.data.devOtp ?? "");
       setSeconds(response.data.resendAfterSeconds ?? 10);
@@ -201,37 +207,71 @@ export default function Home() {
     if (code === "OTP_ATTEMPTS_EXCEEDED") {
       setStep("mobile");
       setOtp("");
-      setMobileError(apiMessage(error));
+      setMobileError(errorText(error));
       return;
     }
     if (code === "RESEND_TOO_SOON") setSeconds(apiRetryAfter(error) ?? 10);
     if (code === "OTP_EXPIRED" || code === "OTP_ALREADY_USED" || code === "OTP_TRANSACTION_NOT_FOUND") setSeconds(0);
-    showError(apiMessage(error));
+    showError(errorText(error));
   };
+
+  /**
+   * Sends the OTP. Pressed before Cloudflare's check has finished: waits for it and sends then (handleCaptcha),
+   * so the user never has to press again. An error shows only if the check fails or takes over 30 s.
+   */
+  const sendOtp = async (number: string, resend: boolean, check: CaptchaState = captcha) => {
+    const showError = resend ? setOtpError : setMobileError;
+    if (TURNSTILE_SITE_KEY && !check.token) {
+      if (check.failed) return showError(t("captcha.failed"));
+      const pending = { number, resend };
+      pendingSend.current = pending;
+      setWaitingForCheck(true);
+      window.setTimeout(() => {
+        if (pendingSend.current !== pending) return; // already sent, or the dialog was closed
+        pendingSend.current = null;
+        setWaitingForCheck(false);
+        showError(t("captcha.pending"));
+      }, 30_000);
+      return;
+    }
+    setBusy(true);
+    try {
+      await requestOtp(number, check.token);
+    } catch (error) {
+      handleOtpError(error, showError);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const sendOtpRef = useRef(sendOtp);
+  useEffect(() => {
+    sendOtpRef.current = sendOtp;
+  });
+  // Cloudflare's answer. Stable (the widget re-renders when it changes); a waiting send goes out with the new token.
+  const handleCaptcha = useCallback((state: CaptchaState) => {
+    setCaptcha(state);
+    const pending = pendingSend.current;
+    if (!pending || (!state.token && !state.failed)) return;
+    pendingSend.current = null;
+    setWaitingForCheck(false);
+    void sendOtpRef.current(pending.number, pending.resend, state);
+  }, []);
 
   const submitMobile = async (event: FormEvent) => {
     event.preventDefault();
     const normalized = mobile.replace(/\D/g, "");
     setMobileError("");
     setConsentError("");
-    if (!normalized) return setMobileError("Mobile number is required");
-    if (!/^[6-9]\d{9}$/.test(normalized)) return setMobileError("Enter a valid 10-digit mobile number");
-    if (!consent) return setConsentError("Consent is required to proceed");
-    if (captchaBlocker()) return setMobileError(captchaBlocker());
+    if (!normalized) return setMobileError(t("mobile.required"));
+    if (!/^[6-9]\d{9}$/.test(normalized)) return setMobileError(t("mobile.invalid"));
+    if (!consent) return setConsentError(t("consent.required"));
     setMobile(normalized);
-    setBusy(true);
-    try {
-      await requestOtp(normalized);
-    } catch (error) {
-      handleOtpError(error, setMobileError);
-    } finally {
-      setBusy(false);
-    }
+    await sendOtp(normalized, false);
   };
 
   const submitOtp = async (event: FormEvent) => {
     event.preventDefault();
-    if (!/^\d{6}$/.test(otp)) return setOtpError("Enter the 6-digit OTP");
+    if (!/^\d{6}$/.test(otp)) return setOtpError(t("otp.invalid"));
     setOtpError("");
     setBusy(true);
     try {
@@ -250,18 +290,10 @@ export default function Home() {
   };
 
   const resendOtp = async () => {
-    if (seconds > 0 || busy) return;
-    if (captchaBlocker()) return setOtpError(captchaBlocker());
-    setBusy(true);
+    if (seconds > 0 || busy || waitingForCheck) return;
     setOtp("");
     setOtpError("");
-    try {
-      await requestOtp(mobile);
-    } catch (error) {
-      handleOtpError(error, setOtpError);
-    } finally {
-      setBusy(false);
-    }
+    await sendOtp(mobile, true);
   };
 
   return (
@@ -276,24 +308,26 @@ export default function Home() {
       <div className="hdrW">
         <div className="wrap">
           <header className="hdr">
-            <a href="#top" className="hlogo" aria-label="Relive home">
+            <a href="#top" className="hlogo" aria-label={tCommon("brand.home")}>
               {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing for next/image to optimise */}
-              <img src="/relive-logo-light.svg" alt="Relive" width={98} height={28} />
+              <img src="/relive-logo-light.svg" alt={tCommon("brand.logoAlt")} width={98} height={28} />
             </a>
-            <nav className="nav" aria-label="Main navigation">
+            <nav className="nav" aria-label={tCommon("nav.label")}>
               <a className="navl" href="#how-it-works">
-                How it works
+                {tCommon("nav.howItWorks")}
               </a>
               <a className="navl" href="#security">
-                Security
+                {tCommon("nav.security")}
               </a>
             </nav>
             <div className="hbtns">
+              {/* Stays visible on phones, where the links above and "Log in" are hidden */}
+              <LanguageToggle tone="dark" />
               <button type="button" className="btn btnW hideS" onClick={openLogin}>
-                Log in
+                {tCommon("nav.logIn")}
               </button>
               <button type="button" className="btn btnE" onClick={openLogin}>
-                Get started
+                {tCommon("nav.getStarted")}
                 <ArrowRight className="ico arw" size={16} aria-hidden="true" />
               </button>
             </div>
@@ -321,13 +355,13 @@ export default function Home() {
           <span className="ldot" aria-hidden="true" />
           {summary?.totals.today ? (
             <span>
-              <strong>{money(summary.totals.today.pos)}</strong> resolved today
+              <Trans t={tCommon} i18nKey="dock.resolvedToday" values={{ amount: money(summary.totals.today.pos) }} components={{ strong: <strong /> }} />
             </span>
           ) : (
-            <span>No impact on your credit score</span>
+            <span>{tCommon("dock.noImpact")}</span>
           )}
           <button type="button" className="btn btnE" onClick={openLogin}>
-            Start My Journey
+            {tCommon("nav.startJourney")}
             <ArrowRight className="ico arw" size={16} aria-hidden="true" />
           </button>
         </div>
@@ -342,12 +376,14 @@ export default function Home() {
             aria-labelledby="login-title"
             className="animate-in slide-in-from-bottom-10 duration-300 sm:fade-in sm:zoom-in-95 sm:slide-in-from-bottom-0 relative max-h-[100dvh] w-full max-w-[440px] overflow-y-auto overscroll-contain no-scrollbar rounded-t-[26px] bg-white p-6 shadow-2xl sm:rounded-[26px] sm:p-8 dark:bg-[#0c1a12] dark:border dark:border-[#162a1f]"
           >
-            {/* Close button sits in the corner, so every step uses the full dialog width */}
+            {/* Close button sits in the corner, so every step uses the full dialog width. The language switch sits beside it,
+                level with the step icon: customers arriving from a QR code land here without ever seeing the header. */}
+            <LanguageToggle className="absolute right-14 top-4 sm:right-16 sm:top-6" />
             <button
               type="button"
               onClick={closeLogin}
               className="absolute right-4 top-4 grid size-8 place-items-center rounded-lg text-[#687e71] hover:bg-black/5 sm:right-6 sm:top-6 dark:text-[#8ba295] dark:hover:bg-white/5"
-              aria-label="Close dialog"
+              aria-label={tCommon("closeDialog")}
             >
               <X className="size-4" />
             </button>
@@ -363,18 +399,16 @@ export default function Home() {
                   )}
                 </span>
                 {/* Journey: 1 verify mobile (this screen + OTP), 2 PAN, 3 credit report (OnboardingFlow) */}
-                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Step 1 of 3</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">{t("step")}</p>
                 <h2 id="login-title" className="mt-1 text-xl font-bold tracking-tight text-[#0c1a13] dark:text-white">
-                  {step === "mobile" ? "Welcome to Relive" : "Verify It’s You"}
+                  {step === "mobile" ? t("title.mobile") : t("title.otp")}
                 </h2>
                 <p className="mt-1 text-xs text-[#5c7366] dark:text-[#8ba295]">
-                  {step === "mobile"
-                    ? "Enter the mobile number linked to your PAN. New here? We'll set you up."
-                    : `Enter the 6-digit OTP sent to +91 ••••••${mobile.slice(-4)}`}
+                  {step === "mobile" ? t("intro.mobile") : t("intro.otp", { last4: mobile.slice(-4) })}
                 </p>
-                {sessionNotice && step === "mobile" && (
+                {sessionExpired && step === "mobile" && (
                   <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
-                    {sessionNotice}
+                    {t("sessionExpired")}
                   </p>
                 )}
               </div>
@@ -384,7 +418,7 @@ export default function Home() {
             {step === "mobile" && (
               <form onSubmit={submitMobile} className="mt-6" noValidate>
                 <label htmlFor="mobile" className="text-xs font-bold text-[#35483d] dark:text-[#a0b8ab]">
-                  Mobile number (as linked to your PAN)
+                  {t("mobile.label")}
                 </label>
                 <div
                   className={`mt-1.5 flex h-12 items-center rounded-xl border bg-white transition focus-within:ring-3 dark:bg-[#07120b] ${
@@ -408,7 +442,7 @@ export default function Home() {
                       setMobileError("");
                     }}
                     className="h-full min-w-0 flex-1 bg-transparent px-3 text-xs font-semibold outline-none placeholder:text-[#a3b8ad] dark:text-white"
-                    placeholder="10-digit mobile number"
+                    placeholder={t("mobile.placeholder")}
                     aria-invalid={Boolean(mobileError)}
                   />
                 </div>
@@ -432,15 +466,14 @@ export default function Home() {
                       className="mt-0.5 size-4 shrink-0 cursor-pointer rounded accent-emerald-600"
                     />
                     <span className="text-xs leading-5 text-[#3f5447] dark:text-[#a0b8ab]">
-                      I agree to the{" "}
-                      <a href="/terms-conditions" target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400">
-                        Terms of Use
-                      </a>{" "}
-                      and{" "}
-                      <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400">
-                        Privacy Policy
-                      </a>
-                      , and consent to Relive fetching my credit report and contacting me.
+                      <Trans
+                        t={t}
+                        i18nKey="consent.agree"
+                        components={{
+                          terms: <a href="/terms-conditions" target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400" />,
+                          privacy: <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400" />,
+                        }}
+                      />
                     </span>
                   </label>
 
@@ -448,10 +481,10 @@ export default function Home() {
                     <ul id="consent-details" className="mx-3.5 grid gap-2.5 border-t border-[#e5ede8] py-3 text-[11px] leading-4 text-[#55695d] dark:border-[#162a1f] dark:text-[#8ba295]">
                       {(
                         [
-                          [Fingerprint, "Verification", "Verify my mobile number with a one-time password (OTP)."],
-                          [FileSearch, "Credit report", "Fetch my credit report from Experian and CRIF High Mark using my PAN, name and mobile number, and store it securely to show my score and insights."],
-                          [ShieldCheck, "AI summary", "Use an AI service to summarise my report and what I tell Relive. My name, PAN, mobile number and account numbers are not shared with it."],
-                          [Sparkles, "Communication", "Contact me by SMS, WhatsApp, email and phone about my credit health and relevant offers."],
+                          [Fingerprint, t("consent.verificationTitle"), t("consent.verificationText")],
+                          [FileSearch, t("consent.reportTitle"), t("consent.reportText")],
+                          [ShieldCheck, t("consent.aiTitle"), t("consent.aiText")],
+                          [Sparkles, t("consent.contactTitle"), t("consent.contactText")],
                         ] as const
                       ).map(([Icon, title, text]) => (
                         <li key={title} className="flex gap-2.5">
@@ -471,7 +504,7 @@ export default function Home() {
                     onClick={() => setConsentExpanded((value) => !value)}
                     className="flex w-full items-center gap-1 border-t border-[#e5ede8] px-3.5 py-2 text-[11px] font-semibold text-emerald-700 hover:bg-[#f1f6f3] focus-visible:outline-2 focus-visible:outline-emerald-500 dark:border-[#162a1f] dark:text-emerald-400 dark:hover:bg-[#0c1d14] rounded-b-xl"
                   >
-                    {consentExpanded ? "Hide details" : "View details"}
+                    {consentExpanded ? t("consent.hideDetails") : t("consent.showDetails")}
                     <ChevronRight className={`size-3.5 transition-transform ${consentExpanded ? "-rotate-90" : "rotate-90"}`} aria-hidden="true" />
                   </button>
                 </div>
@@ -479,14 +512,14 @@ export default function Home() {
 
                 <div className="mt-5">
                   {/* Cloudflare bot check sits above the button; only visible if Cloudflare asks for a click */}
-                  <Turnstile key={captchaRound} onChange={setCaptcha} />
+                  <Turnstile key={captchaRound} onChange={handleCaptcha} />
                   <button
                     type="submit"
-                    disabled={busy}
+                    disabled={busy || waitingForCheck}
                     className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#216b49] text-sm font-semibold text-white transition hover:bg-[#155438] disabled:opacity-60 dark:bg-emerald-500 dark:text-[#07130c] dark:hover:bg-emerald-400"
                   >
-                    {busy ? "Sending OTP..." : "Continue"}
-                    {!busy && <ArrowRight className="size-4" />}
+                    {waitingForCheck ? t("captcha.checking") : busy ? t("sendingOtp") : t("sendOtp")}
+                    {!busy && !waitingForCheck && <ArrowRight className="size-4" />}
                   </button>
                 </div>
               </form>
@@ -496,7 +529,7 @@ export default function Home() {
             {step === "otp" && (
               <form onSubmit={submitOtp} className="mt-6" noValidate>
                 <label htmlFor="otp" className="text-xs font-bold text-[#35483d] dark:text-[#a0b8ab]">
-                  Enter 6-Digit OTP
+                  {t("otp.label")}
                 </label>
                 <input
                   id="otp"
@@ -525,40 +558,40 @@ export default function Home() {
                     onClick={() => setStep("mobile")}
                     className="font-semibold text-[#5a7063] hover:text-emerald-600 dark:text-[#8ba295] dark:hover:text-emerald-400"
                   >
-                    Change number
+                    {t("otp.changeNumber")}
                   </button>
                   {seconds > 0 ? (
                     <span className="text-[#71867a] dark:text-[#8ba295]" aria-live="polite">
-                      Resend in 00:{String(seconds).padStart(2, "0")}
+                      {t("otp.resendIn", { seconds: String(seconds).padStart(2, "0") })}
                     </span>
                   ) : (
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || waitingForCheck}
                       onClick={() => void resendOtp()}
                       className="font-bold text-emerald-700 hover:underline disabled:opacity-60 dark:text-emerald-300"
                     >
-                      Resend OTP
+                      {t("otp.resend")}
                     </button>
                   )}
                 </div>
 
                 <div className="mt-5">
                   {/* Fresh bot check for "Resend OTP", above the button like the mobile step */}
-                  <Turnstile key={captchaRound} onChange={setCaptcha} />
+                  <Turnstile key={captchaRound} onChange={handleCaptcha} />
                   <button
                     type="submit"
                     disabled={busy}
                     className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#216b49] text-sm font-semibold text-white transition hover:bg-[#155438] disabled:opacity-60 dark:bg-emerald-500 dark:text-[#07130c] dark:hover:bg-emerald-400"
                   >
-                    {busy ? "Verifying..." : "Verify & Access Report"}
+                    {busy ? t("otp.verifying") : t("otp.verify")}
                     {!busy && <ArrowRight className="size-4" />}
                   </button>
                 </div>
 
                 {devOtp && (
                   <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] text-emerald-900 dark:border-emerald-800/40 dark:bg-emerald-950/40 dark:text-emerald-300">
-                    Test Mode OTP: <strong className="font-mono text-emerald-950 dark:text-white">{devOtp}</strong>
+                    {t("otp.testMode")} <strong className="font-mono text-emerald-950 dark:text-white">{devOtp}</strong>
                   </div>
                 )}
               </form>
