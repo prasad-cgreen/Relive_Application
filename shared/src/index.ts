@@ -103,11 +103,15 @@ export function agentCsvRows(text: string) {
     .filter((row) => row.name || row.mobile);
 }
 
+// Bureaus match names in English letters only: a name typed on a Hindi keyboard would never be found.
+const ENGLISH_NAME = /^[A-Za-z][A-Za-z .'-]*$/;
+const englishLetters = "Enter your name in English letters (A-Z), as on your PAN";
+
 export const manualProfileSchema = z.object({
   referral: referralSchema.optional(),
   // Bureaus match on the full name as on PAN; single-name PANs have no last name.
-  firstName: z.string().trim().min(1, "Enter your first name").max(80),
-  lastName: z.string().trim().max(120).default(""),
+  firstName: z.string().trim().min(1, "Enter your first name").max(80).regex(ENGLISH_NAME, englishLetters),
+  lastName: z.string().trim().max(120).regex(ENGLISH_NAME, englishLetters).or(z.literal("")).default(""),
   email: z.string().trim().email().or(z.literal("")).default(""),
   // Optional: blank -> null. When given, it's used to check the bureau report is this user's.
   dateOfBirth: z.string().date().or(z.literal("")).optional().transform((value) => value || null),
@@ -118,11 +122,10 @@ export const panSchema = z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4
 export const kycSchema = z.object({ pan: panSchema, referral: referralSchema.optional() });
 
 /**
- * Signup step 2: first name and last name (required) and PAN (optional), sent to the bureaus as typed (no NSDL lookup).
- * A blank or missing PAN becomes undefined: the bureaus are then asked on name + mobile only.
+ * Signup step 2: first name, last name (blank for a single-name PAN) and PAN (optional), sent to the bureaus as typed
+ * (no NSDL lookup). A blank or missing PAN becomes undefined: the bureaus are then asked on name + mobile only.
  */
-export const panProfileSchema = manualProfileSchema.pick({ referral: true, firstName: true }).extend({
-  lastName: z.string().trim().min(1, "Enter your last name").max(120),
+export const panProfileSchema = manualProfileSchema.pick({ referral: true, firstName: true, lastName: true }).extend({
   pan: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), panSchema.optional()),
 });
 

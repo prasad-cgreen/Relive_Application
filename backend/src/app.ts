@@ -31,14 +31,15 @@ import { getDashboardInsight } from "./services/dashboard-insight.js";
 import { getHindiName } from "./services/hindi-name.js";
 import { emailLead } from "./services/lead-email.js";
 import { emailOnboarded } from "./services/onboarding-email.js";
-import { echoedRequestIdentity, extractReportIdentity, matchReportIdentity } from "./services/report-identity.js";
+import { echoedRequestIdentity, extractReportIdentity, matchReportIdentity, reportListsMobile } from "./services/report-identity.js";
 import { reportPdfLink, saveReportPdf } from "./services/report-pdf.js";
 import { collectionsSummary } from "./services/collections.js";
 
 const app = express();
 app.disable("x-powered-by");
-// ponytail: assumes exactly one reverse proxy in production; set to the real hop count if that changes
-if (env.NODE_ENV === "production") app.set("trust proxy", 1);
+// The client IP (rate limits) comes from X-Forwarded-For only when the connection is from a private address, i.e. our
+// own reverse proxy. A direct connection to the API port from the internet can't spoof it.
+if (env.NODE_ENV === "production") app.set("trust proxy", "loopback, linklocal, uniquelocal");
 app.use(helmet());
 app.use(cors({ origin: env.FRONTEND_ORIGIN.split(",").map((v) => v.trim()), credentials: true }));
 app.use(express.json({ limit: "32kb" }));
@@ -52,9 +53,13 @@ app.use((req, res, next) => {
 });
 
 // Per-IP limits. Skipped under the test runner (one IP for every test); per-user OTP/PAN/report limits still apply.
-const skipInTests = () => env.NODE_ENV === "test";
-const authLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false, skip: skipInTests });
-const sensitiveLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false, skip: skipInTests });
+// Over the limit: the same JSON error as every other failure, so the app says "too many tries", not "can't reach Relive".
+const perIp = (windowMs: number, limit: number) => rateLimit({
+  windowMs, limit, standardHeaders: "draft-8", legacyHeaders: false, skip: () => env.NODE_ENV === "test",
+  handler: (_req, _res, next) => next(new HttpError(429, "RATE_LIMITED", "Too many requests. Please wait a few minutes and try again", true)),
+});
+const authLimiter = perIp(10 * 60_000, 20);
+const sensitiveLimiter = perIp(10 * 60_000, 30);
 
 const scenarios = z.enum(["success", "business_failure", "technical_failure", "timeout", "invalid_response", "no_record"]);
 function scenario(req: Request): MockScenario {
@@ -179,6 +184,18 @@ async function consumeOtp(req: Request, data: { transactionId: string; otp: stri
     throw new HttpError(410, "OTP_EXPIRED", "This OTP has expired. Request a new OTP", true);
   }
 
+  // Every check takes an attempt first, in one conditional update: parallel guesses can't all get in before the lockout.
+  const now = new Date();
+  const notLocked = { OR: [{ blockedUntil: null }, { blockedUntil: { lte: now } }] };
+  const reserved = await production.user.updateMany({
+    where: { id: transaction.userId, failedOtpWindow: { lt: OTP_MAX_FAILED_ATTEMPTS }, ...notLocked }, data: { failedOtpWindow: { increment: 1 } },
+  });
+  if (reserved.count !== 1) {
+    // Out of attempts (or locked meanwhile): make sure the 15-minute lockout is on, never a lock with no end.
+    await production.user.updateMany({ where: { id: transaction.userId, ...notLocked }, data: { failedOtpWindow: 0, blockedUntil: new Date(Date.now() + LOCKOUT_MS) } });
+    throw new HttpError(429, "OTP_ATTEMPTS_EXCEEDED", "Too many incorrect attempts. Please try again in 15 minutes", false, { retryAfterSeconds: LOCKOUT_MS / 1000 });
+  }
+
   let valid: boolean;
   // No stored hash = IndiConnect generated the OTP and checks it. Otherwise (mock, Smartping) Relive checks its own hash.
   if (transaction.otpHash === null && transaction.providerRef) {
@@ -186,8 +203,11 @@ async function consumeOtp(req: Request, data: { transactionId: string; otp: stri
       await providers.verifyOtp(transaction.userId, transaction.providerRef, data.otp);
       valid = true;
     } catch (error) {
-      // Only a definite "wrong OTP" counts as an attempt; outages surface as 503/504 and are retryable.
-      if (!(error instanceof ProviderError && error.kind === "BUSINESS_FAILURE")) throw error;
+      // Only a definite "wrong OTP" counts as an attempt; outages surface as 503/504 and are retryable, so the attempt is given back.
+      if (!(error instanceof ProviderError && error.kind === "BUSINESS_FAILURE")) {
+        await production.user.updateMany({ where: { id: transaction.userId, failedOtpWindow: { gt: 0 } }, data: { failedOtpWindow: { decrement: 1 } } });
+        throw error;
+      }
       valid = false;
     }
   } else {
@@ -196,8 +216,9 @@ async function consumeOtp(req: Request, data: { transactionId: string; otp: stri
 
   if (!valid) {
     // ponytail: failedOtpWindow only resets on success or lockout, add a last-failure timestamp if stale failures should expire
-    const user = await production.user.update({ where: { id: transaction.userId }, data: { failedOtpWindow: { increment: 1 } } });
-    const locked = user.failedOtpWindow >= OTP_MAX_FAILED_ATTEMPTS;
+    const user = await production.user.findUniqueOrThrow({ where: { id: transaction.userId }, select: { id: true, failedOtpWindow: true, blockedUntil: true } });
+    // Already locked counts too: a parallel request may have locked it (and reset the counter) since this one reserved.
+    const locked = user.failedOtpWindow >= OTP_MAX_FAILED_ATTEMPTS || (user.blockedUntil !== null && user.blockedUntil > new Date());
     if (locked) {
       await production.$transaction([
         production.user.update({ where: { id: user.id }, data: { failedOtpWindow: 0, blockedUntil: new Date(Date.now() + LOCKOUT_MS) } }),
@@ -406,9 +427,8 @@ app.get("/api/v1/referral/agents/:id", requireAuth, async (req, res) => {
 // ---- QR scans, recorded by the website in the background. They only count; they never create a referral or block a
 // customer. No IP, user agent, name or number is stored; deviceId is a random id the browser keeps, for unique counts. ----
 
-const scanLimits = { windowMs: 10 * 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false, skip: skipInTests } as const;
-const scanLimiter = rateLimit(scanLimits);
-const locationLimiter = rateLimit(scanLimits); // its own budget: location calls never use up the scans'
+const scanLimiter = perIp(10 * 60_000, 60);
+const locationLimiter = perIp(10 * 60_000, 60); // its own budget: location calls never use up the scans'
 const uuid = z.string().uuid();
 const visitSchema = z.object({ visitId: uuid, deviceId: uuid.optional(), partnerId: uuid, qrCodeId: uuid.optional() });
 // A phone's reading, in metres of accuracy: one worse than 1 km is refused, as rounded to 100 m it would look precise.
@@ -512,7 +532,8 @@ app.post("/api/v1/kyc/verify", requireAuth, sensitiveLimiter, async (req, res) =
   const panHash = hashPan(pan);
   const [linkedElsewhere, recentAttempts] = await Promise.all([
     production.kycVerification.findFirst({ where: { panHash, status: "VERIFIED", userId: { not: userId } } }),
-    production.kycVerification.count({ where: { userId, createdAt: { gt: new Date(Date.now() - DAY_MS) } } }),
+    // Billed lookups only: a PAN typed with the name (UNVERIFIED, POST /profile/pan) costs nothing.
+    production.kycVerification.count({ where: { userId, status: { not: "UNVERIFIED" }, createdAt: { gt: new Date(Date.now() - DAY_MS) } } }),
   ]);
   if (linkedElsewhere) {
     throw new HttpError(409, "PAN_ALREADY_LINKED", `This PAN is already registered with another mobile number. Log in with that number, or call customer care on ${SUPPORT_PHONE}`);
@@ -546,16 +567,18 @@ app.post("/api/v1/kyc/verify", requireAuth, sensitiveLimiter, async (req, res) =
   // NSDL's answer is kept on the lookup row itself, so it survives later profile edits. On a mobile mismatch it is
   // stored for staff review only and never sent to the browser: the PAN may be someone else's.
   const fromNsdl = { nameOnPan: `${identity.firstName} ${identity.lastName}`.trim(), dobOnPan: new Date(identity.dateOfBirth) };
-  // Anyone can type any PAN: when the PAN record names a mobile that isn't one this user proved by OTP,
-  // don't reveal or adopt that identity (name, DOB, email); a person reviews it instead.
-  if (panMobileMatched === false) {
-    await production.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), ...fromNsdl, status: "MANUAL_REVIEW", providerRef, failureReason: "PAN_MOBILE_MISMATCH" } });
+  // Anyone can type any PAN: unless the PAN record names a mobile this user proved by OTP, don't reveal or adopt
+  // that identity (name, DOB, email); a person reviews it instead. A record with no mobile proves nothing either way.
+  if (panMobileMatched !== true) {
+    const reason = panMobileMatched === false ? "PAN_MOBILE_MISMATCH" : "PAN_NOT_CONFIRMED";
+    await production.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), ...fromNsdl, status: "MANUAL_REVIEW", providerRef, failureReason: reason } });
     await trackJourney({
-      userRef: userId, eventType: "PAN_MOBILE_MISMATCH", step: "PAN", outcome: "MANUAL_REVIEW", requestId: req.requestId,
+      userRef: userId, eventType: reason, step: "PAN", outcome: "MANUAL_REVIEW", requestId: req.requestId,
       metadata: { panLast4: pan.slice(-4), provider: env.PAN_PROVIDER, loginMobileLast4: user.mobileLast4, ...panPhoneLog }, increment: ["panAttempts"],
     });
-    throw new HttpError(409, "PAN_MOBILE_MISMATCH",
-      "This PAN is registered with a different mobile number, so we couldn't verify it here. Log in with that number, or continue by entering your details", false);
+    throw new HttpError(409, reason, panMobileMatched === false
+      ? "This PAN is registered with a different mobile number, so we couldn't verify it here. Log in with that number, or continue by entering your details"
+      : "We couldn't confirm this PAN belongs to you, so it wasn't verified. Your details stay as you entered them", false);
   }
   const fields = { ...identity, dateOfBirth: new Date(identity.dateOfBirth), source: "NSDL" as const, verified: true };
   await production.$transaction([
@@ -568,7 +591,7 @@ app.post("/api/v1/kyc/verify", requireAuth, sensitiveLimiter, async (req, res) =
   ]);
   await trackJourney({
     userRef: userId, eventType: "PAN_VERIFIED", step: "REPORT", outcome: "SUCCESS", requestId: req.requestId,
-    // A mismatching PAN mobile is rejected above, so panMobileMatched is true, or null when the record had no mobile.
+    // Only a PAN record naming one of this user's own mobiles gets here (panMobileMatched is true).
     metadata: { panLast4: pan.slice(-4), provider: env.PAN_PROVIDER, ...panPhoneLog },
     increment: ["panAttempts"],
     set: { identitySource: "PAN", panLast4: pan.slice(-4) },
@@ -582,7 +605,7 @@ const reportsInFlight = new Set<string>();
 const REPORT_TTL_MS = 30 * 24 * 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const PAN_ATTEMPTS_PER_DAY = 5; // PAN lookups are billed
-const REPORT_ATTEMPTS_PER_DAY = 3; // each attempt = up to two billed bureau pulls
+const REPORT_ATTEMPTS_PER_DAY = 3; // each attempt = up to two billed bureau answers (Experian, then CRIF)
 
 /**
  * A customer's dashboard was just made for the first time: email the team (same inbox as "Get help" leads).
@@ -600,60 +623,67 @@ function notifyOnboarded(req: Request, userId: string) {
 app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res) => {
   const userId = userContext(req);
   const { idempotencyKey } = reportRequestSchema.parse(req.body);
-  const duplicate = await production.creditReport.findUnique({ where: { idempotencyKey } });
-  if (duplicate) {
-    if (duplicate.userId !== userId) throw new HttpError(409, "IDEMPOTENCY_CONFLICT", "This request key is already in use");
-    return res.json(await getWorkflow(userId));
-  }
-  const [user, profile, authorization, current] = await Promise.all([
-    production.user.findUniqueOrThrow({ where: { id: userId } }),
-    production.userProfile.findUnique({ where: { userId } }),
-    production.userConsent.findFirst({ where: { userId, purpose: "CREDIT_REPORT", status: "GRANTED" }, orderBy: { grantedAt: "desc" } }),
-    production.creditReport.findFirst({ where: { userId, status: "CURRENT", expiresAt: { gt: new Date() } } }),
-  ]);
-  // Bureau pulls are billed: a current report is reused until it expires.
-  if (current) return res.json(await getWorkflow(userId));
-  if (!profile) throw new HttpError(409, "PROFILE_REQUIRED", "Complete your profile before requesting a report");
-  // Granted with the signup checkbox; older accounts re-consent by logging in again.
-  if (!authorization) throw new HttpError(409, "CONSENT_REQUIRED", "Please log out and log in again to give consent for fetching your credit report");
-  const attemptsToday = await production.apiTransaction.count({
-    where: { userId, operation: "CREDIT_REPORT_EXPERIAN", createdAt: { gt: new Date(Date.now() - DAY_MS) } },
-  });
-  if (attemptsToday >= REPORT_ATTEMPTS_PER_DAY) {
-    throw new HttpError(429, "REPORT_ATTEMPT_LIMIT", "You've reached today's limit for fetching your credit report. Please try again tomorrow", false);
-  }
-  // Missing or unreadable (e.g. DATA_ENCRYPTION_KEY rotated): the next login re-saves it.
-  let mobile: string;
-  try {
-    // An OTP-verified alternate number (the one the bureaus have) wins over the login number.
-    mobile = decrypt(user.bureauMobileEncrypted ?? user.mobileEncrypted ?? "");
-  } catch {
-    throw new HttpError(409, "MOBILE_REVERIFY_REQUIRED", "Please log out and log in again to fetch your report", false);
-  }
+  // Taken before the first await, so two taps (or tabs) can never both reach the billed pulls.
   if (reportsInFlight.has(userId)) throw new HttpError(409, "REPORT_IN_PROGRESS", "Your report is already being fetched. Please wait", true);
-
-  // PAN-verified users: send the verified PAN + DOB too, so the bureau matches on identity, not just name + mobile.
-  // Otherwise the PAN typed at signup (UNVERIFIED), on its own. A hand-typed DOB is never sent as identity.
-  // A typed PAN counts only while it's on file: saving the details again without a PAN clears it (POST /profile/pan).
-  const [verifiedKyc, typedKyc] = await Promise.all([
-    production.kycVerification.findFirst({ where: { userId, status: "VERIFIED" }, orderBy: { createdAt: "desc" } }),
-    production.kycVerification.findFirst({ where: { userId, status: "UNVERIFIED", panEncrypted: { not: null } }, orderBy: { createdAt: "desc" } }),
-  ]);
-  const panKyc = verifiedKyc ?? typedKyc;
-  let pan: string | undefined;
-  try {
-    pan = panKyc?.panEncrypted ? decrypt(panKyc.panEncrypted) : undefined;
-  } catch {
-    pan = undefined; // unreadable (key rotated): fall back to name + mobile; the identity check still applies
-  }
-  const dateOfBirth = profile.dateOfBirth?.toISOString().slice(0, 10) ?? null;
-  const input: BureauInput = {
-    name: `${profile.firstName} ${profile.lastName}`.trim(),
-    mobile,
-    ...(pan && (verifiedKyc ? profile.verified && dateOfBirth && { pan, dob: dateOfBirth } : { pan })),
-  };
   reportsInFlight.add(userId);
   try {
+    const duplicate = await production.creditReport.findUnique({ where: { idempotencyKey } });
+    if (duplicate) {
+      if (duplicate.userId !== userId) throw new HttpError(409, "IDEMPOTENCY_CONFLICT", "This request key is already in use");
+      return res.json(await getWorkflow(userId));
+    }
+    const [user, profile, authorization, current] = await Promise.all([
+      production.user.findUniqueOrThrow({ where: { id: userId } }),
+      production.userProfile.findUnique({ where: { userId } }),
+      production.userConsent.findFirst({ where: { userId, purpose: "CREDIT_REPORT", status: "GRANTED" }, orderBy: { grantedAt: "desc" } }),
+      production.creditReport.findFirst({ where: { userId, status: "CURRENT", expiresAt: { gt: new Date() } } }),
+    ]);
+    // Bureau pulls are billed: a current report is reused until it expires.
+    if (current) return res.json(await getWorkflow(userId));
+    if (!profile) throw new HttpError(409, "PROFILE_REQUIRED", "Complete your profile before requesting a report");
+    // Granted with the signup checkbox; older accounts re-consent by logging in again.
+    if (!authorization) throw new HttpError(409, "CONSENT_REQUIRED", "Please log out and log in again to give consent for fetching your credit report");
+    // Billed bureau answers today (a report or "no record"), Experian and CRIF together. Outages don't count, so a
+    // bureau being down never locks the customer out for the day.
+    // ponytail: assumes IndiConnect doesn't bill timeouts; if it does, add "TIMEOUT" to the statuses below.
+    const billedToday = await production.apiTransaction.count({
+      where: {
+        userId, operation: { in: ["CREDIT_REPORT_EXPERIAN", "CREDIT_REPORT_CRIF"] }, status: { in: ["SUCCESS", "BUSINESS_FAILURE"] },
+        createdAt: { gt: new Date(Date.now() - DAY_MS) },
+      },
+    });
+    if (billedToday >= REPORT_ATTEMPTS_PER_DAY * 2) {
+      throw new HttpError(429, "REPORT_ATTEMPT_LIMIT", "You've reached today's limit for fetching your credit report. Please try again tomorrow", false);
+    }
+    // Missing or unreadable (e.g. DATA_ENCRYPTION_KEY rotated): the next login re-saves it.
+    let mobile: string;
+    try {
+      // An OTP-verified alternate number (the one the bureaus have) wins over the login number.
+      mobile = decrypt(user.bureauMobileEncrypted ?? user.mobileEncrypted ?? "");
+    } catch {
+      throw new HttpError(409, "MOBILE_REVERIFY_REQUIRED", "Please log out and log in again to fetch your report", false);
+    }
+
+    // PAN-verified users: send the verified PAN + DOB too, so the bureau matches on identity, not just name + mobile.
+    // Otherwise the PAN typed at signup (UNVERIFIED), on its own. A hand-typed DOB is never sent as identity.
+    // A typed PAN counts only while it's on file: saving the details again without a PAN clears it (POST /profile/pan).
+    const [verifiedKyc, typedKyc] = await Promise.all([
+      production.kycVerification.findFirst({ where: { userId, status: "VERIFIED" }, orderBy: { createdAt: "desc" } }),
+      production.kycVerification.findFirst({ where: { userId, status: "UNVERIFIED", panEncrypted: { not: null } }, orderBy: { createdAt: "desc" } }),
+    ]);
+    const panKyc = verifiedKyc ?? typedKyc;
+    let pan: string | undefined;
+    try {
+      pan = panKyc?.panEncrypted ? decrypt(panKyc.panEncrypted) : undefined;
+    } catch {
+      pan = undefined; // unreadable (key rotated): fall back to name + mobile; the identity check still applies
+    }
+    const dateOfBirth = profile.dateOfBirth?.toISOString().slice(0, 10) ?? null;
+    const input: BureauInput = {
+      name: `${profile.firstName} ${profile.lastName}`.trim(),
+      mobile,
+      ...(pan && (verifiedKyc ? profile.verified && dateOfBirth && { pan, dob: dateOfBirth } : { pan })),
+    };
     // Experian first; CRIF only when Experian fails for any reason.
     const failures: ProviderError[] = [];
     let pull;
@@ -690,28 +720,34 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
     // (shared phone, recycled number, SIM swap). Mock reports carry no identity and aren't real people.
     // Date of birth is optional: with neither a verified PAN nor a DOB there's nothing to compare, so the
     // report is shown on name + OTP-verified mobile alone (product decision, accepts the recycled-number risk).
-    // A PAN typed at signup (not NSDL-checked) is compared the same way, but a report with nothing to compare it with
-    // is still shown (name + OTP-verified mobile, as above); one naming a different PAN never is.
-    // ponytail: a typed PAN proves nothing by itself; someone who knows another person's name AND PAN could pull
-    // that person's report with their own mobile. Close it by also requiring the report to list the OTP-verified mobile.
+    // A PAN typed at signup (not NSDL-checked) proves nothing by itself: someone who knows another person's name and
+    // PAN could pull that person's report with their own mobile (CRIF can match on PAN alone). So a typed-PAN report
+    // must not name a different PAN AND must list the OTP-verified mobile we sent among the customer's own numbers.
     if (!(pull.raw as { mock?: boolean } | null)?.mock && (panKyc || dateOfBirth)) {
-      const verdict = matchReportIdentity(
-        extractReportIdentity(pull.raw),
-        { verifiedPanHash: panKyc?.panHash ?? null, dateOfBirth },
-        hashPan,
-      );
+      const identity = extractReportIdentity(pull.raw);
+      const verdict = matchReportIdentity(identity, { verifiedPanHash: panKyc?.panHash ?? null, dateOfBirth }, hashPan);
       const typedPanOnly = !verifiedKyc && Boolean(typedKyc);
-      if (typedPanOnly ? verdict === "MISMATCH" : verdict !== "MATCH") {
-        // Not saved as this user's report: it may be someone else's. The bureau's answer is still kept with the
-        // billed call itself (api_transactions.raw_response), never shown to the user.
+      const mobileListed = !typedPanOnly || reportListsMobile(identity, mobile);
+      if (typedPanOnly ? verdict === "MISMATCH" || !mobileListed : verdict !== "MATCH") {
+        // Not saved, and wiped from the billed call's record too (api_transactions.raw_response): it may be
+        // someone else's credit report.
+        await production.apiTransaction.updateMany({
+          where: { userId, idempotencyKey, operation: `CREDIT_REPORT_${pull.bureau}`, status: "SUCCESS" },
+          data: { rawResponse: { purged: "identity mismatch" } },
+        });
         await trackJourney({
-          userRef: userId, eventType: "REPORT_IDENTITY_MISMATCH", step: "REPORT", outcome: verdict, requestId: req.requestId, transactionId: idempotencyKey,
+          userRef: userId, eventType: "REPORT_IDENTITY_MISMATCH", step: "REPORT", outcome: mobileListed ? verdict : "MOBILE_NOT_LISTED",
+          requestId: req.requestId, transactionId: idempotencyKey,
           metadata: { bureau: pull.bureau, panVerified: Boolean(verifiedKyc), panTyped: typedPanOnly, mobileLast4: mobile.slice(-4), usingAlternateMobile: Boolean(user.bureauMobileEncrypted) },
           increment: ["reportAttempts"],
         });
-        if (typedPanOnly) {
+        if (typedPanOnly && verdict === "MISMATCH") {
           throw new HttpError(422, "REPORT_PAN_MISMATCH",
             "The credit report we found doesn't match the PAN you entered, so we can't show it. Check your PAN and name, and try again", false);
+        }
+        if (typedPanOnly) {
+          throw new HttpError(422, "REPORT_MOBILE_NOT_LISTED",
+            "The credit report we found doesn't list this mobile number, so we can't show it. Use the number registered with your bank or lender, or check your name and PAN", false);
         }
         throw new HttpError(422, "REPORT_IDENTITY_MISMATCH",
           verifiedKyc
@@ -776,6 +812,13 @@ app.post("/api/v1/credit/bureau-mobile/request-otp", requireAuth, authLimiter, a
   if (hashMobile(mobile) === user.mobileHash) {
     throw new HttpError(400, "SAME_MOBILE", "That's the number you logged in with. Enter the other number registered with your bank or lender");
   }
+  // Only on the way to a first report, and never another Relive customer's login number: their report is theirs.
+  const [current, owner] = await Promise.all([
+    production.creditReport.findFirst({ where: { userId, status: "CURRENT", expiresAt: { gt: new Date() } }, select: { id: true } }),
+    production.user.findUnique({ where: { mobileHash: hashMobile(mobile) }, select: { id: true } }),
+  ]);
+  if (current) throw new HttpError(409, "ALT_MOBILE_NOT_ALLOWED", "Your credit report is already here, so there's no need to add another number");
+  if (owner) throw new HttpError(409, "ALT_MOBILE_NOT_ALLOWED", "This number is registered with another Relive account, so it can't be used here. Log in with it instead");
   res.status(201).json(await issueOtp(req, user, mobile, "BUREAU_MOBILE"));
 });
 
@@ -845,7 +888,7 @@ app.get("/api/v1/dashboard", requireAuth, async (req, res) => {
 // Agents admin page (/admin/agents), for staff: one shared password, stored in the database. Strict cookie,
 // scoped to these routes.
 const adminCookie = () => ({ httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "strict" as const, path: "/api/v1/admin" });
-const adminLoginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false, skip: skipInTests });
+const adminLoginLimiter = perIp(15 * 60_000, 10);
 const agentId = z.string().uuid("Unknown agent");
 
 app.post("/api/v1/admin/login", adminLoginLimiter, async (req, res) => {
@@ -1019,13 +1062,26 @@ app.post("/api/v1/merchant/auth/verify-otp", authLimiter, async (req, res) => {
     throw new HttpError(410, "OTP_EXPIRED", "This OTP has expired. Request a new OTP", true);
   }
 
+  const now = new Date();
+  const notLocked = { OR: [{ otpBlockedUntil: null }, { otpBlockedUntil: { lte: now } }] };
+  const reserved = await production.agent.updateMany({
+    where: { id: partner.id, otpFailedCount: { lt: OTP_MAX_FAILED_ATTEMPTS }, ...notLocked }, data: { otpFailedCount: { increment: 1 } },
+  });
+  if (reserved.count !== 1) {
+    await production.agent.updateMany({ where: { id: partner.id, ...notLocked }, data: { otpFailedCount: 0, otpBlockedUntil: new Date(Date.now() + LOCKOUT_MS) } });
+    throw new HttpError(429, "OTP_ATTEMPTS_EXCEEDED", "Too many incorrect attempts. Please try again in 15 minutes", false, { retryAfterSeconds: LOCKOUT_MS / 1000 });
+  }
+
   let valid: boolean;
   if (transaction.otpHash === null && transaction.providerRef) {
     try {
       await providers.verifyOtp(undefined, transaction.providerRef, data.otp);
       valid = true;
     } catch (error) {
-      if (!(error instanceof ProviderError && error.kind === "BUSINESS_FAILURE")) throw error;
+      if (!(error instanceof ProviderError && error.kind === "BUSINESS_FAILURE")) {
+        await production.agent.updateMany({ where: { id: partner.id, otpFailedCount: { gt: 0 } }, data: { otpFailedCount: { decrement: 1 } } });
+        throw error;
+      }
       valid = false;
     }
   } else {
@@ -1033,8 +1089,8 @@ app.post("/api/v1/merchant/auth/verify-otp", authLimiter, async (req, res) => {
   }
 
   if (!valid) {
-    const { otpFailedCount } = await production.agent.update({ where: { id: partner.id }, data: { otpFailedCount: { increment: 1 } } });
-    const locked = otpFailedCount >= OTP_MAX_FAILED_ATTEMPTS;
+    const { otpFailedCount, otpBlockedUntil } = await production.agent.findUniqueOrThrow({ where: { id: partner.id }, select: { otpFailedCount: true, otpBlockedUntil: true } });
+    const locked = otpFailedCount >= OTP_MAX_FAILED_ATTEMPTS || (otpBlockedUntil !== null && otpBlockedUntil > new Date());
     if (locked) {
       await production.$transaction([
         production.agent.update({ where: { id: partner.id }, data: { otpFailedCount: 0, otpBlockedUntil: new Date(Date.now() + LOCKOUT_MS) } }),

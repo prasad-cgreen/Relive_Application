@@ -53,6 +53,8 @@ const [command, ...args] = process.argv.slice(2);
 if (!command) process.exit(0);
 const env = {
   ...process.env, ...urls,
+  // The checked endpoint: the database clients refuse to run tests against any other (src/database/clients.ts).
+  RELIVE_STAGING_ENDPOINT: [...endpoints][0],
   NODE_ENV: "test", OTP_PROVIDER: "mock", PAN_PROVIDER: "mock", BUREAU_PROVIDER: "mock", TURNSTILE_SECRET_KEY: "", SMTP_URL: "",
 };
 // Windows needs the shell for npx.cmd, and the shell splits arguments on spaces: quote those.

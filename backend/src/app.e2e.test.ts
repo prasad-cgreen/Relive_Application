@@ -65,6 +65,26 @@ describe("Relive end-to-end member workflow", () => {
     }
   }, 30_000);
 
+  it("parallel guesses can't get past the 3-attempt limit", async () => {
+    const raceMobile = "9123456787";
+    const sent = await request(app).post("/api/v1/auth/request-otp").send({ mobile: raceMobile, consent: true }).expect(201);
+    const lockUser = await production.user.findUniqueOrThrow({ where: { mobileHash: hashMobile(raceMobile) } });
+    try {
+      const guesses = await Promise.all(["000001", "000002", "000003", "000004", "000005", "000006", "000007", "000008"].map((otp) =>
+        request(app).post("/api/v1/auth/verify-otp").send({ transactionId: sent.body.transactionId, otp })));
+      // At most 3 guesses are ever compared; every other one is refused before its OTP is looked at.
+      expect(guesses.filter((guess) => guess.status === 400).length).toBeLessThanOrEqual(2);
+      expect(guesses.every((guess) => guess.status === 400 || guess.status === 429)).toBe(true);
+      expect((await audit.onboardingJourney.findUniqueOrThrow({ where: { userRef: lockUser.id } })).otpFailures).toBeLessThanOrEqual(3);
+      // Locked: even the right code is refused now.
+      await request(app).post("/api/v1/auth/verify-otp").send({ transactionId: sent.body.transactionId, otp: "123456" }).expect(429);
+    } finally {
+      await audit.auditLog.deleteMany({ where: { userRef: lockUser.id } });
+    await audit.onboardingJourney.deleteMany({ where: { userRef: lockUser.id } });
+      await production.user.delete({ where: { id: lockUser.id } });
+    }
+  }, 30_000);
+
   it("handles provider business, technical, timeout, invalid-response, retry and recovery paths", async () => {
     await expect(providers.panDetails(userId, "ABCDE1234F", "business_failure")).rejects.toMatchObject<Partial<ProviderError>>({
       kind: "BUSINESS_FAILURE", retryable: false,
@@ -116,12 +136,14 @@ describe("Relive end-to-end member workflow", () => {
       const consents = await production.userConsent.findMany({ where: { userId: noPanUser.id } });
       expect(consents.map((consent) => consent.purpose).sort()).toEqual(["CREDIT_REPORT", "LOGIN", "MARKETING"]);
 
-      // Billing guard: 3 bureau attempts in 24h blocks further pulls.
-      const fakeAttempts = [1, 2, 3].map(() => ({ userId: noPanUser.id, provider: "MOCK_EXPERIAN", operation: "CREDIT_REPORT_EXPERIAN", status: "BUSINESS_FAILURE" as const, durationMs: 1 }));
-      await production.apiTransaction.createMany({ data: fakeAttempts });
+      // Billing guard: 3 attempts = 6 billed bureau answers (Experian and CRIF) in 24h block further pulls...
+      const fake = (operation: string, status: "BUSINESS_FAILURE" | "TECHNICAL_FAILURE") => ({ userId: noPanUser.id, provider: "MOCK", operation, status, durationMs: 1 });
+      await production.apiTransaction.createMany({ data: [1, 2, 3].flatMap(() => [fake("CREDIT_REPORT_EXPERIAN", "BUSINESS_FAILURE"), fake("CREDIT_REPORT_CRIF", "BUSINESS_FAILURE")]) });
       const limited = await agent.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(429);
       expect(limited.body.error.code).toBe("REPORT_ATTEMPT_LIMIT");
       await production.apiTransaction.deleteMany({ where: { userId: noPanUser.id, durationMs: 1 } });
+      // ...but outages are not billed answers: a bureau being down never locks the customer out for the day.
+      await production.apiTransaction.createMany({ data: [1, 2, 3, 4, 5, 6, 7].map(() => fake("CREDIT_REPORT_EXPERIAN", "TECHNICAL_FAILURE")) });
 
       const report = await agent.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(200);
       expect(report.body.stage).toBe("DASHBOARD");
@@ -134,7 +156,7 @@ describe("Relive end-to-end member workflow", () => {
     }
   }, 30_000);
 
-  it("signup with first name, last name and PAN: the typed PAN goes to the bureau, a report naming another PAN is refused", async () => {
+  it("signup with first name, last name and PAN: the typed PAN goes to the bureau, a report naming another PAN or not listing the mobile is refused", async () => {
     const typedMobile = "9123456784";
     const typedPan = "PQRST6789K";
     const agent = request.agent(app);
@@ -143,14 +165,18 @@ describe("Relive end-to-end member workflow", () => {
     // The mock bureau carries no identity: answer as a live one would, with the report's PAN in it.
     const mockBureau = providers.bureau;
     let reportPan = "ZZZZZ9999Z";
+    let reportPhone = "9000000009";
     const sent: unknown[] = [];
     const spy = vi.spyOn(providers, "bureau").mockImplementation(async (bureau, user, input, key, scenario) => {
       sent.push(input);
-      return { ...(await mockBureau(bureau, user, input, key, scenario)), raw: { CAIS_Holder_Details: { Income_TAX_PAN: reportPan } } };
+      return {
+        ...(await mockBureau(bureau, user, input, key, scenario)),
+        raw: { CAIS_Holder_Details: { Income_TAX_PAN: reportPan }, CAIS_Holder_Phone_Details: { Mobile_Telephone_Number: reportPhone } },
+      };
     });
     try {
       await agent.post("/api/v1/auth/verify-otp").send({ transactionId: otp.body.transactionId, otp: "123456" }).expect(200);
-      await agent.post("/api/v1/profile/pan").send({ firstName: "Ravi", lastName: "", pan: typedPan }).expect(400); // first and last name needed
+      await agent.post("/api/v1/profile/pan").send({ firstName: "रवि", lastName: "Patil", pan: typedPan }).expect(400); // English letters only: bureaus can't match Devanagari
       await agent.post("/api/v1/profile/pan").send({ firstName: "Ravi", lastName: "Patil", pan: "NOTAPAN" }).expect(400); // a typed PAN must be valid
       const saved = await agent.post("/api/v1/profile/pan").send({ firstName: "Ravi", lastName: "Patil", pan: typedPan.toLowerCase() }).expect(200);
       expect(saved.body).toMatchObject({ stage: "REPORT", kycStatus: "UNVERIFIED", profile: { firstName: "Ravi", lastName: "Patil", source: "MANUAL_UNVERIFIED" } });
@@ -161,7 +187,17 @@ describe("Relive end-to-end member workflow", () => {
       expect(sent[0]).toEqual({ name: "Ravi Patil", mobile: typedMobile, pan: typedPan });
       expect(await production.creditReport.count({ where: { userId: typedUser.id } })).toBe(0);
 
+      // Right PAN, but the report doesn't list this mobile: someone who knows a name and PAN can't pull that report.
       reportPan = typedPan;
+      const notListedKey = randomUUID();
+      const notListed = await agent.post("/api/v1/credit/report").send({ idempotencyKey: notListedKey }).expect(422);
+      expect(notListed.body.error.code).toBe("REPORT_MOBILE_NOT_LISTED");
+      expect(await production.creditReport.count({ where: { userId: typedUser.id } })).toBe(0);
+      // The refused answer may be someone else's report: it is not kept with the billed call either.
+      expect(await production.apiTransaction.findFirstOrThrow({ where: { idempotencyKey: notListedKey, operation: "CREDIT_REPORT_EXPERIAN" }, select: { rawResponse: true } }))
+        .toEqual({ rawResponse: { purged: "identity mismatch" } });
+
+      reportPhone = `+91 ${typedMobile}`;
       const report = await agent.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(200);
       expect(report.body.stage).toBe("DASHBOARD");
     } finally {
@@ -186,7 +222,7 @@ describe("Relive end-to-end member workflow", () => {
     try {
       await agent.post("/api/v1/auth/verify-otp").send({ transactionId: otp.body.transactionId, otp: "123456" }).expect(200);
       // A PAN typed first (it doesn't match the report), then the details saved again with the PAN left blank.
-      await agent.post("/api/v1/profile/pan").send({ firstName: "Meena", lastName: "Joshi", pan: "PQRST6789K" }).expect(200);
+      await agent.post("/api/v1/profile/pan").send({ firstName: "Meena", lastName: "", pan: "PQRST6789K" }).expect(200); // single-name PAN: no last name
       const saved = await agent.post("/api/v1/profile/pan").send({ firstName: "Meena", lastName: "Joshi", pan: "" }).expect(200);
       expect(saved.body).toMatchObject({ stage: "REPORT", profile: { firstName: "Meena", lastName: "Joshi", source: "MANUAL_UNVERIFIED" } });
       // Kept for the audit trail, but no longer usable for bureau pulls.
@@ -380,6 +416,10 @@ describe("Relive end-to-end member workflow", () => {
 
       // A login OTP can't be used for the alternate number, and the login number itself is rejected.
       await agent.post("/api/v1/credit/bureau-mobile/request-otp").send({ mobile: loginMobile }).expect(400);
+      // Another Relive customer's login number is theirs: it can't be used to pull a report here.
+      await request(app).post("/api/v1/auth/request-otp").send({ mobile: "9123456786", consent: true }).expect(201);
+      const taken = await agent.post("/api/v1/credit/bureau-mobile/request-otp").send({ mobile: "9123456786" }).expect(409);
+      expect(taken.body.error.code).toBe("ALT_MOBILE_NOT_ALLOWED");
       await production.otpTransaction.updateMany({ where: { userId: user.id }, data: { resendAfter: new Date(0) } });
       const altOtp = await agent.post("/api/v1/credit/bureau-mobile/request-otp").send({ mobile: otherMobile }).expect(201);
       expect(altOtp.body.mobileLast4).toBe("6784");
@@ -410,6 +450,12 @@ describe("Relive end-to-end member workflow", () => {
       await audit.auditLog.deleteMany({ where: { userRef: user.id } });
     await audit.onboardingJourney.deleteMany({ where: { userRef: user.id } });
       await production.user.delete({ where: { id: user.id } });
+      const taken = await production.user.findUnique({ where: { mobileHash: hashMobile("9123456786") }, select: { id: true } });
+      if (taken) {
+        await audit.auditLog.deleteMany({ where: { userRef: taken.id } });
+        await audit.onboardingJourney.deleteMany({ where: { userRef: taken.id } });
+        await production.user.delete({ where: { id: taken.id } });
+      }
     }
   }, 30_000);
 
@@ -454,6 +500,11 @@ describe("Relive end-to-end member workflow", () => {
     await agent.get("/api/v1/dashboard").expect(404);
     const failedPan = await agent.post("/api/v1/kyc/verify").send({ pan: "AAAAA0000A" }).expect(422);
     expect(failedPan.body.error.code).toBe("PAN_NOT_VERIFIED");
+
+    // A PAN record with no mobile on it proves nothing: its name and DOB are not revealed or adopted.
+    const unconfirmed = await agent.post("/api/v1/kyc/verify").send({ pan: "BBBBB0000B" }).expect(409);
+    expect(unconfirmed.body.error.code).toBe("PAN_NOT_CONFIRMED");
+    expect(JSON.stringify(unconfirmed.body)).not.toContain("Aarav");
 
     const kyc = await agent.post("/api/v1/kyc/verify").send({ pan: "ABCDE1234F" }).expect(200);
     expect(kyc.body.stage).toBe("REPORT");

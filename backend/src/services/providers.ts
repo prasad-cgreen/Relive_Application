@@ -330,7 +330,10 @@ export const providers = {
       }
       await simulate(scenario, attempt);
       if (pan === "AAAAA0000A") throw new ProviderError("BUSINESS_FAILURE", "PAN_NOT_VERIFIED", "We could not verify this PAN. Check it and try again, or continue without PAN", false);
-      return { firstName: "Aarav", lastName: "Sharma", email: "aarav.demo@relive.test", dateOfBirth: "1992-06-14", providerRef: `pan_${randomUUID()}` };
+      // Like IndiConnect: the record's mobile, middle masked (here the user's own login number). BBBBB0000B: a record without one.
+      const user = await production.user.findUnique({ where: { id: userId }, select: { mobile: true } });
+      const phone = pan === "BBBBB0000B" || !user?.mobile ? null : maskPanPhone(user.mobile);
+      return { firstName: "Aarav", lastName: "Sharma", email: "aarav.demo@relive.test", dateOfBirth: "1992-06-14", providerRef: `pan_${randomUUID()}`, phone };
     },
   }),
   // Bureau pulls are billable: never retried. The caller falls back from Experian to CRIF.

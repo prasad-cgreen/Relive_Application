@@ -8,7 +8,8 @@ for (const file of [resolve(process.cwd(), ".env"), resolve(process.cwd(), "../f
 }
 
 const schema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  // Unset = production (the strict checks below): local .env files say development explicitly.
+  NODE_ENV: z.enum(["development", "test", "production"]).default("production"),
   PORT: z.coerce.number().int().positive().default(4100),
   // 0.0.0.0 in Docker so the container port is reachable; 127.0.0.1 locally.
   HOST: z.string().min(1).default("127.0.0.1"),
@@ -81,7 +82,7 @@ const schema = z.object({
     }
     if (!value.TURNSTILE_SECRET_KEY) ctx.addIssue({ code: "custom", path: ["TURNSTILE_SECRET_KEY"], message: "Set TURNSTILE_SECRET_KEY in production" });
     for (const key of ["SESSION_SECRET", "OTP_PEPPER", "DATA_ENCRYPTION_KEY"] as const) {
-      if (value[key].includes("change-me")) ctx.addIssue({ code: "custom", path: [key], message: `Set a real ${key} in production` });
+      if (/change-me|replace-with/.test(value[key])) ctx.addIssue({ code: "custom", path: [key], message: `Set a real ${key} in production` });
     }
   }
 });
