@@ -367,15 +367,15 @@ export function OnboardingFlow({ initial, onComplete, embedded = false, initialE
               {t("pan.firstName")}
               <input required autoFocus name="firstName" maxLength={80} autoComplete="given-name" defaultValue={draft.firstName ?? workflow.profile?.firstName ?? ""} className={inputClass} />
             </label>
-            {/* Optional: a PAN can carry a single name. */}
+            {/* Optional (not marked): a PAN can carry a single name. */}
             <label className={labelClass}>
-              {t("pan.lastName")} <span className="font-normal text-[#71867a]">{t("optional")}</span>
+              {t("pan.lastName")}
               <input name="lastName" maxLength={120} autoComplete="family-name" aria-describedby="last-name-help" defaultValue={draft.lastName ?? workflow.profile?.lastName ?? ""} className={inputClass} />
             </label>
           </div>
           <p id="last-name-help" className="mt-1 text-[11px] text-[#71867a] dark:text-[#8ba295]">{t("pan.lastNameHint")}</p>
           <label htmlFor="pan" className={`mt-4 block ${labelClass}`}>
-            {t("pan.label")} <span className="font-normal text-[#71867a]">{t("optional")}</span>
+            {t("pan.label")}
           </label>
           {/* A PAN on file is kept when this is left blank (e.g. only the name is corrected): GET /workflow panLast4. */}
           <input
