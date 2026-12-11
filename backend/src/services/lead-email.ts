@@ -4,6 +4,9 @@ import { production } from "../database/clients.js";
 import { decrypt } from "../lib/crypto.js";
 
 export const transport = env.SMTP_URL ? nodemailer.createTransport(env.SMTP_URL) : null;
+// Sent from the mailbox SMTP_URL signs in as: LEADS_EMAIL may be a Zoho group, which can't sign in and which Zoho
+// won't let a member send as unless an admin allows it.
+export const sender = (env.SMTP_URL && decodeURIComponent(new URL(env.SMTP_URL).username)) || env.LEADS_EMAIL;
 
 const TOPIC_LABEL: Record<string, string> = {
   OPTIONS: "Understand my options",
@@ -52,7 +55,7 @@ export async function emailLead(supportRequestId: string) {
   };
 
   await transport.sendMail({
-    from: `Relive leads <${env.LEADS_EMAIL}>`,
+    from: `Relive leads <${sender}>`,
     to: env.LEADS_EMAIL,
     replyTo: l.email || undefined,
     subject: `New lead: ${l.name || "Not given"}, ${l.topic}`,

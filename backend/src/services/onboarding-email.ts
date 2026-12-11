@@ -3,7 +3,7 @@ import { production } from "../database/clients.js";
 import { decrypt } from "../lib/crypto.js";
 import type { NormalizedReport } from "./bureau.js";
 import { scoreBandLabel } from "./credit-score.js";
-import { button, esc, FONT, row, TABLE, transport } from "./lead-email.js";
+import { button, esc, FONT, row, sender, TABLE, transport } from "./lead-email.js";
 
 type Onboarded = {
   ref: string;
@@ -90,7 +90,7 @@ export async function emailOnboarded(userId: string) {
   };
 
   await transport.sendMail({
-    from: `Relive onboarding <${env.LEADS_EMAIL}>`,
+    from: `Relive onboarding <${sender}>`,
     to: env.LEADS_EMAIL,
     replyTo: o.email || undefined,
     subject: `New customer onboarded: ${o.name || "Name not given"}, ${o.result}`,
