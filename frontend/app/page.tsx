@@ -14,6 +14,9 @@ import { getSession, hasSignedInHint, setSignedInHint, type Session } from "../l
 import { useErrorMessage } from "../lib/use-error-message";
 
 type LoginStep = "mobile" | "otp" | "onboarding";
+// An error under a field: a key in locales/<language>/login.ts for our own checks, or the failed request. Turned into
+// text when shown, so it follows the language toggle.
+type Problem = { key: "mobile.required" | "mobile.invalid" | "otp.invalid" | "captcha.failed" | "captcha.pending" } | { cause: unknown } | null;
 
 // Bump when the consent text (locales/<language>/login.ts, consent) changes: the backend stores which version each user
 // agreed to. Hindi adds "-hi", so the record also shows the consent was given on the Hindi wording.
@@ -32,10 +35,10 @@ export default function Home() {
   const [mobile, setMobile] = useState("");
   const [consent, setConsent] = useState(false);
   const [consentExpanded, setConsentExpanded] = useState(false);
-  const [mobileError, setMobileError] = useState("");
-  const [consentError, setConsentError] = useState("");
+  const [mobileError, setMobileError] = useState<Problem>(null);
+  const [consentError, setConsentError] = useState(false);
   const [otp, setOtp] = useState("");
-  const [otpError, setOtpError] = useState("");
+  const [otpError, setOtpError] = useState<Problem>(null);
   const [seconds, setSeconds] = useState(10);
   const [transactionId, setTransactionId] = useState("");
   const [devOtp, setDevOtp] = useState("");
@@ -51,6 +54,7 @@ export default function Home() {
   const [concernDetails, setConcernDetails] = useState("");
   // A flag, not the message: the notice then follows the language if the user switches while it shows.
   const [sessionExpired, setSessionExpired] = useState(false);
+  const problemText = (problem: NonNullable<Problem>) => ("key" in problem ? t(problem.key) : errorText(problem.cause));
 
   // The dialog closes only via its Close button or on success: no outside click / Escape, so a stray
   // click or key press can't throw away a half-entered OTP or PAN.
@@ -179,7 +183,7 @@ export default function Home() {
     window.setTimeout(() => {
       setStep("mobile");
       setOtp("");
-      setOtpError("");
+      setOtpError(null);
     }, 200);
   };
 
@@ -202,17 +206,17 @@ export default function Home() {
   };
 
   // Lockout sends the user back to the mobile step (per the login flow); other errors stay inline.
-  const handleOtpError = (error: unknown, showError: (message: string) => void) => {
+  const handleOtpError = (error: unknown, showError: (problem: Problem) => void) => {
     const code = apiErrorCode(error);
     if (code === "OTP_ATTEMPTS_EXCEEDED") {
       setStep("mobile");
       setOtp("");
-      setMobileError(errorText(error));
+      setMobileError({ cause: error });
       return;
     }
     if (code === "RESEND_TOO_SOON") setSeconds(apiRetryAfter(error) ?? 10);
     if (code === "OTP_EXPIRED" || code === "OTP_ALREADY_USED" || code === "OTP_TRANSACTION_NOT_FOUND") setSeconds(0);
-    showError(errorText(error));
+    showError({ cause: error });
   };
 
   /**
@@ -222,7 +226,7 @@ export default function Home() {
   const sendOtp = async (number: string, resend: boolean, check: CaptchaState = captcha) => {
     const showError = resend ? setOtpError : setMobileError;
     if (TURNSTILE_SITE_KEY && !check.token) {
-      if (check.failed) return showError(t("captcha.failed"));
+      if (check.failed) return showError({ key: "captcha.failed" });
       const pending = { number, resend };
       pendingSend.current = pending;
       setWaitingForCheck(true);
@@ -230,7 +234,7 @@ export default function Home() {
         if (pendingSend.current !== pending) return; // already sent, or the dialog was closed
         pendingSend.current = null;
         setWaitingForCheck(false);
-        showError(t("captcha.pending"));
+        showError({ key: "captcha.pending" });
       }, 30_000);
       return;
     }
@@ -260,19 +264,19 @@ export default function Home() {
   const submitMobile = async (event: FormEvent) => {
     event.preventDefault();
     const normalized = mobile.replace(/\D/g, "");
-    setMobileError("");
-    setConsentError("");
-    if (!normalized) return setMobileError(t("mobile.required"));
-    if (!/^[6-9]\d{9}$/.test(normalized)) return setMobileError(t("mobile.invalid"));
-    if (!consent) return setConsentError(t("consent.required"));
+    setMobileError(null);
+    setConsentError(false);
+    if (!normalized) return setMobileError({ key: "mobile.required" });
+    if (!/^[6-9]\d{9}$/.test(normalized)) return setMobileError({ key: "mobile.invalid" });
+    if (!consent) return setConsentError(true);
     setMobile(normalized);
     await sendOtp(normalized, false);
   };
 
   const submitOtp = async (event: FormEvent) => {
     event.preventDefault();
-    if (!/^\d{6}$/.test(otp)) return setOtpError(t("otp.invalid"));
-    setOtpError("");
+    if (!/^\d{6}$/.test(otp)) return setOtpError({ key: "otp.invalid" });
+    setOtpError(null);
     setBusy(true);
     try {
       const { data } = await api.post<Workflow>("/auth/verify-otp", { transactionId, otp });
@@ -292,7 +296,7 @@ export default function Home() {
   const resendOtp = async () => {
     if (seconds > 0 || busy || waitingForCheck) return;
     setOtp("");
-    setOtpError("");
+    setOtpError(null);
     await sendOtp(mobile, true);
   };
 
@@ -439,14 +443,14 @@ export default function Home() {
                     value={mobile}
                     onChange={(e) => {
                       setMobile(e.target.value.replace(/\D/g, ""));
-                      setMobileError("");
+                      setMobileError(null);
                     }}
                     className="h-full min-w-0 flex-1 bg-transparent px-3 text-xs font-semibold outline-none placeholder:text-[#a3b8ad] dark:text-white"
                     placeholder={t("mobile.placeholder")}
-                    aria-invalid={Boolean(mobileError)}
+                    aria-invalid={mobileError != null}
                   />
                 </div>
-                {mobileError && <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{mobileError}</p>}
+                {mobileError && <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{problemText(mobileError)}</p>}
 
                 {/* Consent: one checkbox, short summary; full purposes behind "View details" */}
                 <div
@@ -460,7 +464,7 @@ export default function Home() {
                       checked={consent}
                       onChange={(e) => {
                         setConsent(e.target.checked);
-                        setConsentError("");
+                        setConsentError(false);
                       }}
                       aria-describedby="consent-details"
                       className="mt-0.5 size-4 shrink-0 cursor-pointer rounded accent-emerald-600"
@@ -508,7 +512,7 @@ export default function Home() {
                     <ChevronRight className={`size-3.5 transition-transform ${consentExpanded ? "-rotate-90" : "rotate-90"}`} aria-hidden="true" />
                   </button>
                 </div>
-                {consentError && <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{consentError}</p>}
+                {consentError && <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{t("consent.required")}</p>}
 
                 <div className="mt-5">
                   {/* Cloudflare bot check sits above the button; only visible if Cloudflare asks for a click */}
@@ -540,7 +544,7 @@ export default function Home() {
                   value={otp}
                   onChange={(e) => {
                     setOtp(e.target.value.replace(/\D/g, ""));
-                    setOtpError("");
+                    setOtpError(null);
                   }}
                   className={`mt-1.5 h-13 w-full rounded-xl border bg-white px-4 text-center text-xl font-bold tracking-[0.4em] outline-none transition dark:bg-[#07120b] dark:text-white ${
                     otpError
@@ -548,9 +552,9 @@ export default function Home() {
                       : "border-[#d8e2dc] focus:border-emerald-500 focus:ring-3 focus:ring-emerald-100 dark:border-[#1e3829] dark:focus:ring-emerald-950"
                   }`}
                   placeholder="••••••"
-                  aria-invalid={Boolean(otpError)}
+                  aria-invalid={otpError != null}
                 />
-                {otpError && <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{otpError}</p>}
+                {otpError && <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{problemText(otpError)}</p>}
 
                 <div className="mt-3 flex items-center justify-between text-xs">
                   <button

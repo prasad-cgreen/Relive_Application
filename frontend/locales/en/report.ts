@@ -57,9 +57,18 @@ const report = {
   },
   // Length of credit history: under a year, then years and months.
   age: {
+    months_zero: "{{count}} mo",
     months_one: "{{count}} mo",
     months_other: "{{count}} mo",
-    yearsMonths: "{{years}}y {{months}}m",
+    // count is the months.
+    yearsMonths_zero: "{{years}}y {{count}}m",
+    yearsMonths_one: "{{years}}y {{count}}m",
+    yearsMonths_other: "{{years}}y {{count}}m",
+  },
+  // The same, as time ago ("Opened 5 Aug 2021 · 4y 4m ago"): Hindi needs a different word form before "पहले".
+  ageAgo: {
+    months: "{{count}} mo ago",
+    yearsMonths: "{{years}}y {{months}}m ago",
   },
   paymentHistory: "Payment history",
   pctUsed: "{{pct}}% used",
@@ -184,7 +193,7 @@ const report = {
       oldest: "Oldest account",
       newest: "Newest account",
       closedSuffix: " (closed)",
-      openedAgo: "Opened {{date}} · {{age}} ago",
+      openedAgo: "Opened {{date}} · {{age}}",
       mixText: "Kinds of credit on your report, open and closed.",
       active: "{{n}} active",
       closed: "{{n}} closed",
@@ -213,6 +222,7 @@ const report = {
     tabNegative: "Negative",
     tabEnquiries: "Enquiries",
     enquiriesNotReported: "Enquiries not reported",
+    enquiries_zero: "No lender enquiries in the last 6 months",
     enquiries_one: "{{count}} lender enquiry in the last 6 months",
     enquiries_other: "{{count}} lender enquiries in the last 6 months",
     asReportedBy: "As reported by {{bureau}}.",
@@ -220,6 +230,8 @@ const report = {
     noAccounts: "No accounts reported",
     noNegativeText: "None of your accounts has an overdue amount or a late month on record.",
     noAccountsText: "{{bureau}} did not report any credit accounts.",
+    // The bureau sent no lender name.
+    unknownLender: "Unknown lender",
     lender: "Lender",
     type: "Type",
     account: "Account",

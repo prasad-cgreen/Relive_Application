@@ -23,3 +23,6 @@ export const loadMessages = (language: Language): Promise<Messages> =>
 
 /** Locale for dates and numbers. Hindi keeps the digits 0-9, as on bank statements and SMS. */
 export const intlLocale = (language: string) => (language === "hi" ? "hi-IN" : "en-IN");
+
+/** Month in day-month dates: Hindi spells it out ("8 दिसंबर"), as its short forms ("दिस॰") read oddly. */
+export const intlMonth = (language: string): "long" | "short" => (language === "hi" ? "long" : "short");

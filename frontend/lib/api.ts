@@ -1,4 +1,5 @@
 import axios from "axios";
+import enErrors from "../locales/en/errors";
 
 export const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:4100/api/v1",
@@ -23,7 +24,32 @@ export function apiRetryAfter(error: unknown): number | undefined {
   return axios.isAxiosError(error) ? error.response?.data?.error?.details?.retryAfterSeconds : undefined;
 }
 
-export function apiMessage(error: unknown) {
-  if (axios.isAxiosError(error)) return error.response?.data?.error?.message ?? (error.code === "ECONNABORTED" ? "The request timed out. Please try again" : "Unable to reach Relive securely");
-  return "Something went wrong. Please try again";
+/** The API's own message ({ error: { message } }), or undefined when the reply isn't the API's error shape. */
+const ownMessage = (error: unknown): string | undefined => {
+  const message = axios.isAxiosError(error) ? error.response?.data?.error?.message : undefined;
+  return typeof message === "string" && message ? message : undefined;
+};
+
+/**
+ * The text (a key in locales/<language>/errors.ts) for a failure without the API's own message, by what happened:
+ * a reply from the server in front of the API (429, 502-504, or another status), a timeout, or no reply at all.
+ * Only the last is "Unable to reach Relive".
+ */
+export function fallbackErrorKey(error: unknown) {
+  if (!axios.isAxiosError(error)) return "unknown" as const;
+  const status = error.response?.status;
+  if (status === 429) return "codes.RATE_LIMITED" as const;
+  if (status === 502 || status === 503 || status === 504) return "busy" as const;
+  if (status) return "unknown" as const;
+  return error.code === "ECONNABORTED" ? ("timeout" as const) : ("network" as const);
 }
+
+/** English message for a failed request: the API's own, or the fallback for what happened (fallbackErrorKey). */
+export function apiMessage(error: unknown) {
+  const own = ownMessage(error);
+  if (own) return own;
+  const key = fallbackErrorKey(error);
+  return key === "codes.RATE_LIMITED" ? enErrors.codes.RATE_LIMITED : enErrors[key];
+}
+
+export const hasApiMessage = (error: unknown) => ownMessage(error) !== undefined;

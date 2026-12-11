@@ -59,9 +59,8 @@ export function MyReportsView({ overview, onRefreshReport, refreshing }: ViewPro
   };
   const score = overview?.score;
   const bureau = overview?.bureau === "CRIF" ? "CRIF High Mark" : "Experian";
-  const retrievedAt = overview?.retrievedAt
-    ? new Date(overview.retrievedAt).toLocaleDateString(intlLocale(i18n.language), { dateStyle: "long" })
-    : t("reports.today");
+  // No date on record: the report was just fetched, so today's date (never the word "Today" in "fetched on ...").
+  const retrievedAt = new Date(overview?.retrievedAt ?? Date.now()).toLocaleDateString(intlLocale(i18n.language), { dateStyle: "long" });
 
   return (
     <div className="space-y-6">
@@ -79,7 +78,7 @@ export function MyReportsView({ overview, onRefreshReport, refreshing }: ViewPro
           {locked ? (
             <p className="inline-flex items-center gap-2 rounded-lg bg-[#f1f5f2] px-3 py-2 text-xs text-[#4f6358] dark:bg-white/5 dark:text-[#a0b8ab]">
               <CalendarClock className="size-4 shrink-0" aria-hidden="true" />
-              {t("reports.nextUpdate", { date: formatDay(overview.expiresAt, true, intlLocale(i18n.language)) })}
+              {t("reports.nextUpdate", { date: formatDay(overview.expiresAt, true, i18n.language) })}
             </p>
           ) : (
             <button

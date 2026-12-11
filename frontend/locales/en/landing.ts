@@ -123,7 +123,7 @@ const landing = {
     howItWorks: "How it works",
     security: "Security",
     privacy: "Privacy Policy",
-    terms: "Terms of Service",
+    terms: "Terms of Use",
     copyright: "© 2026 Relive Inc. All rights reserved.",
     disclaimer: "Relive does not guarantee a settlement, reduced dues or a score increase. Any arrangement needs your lender’s approval.",
   },
@@ -134,6 +134,7 @@ const landing = {
     hoursAgo: "{{hours}} h ago",
     todayLabel: "POS resolved today",
     todayScreenReader: "{{amount}} POS resolved today",
+    accounts_zero: "accounts",
     accounts_one: "account",
     accounts_other: "accounts",
     loading: "Loading live resolutions…",
@@ -145,6 +146,11 @@ const landing = {
     today: "Today",
     thisMonth: "This month",
     tillDate: "Till date",
+    // The Indian financial year, e.g. "FY 2026-27".
+    financialYear: "FY {{range}}",
+    // Large amounts on the strip, e.g. "₹1.25 cr", "₹4.50 L".
+    crore: "₹{{amount}} cr",
+    lakh: "₹{{amount}} L",
     title: "Resolution in action · Live",
     // One ticket in the scrolling strip; {{product}} is the loan type from the data, shown as is.
     tickerNamed: "<strong>{{name}}</strong> resolved <amt>{{amount}}</amt> POS · {{product}}",

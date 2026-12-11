@@ -2,7 +2,6 @@
 
 import { AlertTriangle, Check, CheckCircle2 } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
-import { intlLocale } from "../lib/i18n";
 import { useAccountType, useLenderName } from "../lib/lender-name";
 import { byPriority, isNegative, LenderAvatar, rupees, type AccountItem } from "./accounts-table";
 import { useBandLabel } from "./credit-score-gauge";
@@ -81,7 +80,6 @@ export function CreditAnalysisView({ overview }: { workflow?: unknown; overview:
   const lenderName = useLenderName();
   const typeName = useAccountType();
   const bandLabel = useBandLabel();
-  const locale = intlLocale(i18n.language);
   const report = overview?.report;
   if (!report) {
     return (
@@ -158,7 +156,7 @@ export function CreditAnalysisView({ overview }: { workflow?: unknown; overview:
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)] lg:items-center lg:gap-8">
             <div className="min-w-0">
               <p className={EYEBROW}>
-                {t("analysis.yourReport", { bureau: bureauLabel })}{overview?.retrievedAt ? ` · ${formatDay(overview.retrievedAt, true, locale)}` : ""}
+                {t("analysis.yourReport", { bureau: bureauLabel })}{overview?.retrievedAt ? ` · ${formatDay(overview.retrievedAt, true, i18n.language)}` : ""}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <p className="text-4xl font-semibold tracking-tight tabular-nums text-[#183b2f] dark:text-white">
@@ -409,7 +407,7 @@ export function CreditAnalysisView({ overview }: { workflow?: unknown; overview:
                       {a.status === "Closed" ? t("analysis.ageMix.closedSuffix") : ""}
                     </dd>
                     <dd className={`text-xs ${MUTED}`}>
-                      {t("analysis.ageMix.openedAgo", { date: formatDay(`${a.openDate}T00:00:00`, true, locale), age: ageText(monthsSince(a.openDate!), t) })}
+                      {t("analysis.ageMix.openedAgo", { date: formatDay(`${a.openDate}T00:00:00`, true, i18n.language), age: ageText(monthsSince(a.openDate!), t, true) })}
                     </dd>
                   </div>
                 ))}

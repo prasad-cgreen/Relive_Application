@@ -29,8 +29,12 @@ type Summary = {
 export const RATING_LABEL = { Excellent: "rating.excellent", Good: "rating.good", Fair: "rating.fair", Poor: "rating.poor", "N/A": "rating.na" } as const satisfies Record<Rating, string>;
 export const IMPACT_LABEL = { High: "impact.high", Medium: "impact.medium", Low: "impact.low" } as const satisfies Record<Factor["impact"], string>;
 
-export const ageText = (months: number, t: TFunction<"report">) =>
-  months < 12 ? t("age.months", { count: months }) : t("age.yearsMonths", { years: Math.floor(months / 12), months: months % 12 });
+/** "4y 4m" / "4 साल 4 महीने"; ago = as time ago ("4y 4m ago" / "4 साल 4 महीने पहले"). */
+export const ageText = (months: number, t: TFunction<"report">, ago = false) => {
+  const years = Math.floor(months / 12);
+  if (ago) return months < 12 ? t("ageAgo.months", { count: months }) : t("ageAgo.yearsMonths", { years, months: months % 12 });
+  return months < 12 ? t("age.months", { count: months }) : t("age.yearsMonths", { years, count: months % 12 });
+};
 
 // Relive's guidance bands, not bureau-published cut-offs.
 const band = (value: number, [excellent, good, fair]: number[], higherIsBetter = true): Rating => {

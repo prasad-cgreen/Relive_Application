@@ -2,12 +2,12 @@
 
 import { ArrowDownRight, ArrowUpRight, CalendarClock, FileText, RefreshCw } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
-import { intlLocale } from "../lib/i18n";
+import { intlLocale, intlMonth } from "../lib/i18n";
 import { CreditScoreGauge, useBandLabel, type ScoreBand } from "./credit-score-gauge";
 
-/** e.g. "8 Dec 2026"; pass intlLocale(i18n.language) as locale for the user's language (Hindi month names, digits 0-9). */
-export const formatDay = (iso: string, withYear = true, locale = "en-IN") =>
-  new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short", ...(withYear && { year: "numeric" }) });
+/** e.g. "8 Dec 2026", or "8 दिसंबर 2026" in Hindi: pass i18n.language as language (Hindi month names, digits 0-9). */
+export const formatDay = (iso: string, withYear = true, language = "en") =>
+  new Date(iso).toLocaleDateString(intlLocale(language), { day: "numeric", month: intlMonth(language), ...(withYear && { year: "numeric" }) });
 
 interface ScoreHeroProps {
   score: number;
@@ -30,7 +30,6 @@ export function ScoreHero({ score, min, max, bands, category, delta, bureau, ret
   // The backend reuses a current report until it expires, so refreshing before then changes nothing.
   const { t, i18n } = useTranslation("report");
   const bandLabel = useBandLabel();
-  const locale = intlLocale(i18n.language);
   const locked = current && !!expiresAt;
   const next = bands.find((band) => band.min > score);
 
@@ -44,7 +43,7 @@ export function ScoreHero({ score, min, max, bands, category, delta, bureau, ret
           <p className="text-sm font-semibold">{t("hero.title")}</p>
           <p className="text-xs text-white/55">
             {bureau}
-            {retrievedAt && ` · ${t("hero.updated", { date: formatDay(retrievedAt, true, locale) })}`}
+            {retrievedAt && ` · ${t("hero.updated", { date: formatDay(retrievedAt, true, i18n.language) })}`}
           </p>
         </div>
         <span
@@ -94,7 +93,7 @@ export function ScoreHero({ score, min, max, bands, category, delta, bureau, ret
             {locked ? (
               <p className="inline-flex items-center justify-center gap-2 text-xs text-white/55">
                 <CalendarClock className="size-4 shrink-0" />
-                {t("hero.nextUpdate", { date: formatDay(expiresAt!, true, locale) })}
+                {t("hero.nextUpdate", { date: formatDay(expiresAt!, true, i18n.language) })}
               </p>
             ) : (
               <button

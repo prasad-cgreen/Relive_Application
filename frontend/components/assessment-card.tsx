@@ -4,7 +4,6 @@ import { ChevronRight, Info, Sparkles } from "lucide-react";
 import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { intlLocale } from "../lib/i18n";
 import type { AccountItem } from "./accounts-table";
 import { formatDay } from "./score-hero";
 
@@ -204,7 +203,7 @@ export function AssessmentCard({ accounts, summary, bureau, retrievedAt, insight
         <p className="flex items-start gap-2 border-t border-[#d5e3c8] pt-4 text-xs text-[#63776b] dark:border-[#1a3827] dark:text-[#8ba295]">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           {retrievedAt
-            ? t(insight ? "assessment.footer.datedAi" : "assessment.footer.dated", { bureau, date: formatDay(retrievedAt, true, intlLocale(i18n.language)) })
+            ? t(insight ? "assessment.footer.datedAi" : "assessment.footer.dated", { bureau, date: formatDay(retrievedAt, true, i18n.language) })
             : t(insight ? "assessment.footer.ai" : "assessment.footer.base", { bureau })}
         </p>
       </div>

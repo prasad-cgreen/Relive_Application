@@ -1,5 +1,6 @@
 "use client";
 
+import { isDevanagariName } from "@relive/shared";
 import { AlertTriangle, CalendarCheck, CircleAlert, FileSearch, Wallet } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -144,7 +145,9 @@ export default function PortalPage() {
     api
       .get<{ name: { firstName: string; lastName: string } | null }>("/profile/name-hi")
       .then(({ data }) => {
-        if (!cancelled && data.name) setHindiName({ key: profileKey, ...data.name });
+        // All Hindi or not at all: a name only partly converted (unlisted words stay English) keeps the English name.
+        const { firstName, lastName } = data.name ?? { firstName: "", lastName: "" };
+        if (!cancelled && isDevanagariName(firstName) && (!lastName || isDevanagariName(lastName))) setHindiName({ key: profileKey, firstName, lastName });
       })
       .catch(() => undefined); // keep the English name
     return () => {
@@ -266,8 +269,7 @@ export default function PortalPage() {
   const shownProfile = workflow?.profile && hindiName?.key === profileKey && isHindi
     ? { ...workflow.profile, firstName: hindiName.firstName, lastName: hindiName.lastName }
     : workflow?.profile;
-  // Display only: the English name stays the one saved and sent anywhere.
-  const shownWorkflow = workflow && shownProfile !== workflow.profile ? { ...workflow, profile: shownProfile ?? null } : workflow;
+  // Greetings and the header only. The Profile tab keeps the English name: it is the one verified and matched on PAN.
   const firstName = shownProfile?.firstName;
   const userName = firstName ? `${firstName} ${shownProfile?.lastName ?? ""}`.trim() : t("member"); // never show a made-up identity
   const userEmail = workflow?.profile?.email ?? "";
@@ -505,7 +507,7 @@ export default function PortalPage() {
                 <MyReportsView workflow={workflow} overview={overview} onRefreshReport={() => void retrieveReport()} refreshing={busy} />
               )}
 
-              {activeTab === "profile" && <ProfileSettingsView workflow={shownWorkflow} overview={overview} onUpdated={() => void load()} />}
+              {activeTab === "profile" && <ProfileSettingsView workflow={workflow} overview={overview} onUpdated={() => void load()} />}
             </div>
           )}
         </main>

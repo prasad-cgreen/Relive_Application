@@ -1,8 +1,8 @@
 /**
  * A person's name in Hindi (Devanagari) without AI: the backup when the AI conversion is off or fails.
- * Common Indian first names and surnames come from the list; any other word is spelt out by sound with simple rules.
- * English spelling doesn't show long vowels ("Prasad" is प्रसाद, not प्रसद), so the rules can be slightly off
- * for names that aren't listed: add them to NAMES.
+ * Only names whose every word is in the list below are converted; any other name stays in English as typed. Spelling
+ * an unlisted name by sound gets too many wrong (English spelling hides long vowels and retroflex letters: Rajkumar is
+ * राजकुमार, not रज्कुमर), and a wrong spelling of someone's own name is worse than the English one. Add names to NAMES.
  */
 
 const NAMES: Record<string, string> = {
@@ -37,68 +37,12 @@ const NAMES: Record<string, string> = {
   waghmare: "वाघमारे", ghule: "घुले", dhole: "ढोले", khan: "खान", shaikh: "शेख", sheikh: "शेख",
 };
 
-// Longest spellings first: "chh" before "ch" before "c".
-const CONSONANTS: [string, string][] = [
-  ["chh", "छ"], ["ksh", "क्ष"], ["shr", "श्र"], ["kh", "ख"], ["gh", "घ"], ["ch", "च"], ["jh", "झ"], ["th", "थ"], ["dh", "ध"],
-  ["ph", "फ"], ["bh", "भ"], ["sh", "श"], ["k", "क"], ["g", "ग"], ["c", "क"], ["j", "ज"], ["t", "त"], ["d", "द"], ["n", "न"],
-  ["p", "प"], ["b", "ब"], ["m", "म"], ["y", "य"], ["r", "र"], ["l", "ल"], ["v", "व"], ["w", "व"], ["s", "स"], ["h", "ह"],
-  ["z", "ज़"], ["f", "फ़"], ["q", "क"], ["x", "क्स"],
-];
-// [spelling, letter at the start of a word or after a vowel, sign after a consonant]
-const VOWELS: [string, string, string][] = [
-  ["aa", "आ", "ा"], ["ai", "ऐ", "ै"], ["au", "औ", "ौ"], ["ee", "ई", "ी"], ["ii", "ई", "ी"], ["oo", "ऊ", "ू"], ["uu", "ऊ", "ू"],
-  ["a", "अ", ""], ["i", "इ", "ि"], ["u", "उ", "ु"], ["e", "ए", "े"], ["o", "ओ", "ो"],
-];
-const VIRAMA = "्";
-
-function spell(word: string) {
-  const w = word.toLowerCase();
-  let out = "";
-  let afterConsonant = false;
-  for (let i = 0; i < w.length; ) {
-    const vowel = VOWELS.find(([latin]) => w.startsWith(latin, i));
-    if (vowel) {
-      const [latin, letter, sign] = vowel;
-      const end = i + latin.length === w.length;
-      // Names usually end long: "Meena" मीना, "Joshi" जोशी.
-      const long = end && afterConsonant && latin === "a" ? "ा" : end && afterConsonant && latin === "i" ? "ी" : null;
-      out += afterConsonant ? (long ?? sign) : letter;
-      afterConsonant = false;
-      i += latin.length;
-      continue;
-    }
-    if (w[i] === "y" && i === w.length - 1 && afterConsonant) {
-      out += "ी"; // "Shetty", "Pandy"
-      afterConsonant = false;
-      i += 1;
-      continue;
-    }
-    const consonant = CONSONANTS.find(([latin]) => w.startsWith(latin, i));
-    if (!consonant) {
-      out += w[i];
-      afterConsonant = false;
-      i += 1;
-      continue;
-    }
-    const next = w.slice(i + consonant[0].length);
-    // "n" before a consonant (and "m" before b/p) is written ं: "Sanket" संकेत, "Ambekar" अंबेकर.
-    if (out && ((consonant[0] === "n" && /^[bcdfgjklmpqrstvwxz]/.test(next)) || (consonant[0] === "m" && /^[bp]/.test(next)))) {
-      out += "ं";
-      afterConsonant = false;
-      i += 1;
-      continue;
-    }
-    if (afterConsonant) out += VIRAMA;
-    out += consonant[1];
-    afterConsonant = true;
-    i += consonant[0].length;
-  }
-  return out;
-}
-
-/** "Prasad Nikam" -> "प्रसाद निकम". Text already in Devanagari is returned as it is. */
+/** "Prasad Nikam" -> "प्रसाद निकम"; "Prasad Zorbo" stays "Prasad Zorbo" (Zorbo isn't listed). Devanagari is kept as it is. */
 export function nameToHindi(name: string) {
-  return name.trim().replace(/[A-Za-z]+/g, (word) => NAMES[word.toLowerCase()] ?? spell(word));
+  const trimmed = name.trim();
+  const hindi = (word: string) => (Object.prototype.hasOwnProperty.call(NAMES, word.toLowerCase()) ? NAMES[word.toLowerCase()] : undefined);
+  if (!(trimmed.match(/[A-Za-z]+/g) ?? []).every(hindi)) return trimmed;
+  return trimmed.replace(/[A-Za-z]+/g, (word) => hindi(word)!);
 }
 
 /** True when the text is a usable Hindi name: Devanagari letters, spaces, dots and hyphens only. */

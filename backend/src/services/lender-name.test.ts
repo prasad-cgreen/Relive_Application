@@ -10,8 +10,11 @@ describe("lender names in Hindi (shared/src/lender-name.ts)", () => {
     expect(lenderNameHi("L&T Finance")).toBe("एल एंड टी फाइनेंस");
   });
 
-  it("keeps a word it doesn't know in English instead of guessing", () => {
-    expect(lenderNameHi("Zorbo Nidhi Pvt Ltd")).toBe("Zorbo निधि प्राइवेट लिमिटेड");
+  it("keeps the whole name in English when a word isn't known, instead of half translating or guessing", () => {
+    expect(lenderNameHi("Zorbo Nidhi Pvt Ltd")).toBe("Zorbo Nidhi Pvt Ltd");
+    expect(lenderNameHi("MY MONEY MANTRA")).toBe("MY MONEY MANTRA"); // Y is a vowel: "MY" is a word, not a code
+    expect(lenderNameHi("SKY FINANCE")).toBe("SKY FINANCE");
+    expect(lenderNameHi("XXXX")).toBe("XXXX"); // a mask, not a code to spell out
   });
 
   it("changes nothing on the English site", () => {
@@ -31,11 +34,22 @@ describe("account types and names in Hindi", () => {
     expect(accountTypeFor("Credit Card", "en")).toBe("Credit Card");
   });
 
-  it("built-in name backup: common names from the list, others spelt by sound", async () => {
+  it("puts \"X against Y\" the Hindi way round, and keeps unknown types in English", async () => {
+    const { accountTypeHi } = await import("@relive/shared");
+    expect(accountTypeHi("Loan against Fixed Deposit")).toBe("FD पर लोन");
+    expect(accountTypeHi("Loan Against Card")).toBe("कार्ड पर लोन");
+    expect(accountTypeHi("Loan against gadgets")).toBe("Loan against gadgets"); // never "लोन against ..."
+    expect(accountTypeHi("Telco Wireless")).toBe("Telco Wireless");
+    expect(accountTypeHi("Microfinance / group loan")).toBe("माइक्रोफ़ाइनेंस / ग्रुप लोन");
+  });
+
+  it("built-in name backup: names from the list only, anything else stays in English", async () => {
     const { nameToHindi, isDevanagariName } = await import("@relive/shared");
     expect(nameToHindi("Prasad Nikam")).toBe("प्रसाद निकम");
     expect(nameToHindi("Vinay Shetty")).toBe("विनय शेट्टी");
-    expect(nameToHindi("Sanket")).toBe("संकेत");
+    expect(nameToHindi("Rajkumar")).toBe("Rajkumar"); // not listed: never spelt by guesswork (रज्कुमर)
+    expect(nameToHindi("Prasad Zorbo")).toBe("Prasad Zorbo"); // all or nothing, never half Hindi
+    expect(nameToHindi("Constructor")).toBe("Constructor");
     expect(nameToHindi("मीना")).toBe("मीना"); // already Hindi
     expect(isDevanagariName("प्रसाद")).toBe(true);
     expect(isDevanagariName("Prasad")).toBe(false);

@@ -5,7 +5,8 @@ import { Check } from "lucide-react";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { api } from "../lib/api";
-import { intlLocale } from "../lib/i18n";
+import { intlLocale, intlMonth } from "../lib/i18n";
+import { useAccountType } from "../lib/lender-name";
 
 /** POS resolved in a period, and the accounts it came from. */
 type PeriodTotal = { pos: number; accounts: number };
@@ -22,22 +23,23 @@ export type LiveSummary = CollectionsSummary | null | undefined;
 
 const REFRESH_MS = 15_000; // the API refreshes its figures once a minute; this shows a new one within ~75 s
 
-/** "FY 2026-27": the Indian financial year (from 1 April, IST) that `now` falls in. */
+/** "2026-27": the Indian financial year (from 1 April, IST) that `now` falls in. */
 function financialYear(now: Date) {
   const [year, month] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now).split("-").map(Number);
   const fy = month >= 4 ? year : year - 1;
-  return `FY ${fy}-${String(fy + 1).slice(-2)}`;
+  return `${fy}-${String(fy + 1).slice(-2)}`;
 }
 
 export const money = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
-const shortMoney = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : money(n));
+const shortMoney = (n: number, t: TFunction<"landing">) =>
+  n >= 1e7 ? t("live.crore", { amount: (n / 1e7).toFixed(2) }) : n >= 1e5 ? t("live.lakh", { amount: (n / 1e5).toFixed(2) }) : money(n);
 
 function timeAgo(at: string, now: Date, t: TFunction<"landing">, language: string) {
   const minutes = Math.floor((now.getTime() - new Date(at).getTime()) / 60_000);
   if (minutes < 1) return t("live.justNow");
   if (minutes < 60) return t("live.minutesAgo", { minutes });
   if (minutes < 24 * 60) return t("live.hoursAgo", { hours: Math.floor(minutes / 60) });
-  return new Date(at).toLocaleDateString(intlLocale(language), { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  return new Date(at).toLocaleDateString(intlLocale(language), { day: "numeric", month: intlMonth(language), timeZone: "Asia/Kolkata" });
 }
 
 /** The live figures, refreshed every 15 s. A failed refresh keeps the last figures on screen. */
@@ -155,6 +157,7 @@ const waiting = (summary: LiveSummary) => (summary === undefined ? "live.loading
 export function LiveCards({ summary }: { summary: LiveSummary }) {
   const last = summary?.feed[0];
   const { t, i18n } = useTranslation("landing");
+  const typeName = useAccountType();
   return (
     <>
       <div className="fl fl1">
@@ -173,7 +176,7 @@ export function LiveCards({ summary }: { summary: LiveSummary }) {
               />
             </p>
             <p className="fl1s">
-              {last.product} · {timeAgo(last.resolvedAt, new Date(), t, i18n.language)}
+              {typeName(last.product)} · {timeAgo(last.resolvedAt, new Date(), t, i18n.language)}
             </p>
           </div>
         ) : (
@@ -193,10 +196,11 @@ export function LiveCards({ summary }: { summary: LiveSummary }) {
 
 function Stat({ label, total }: { label: string; total: PeriodTotal | null | undefined }) {
   const shown = useCountUp(total?.pos);
+  const { t } = useTranslation("landing");
   return (
     <div>
       <p className="slab">{label}</p>
-      <p className="sval dsp">{total && shown !== undefined ? shortMoney(shown) : "—"}</p>
+      <p className="sval dsp">{total && shown !== undefined ? shortMoney(shown, t) : "—"}</p>
     </div>
   );
 }
@@ -211,11 +215,12 @@ export function LiveStrip({ summary }: { summary: LiveSummary }) {
   // The feed is short (a few rows): repeat it so one copy outruns the strip, then twice for a seamless loop.
   const copy = feed.length ? Array.from({ length: Math.ceil(8 / feed.length) }, () => feed).flat() : [];
   const { t } = useTranslation("landing");
+  const typeName = useAccountType();
   // Keyed by period, not label, so switching language doesn't re-mount the counters.
   const stats = [
     ["today", t("live.today"), summary?.totals.today],
     ["month", t("live.thisMonth"), summary?.totals.month],
-    ["year", financialYear(new Date()), summary?.totals.year],
+    ["year", t("live.financialYear", { range: financialYear(new Date()) }), summary?.totals.year],
     ["all", t("live.tillDate"), summary?.totals.all],
   ] as const;
 
@@ -240,7 +245,7 @@ export function LiveStrip({ summary }: { summary: LiveSummary }) {
                   <Trans
                     t={t}
                     i18nKey={row.maskedName ? "live.tickerNamed" : "live.tickerAnonymous"}
-                    values={{ name: row.maskedName, amount: money(row.pos), product: row.product }}
+                    values={{ name: row.maskedName, amount: money(row.pos), product: typeName(row.product) }}
                     components={{ strong: <strong />, amt: <span className="amt" /> }}
                   />
                 </span>

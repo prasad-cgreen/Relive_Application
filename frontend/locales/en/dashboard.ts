@@ -86,7 +86,6 @@ const dashboard = {
     heading: "Your {{bureau}} Credit Report",
     // <strong> is the score.
     details: "{{bureau}} credit score of <strong>{{score}}</strong>, fetched on {{date}}. Includes your credit accounts and payment history as reported by {{bureau}}.",
-    today: "Today",
     preparingPdf: "Preparing PDF…",
     downloadPdf: "Download PDF Report",
   },
@@ -209,7 +208,7 @@ const dashboard = {
       clean_other: "No overdue amounts or late payments are reported across your <b>{{count}} accounts</b>.",
       utilisation: "Your card utilisation is <b>{{percent}}%</b>. Bringing it under 30% can lift your score.",
       enquiries_one: "You have <b>{{count}} enquiry</b> in 6 months. Spacing out new applications protects your score.",
-      enquiries_other: "You have <b>{{count}} enquirys</b> in 6 months. Spacing out new applications protects your score.",
+      enquiries_other: "You have <b>{{count}} enquiries</b> in 6 months. Spacing out new applications protects your score.",
       keepGoing: "Keep paying on time and using a small share of your card limits to stay here.",
     },
     footer: {

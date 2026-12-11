@@ -16,21 +16,24 @@ const onboarding = {
   optional: "(optional)",
   tryAgain: "Try again",
   back: "Back",
-  // Step 2: first name + last name (one row), PAN, optional referral code.
+  // Step 2: first name + last name (one row; last name optional), PAN (optional), optional referral code.
   pan: {
     title: "Enter your PAN",
-    text: "Enter your name and PAN exactly as printed on your PAN card. We use them to fetch your credit report from the bureaus.",
+    text: "Enter your name and PAN exactly as printed on your PAN card, in English letters (A–Z). We use them to fetch your credit report from the bureaus.",
     firstName: "First name",
     lastName: "Last name",
+    lastNameHint: "Leave blank if your PAN card shows only one name.",
+    // Shown when a name is typed in another script (e.g. Hindi): the bureaus only match English letters.
+    englishLetters: "Type your name in English letters (A–Z), exactly as on your PAN card",
     label: "PAN",
     format: "10 characters, e.g. ABCDE1234F",
-    verify: "Verify PAN",
+    continue: "Continue",
     reloginOther: "Log in with a different mobile number",
   },
   // The same form, opened again after a failed report ("Edit my name and PAN").
   details: {
     title: "Check your name and PAN",
-    text: "Credit bureaus match your record on your name, PAN and mobile number, so enter them exactly as printed on your PAN card.",
+    text: "Credit bureaus match your record on your name, PAN and mobile number, so enter them exactly as printed on your PAN card, in English letters (A–Z).",
     submit: "Fetch my credit report",
   },
   altMobile: {

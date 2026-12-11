@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 // NEXT_PUBLIC_TURNSTILE_ENABLED=false switches the check off on a developer's machine (the API reads the same switch).
 // Production builds ignore it: there the API always demands the check.
@@ -43,6 +44,10 @@ export function preloadTurnstile() {
 export function Turnstile({ onChange, spacing = "mb-4" }: { onChange: (state: CaptchaState) => void; spacing?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [interactive, setInteractive] = useState(false);
+  // The site's language, not the browser's: the hint in locales/<language>/login.ts (captcha.pending) refers to its box.
+  // Switching language renders the widget again in the new one.
+  const { i18n } = useTranslation();
+  const language = i18n.language;
 
   useEffect(() => {
     if (!TURNSTILE_SITE_KEY) return;
@@ -56,6 +61,7 @@ export function Turnstile({ onChange, spacing = "mb-4" }: { onChange: (state: Ca
           action: "otp",
           appearance: "interaction-only",
           size: "flexible", // full form width, aligned with the inputs and button
+          language,
           "before-interactive-callback": () => setInteractive(true),
           "after-interactive-callback": () => setInteractive(false),
           callback: (token: string) => onChange({ token, failed: false }),
@@ -69,7 +75,7 @@ export function Turnstile({ onChange, spacing = "mb-4" }: { onChange: (state: Ca
       cancelled = true;
       if (id) loadTurnstile().then((turnstile) => turnstile.remove(id!), () => undefined);
     };
-  }, [onChange]);
+  }, [onChange, language]);
 
   return TURNSTILE_SITE_KEY ? <div ref={ref} className={`w-full empty:hidden ${interactive ? spacing : ""}`} /> : null;
 }

@@ -1,7 +1,7 @@
 // The customer's name in Hindi (Devanagari) for the Hindi dashboard: "Prasad Nikam" -> "प्रसाद निकम".
 // Written once by AI and saved on the profile; written again only when the English name changes.
 // Only the first and last name are sent to OpenAI, nothing else (see the privacy policy).
-// AI off or failed: the built-in name list and spelling rules (shared/src/name-hindi.ts), not saved, so AI is tried again later.
+// AI off or failed: the built-in name list (shared/src/name-hindi.ts; a name not on it stays in English), not saved, so AI is tried again later.
 import { isDevanagariName, nameToHindi } from "@relive/shared";
 import { z } from "zod";
 import { env } from "../config/env.js";

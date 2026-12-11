@@ -50,6 +50,18 @@ export const HINDI_INSTRUCTIONS = `Language: the customer reads Hindi and may no
 - Call the "Get help" option "मदद लें", which is its name on the Hindi dashboard.
 - The customer may have written in English or Hindi: answer in Hindi either way.`;
 
+// The score bands' Hindi names on the dashboard (frontend/locales/hi/report.ts, band): a Hindi summary must use the same words.
+const BAND_HI: Record<string, string> = { "Very Good": "काफ़ी अच्छा", Excellent: "बहुत अच्छा", Good: "अच्छा", Fair: "ठीक-ठाक", Poor: "कमज़ोर" };
+/** "Very Good (740-799 on a 300-900 scale)" -> "काफ़ी अच्छा (740-799 on a 300-900 scale)". */
+const bandHi = (label: string | null) => label?.replace(/^(Very Good|Excellent|Good|Fair|Poor)/, (name) => BAND_HI[name]!) ?? null;
+
+/** True when every part has at least as many Hindi words as English ones: the model answered in Hindi (lender names may be English). */
+const isHindiInsight = (content: DashboardInsightContent) =>
+  [content.title, ...content.insights, ...content.recommendations].every((text) => {
+    const hindi = text.match(/[ऀ-ॿ]+/g)?.length ?? 0;
+    return hindi > 0 && hindi >= (text.match(/[A-Za-z]+/g)?.length ?? 0);
+  });
+
 /** What the model sees of the report: figures only. No names, PAN, mobile or account numbers. */
 export function buildReportFacts(report: NormalizedReport, bureau: string, retrievedAt: Date, language: InsightLanguage = "en") {
   const s = report.summary;
@@ -73,7 +85,7 @@ export function buildReportFacts(report: NormalizedReport, bureau: string, retri
     bureau: bureau === "CRIF" ? "CRIF High Mark" : "Experian",
     report_date: retrievedAt.toISOString().slice(0, 10),
     score: report.score,
-    score_band: scoreBandLabel(bureau, report.score),
+    score_band: language === "hi" ? bandHi(scoreBandLabel(bureau, report.score)) : scoreBandLabel(bureau, report.score),
     total_overdue: rupees(report.accounts.reduce((sum, account) => sum + account.pastDue, 0)),
     open_accounts: s.openAccounts,
     closed_accounts: s.closedAccounts,
@@ -177,6 +189,8 @@ export async function getDashboardInsight(userId: string, language: InsightLangu
     const { content, usage } = await generate(language === "hi" ? `${prompt}
 
 ${HINDI_INSTRUCTIONS}` : prompt);
+    // Not cached: the dashboard keeps the rule-based Hindi summary, and the next visit asks again.
+    if (language === "hi" && !isHindiInsight(content)) throw new Error("Summary came back in English, not Hindi");
     await production.dashboardInsight.upsert({
       where: { reportId_inputHash: { reportId: report.id, inputHash } },
       create: { reportId: report.id, inputHash, content, model },

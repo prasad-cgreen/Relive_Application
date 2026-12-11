@@ -5,6 +5,7 @@ const legal = {
   terms: "Terms of Use",
   lastUpdated: "Last updated {{date}}",
   contents: "Contents",
+  breadcrumb: "Breadcrumb",
   englishOnly: "",
 };
 

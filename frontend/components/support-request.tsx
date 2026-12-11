@@ -55,14 +55,15 @@ interface Props {
 
 /** "Get help" questionnaire. Submitting stores a lead the Relive team calls back on. */
 export function SupportRequestView({ accounts, account, mobileLast4, onBack }: Props) {
-  const { t } = useTranslation("dashboard");
+  const { t, i18n } = useTranslation("dashboard");
   const lenderName = useLenderName();
   const errorText = useErrorMessage();
   const [topic, setTopic] = useState<(typeof TOPICS)[number]["value"]>(account ? "LENDER_DISCUSSION" : "OPTIONS");
   const [accountIndex, setAccountIndex] = useState(account ? accounts.indexOf(account) : -1); // -1 = overall situation
   const [question, setQuestion] = useState<string | null>(null); // null = still the suggested text
   const [time, setTime] = useState<(typeof TIMES)[number]>("No preference");
-  const [language, setLanguage] = useState<(typeof LANGUAGES)[number]>("English");
+  // Starts as the site's language: someone reading the Hindi site is called in Hindi unless they pick otherwise.
+  const [language, setLanguage] = useState<(typeof LANGUAGES)[number]>(i18n.language === "hi" ? "Hindi" : "English");
   const [busy, setBusy] = useState(false);
   // "empty" (no question typed) or the failed request: the message is worked out when shown, in the page's language.
   const [error, setError] = useState<unknown>(null);

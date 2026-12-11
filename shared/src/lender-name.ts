@@ -3,8 +3,8 @@
  * "BAJAJ FINANCE LTD" -> "बजाज फाइनेंस लिमिटेड". Bureaus send names in English, in any case.
  *
  * Word by word: known words from the list below, short codes (SBI, HDFC) spelt letter by letter as Hindi writes them.
- * A word that isn't known stays as it is, so a name is never guessed wrong; add it to WORDS to cover it.
- * Display only: the English name is what's stored, sent to staff and used for avatars.
+ * If any word isn't known, the whole name stays in English as sent: never half Hindi, half English, and never guessed.
+ * Add the word to WORDS to cover it. Display only: the English name is what's stored, sent to staff and used for avatars.
  */
 
 const LETTERS: Record<string, string> = {
@@ -66,22 +66,38 @@ const WORDS: Record<string, string> = {
   GREATER: "ग्रेटर", NEW: "न्यू", SHELTER: "शेल्टर",
 };
 
-const VOWEL = /[AEIOU]/;
+// Y counts as a vowel: "MY", "SKY" are words, not codes to spell out.
+const VOWEL = /[AEIOUY]/;
 
-function word(token: string) {
+/** A word in Hindi, or null when it isn't known. */
+function word(token: string): string | null {
   const upper = token.toUpperCase();
   if (WORDS[upper]) return WORDS[upper];
-  // Short codes: SBI, HDFC, ICICI. A longer word without a vowel is a code too (e.g. "NKGSB").
-  if (CODES.has(upper) || (upper.length <= 6 && !VOWEL.test(upper))) return [...upper].map((letter) => LETTERS[letter] ?? letter).join("");
-  return token; // unknown word: kept in English rather than guessed
+  // Short codes: SBI, HDFC, ICICI. A longer word without a vowel is a code too (e.g. "NKGSB"); a mask ("XXXX") is not.
+  if (CODES.has(upper) || (upper.length <= 6 && !VOWEL.test(upper) && !/^X+$/.test(upper))) {
+    return [...upper].map((letter) => LETTERS[letter] ?? letter).join("");
+  }
+  return null;
+}
+
+/**
+ * Every word of `text` in Hindi, or null when any word isn't known. Letters are translated; spaces, hyphens, dots,
+ * slashes and digits are kept. "&" reads "एंड".
+ */
+function translateWords(text: string, wordHi: (token: string) => string | null) {
+  let unknown = false;
+  const hindi = text.replace(/[A-Za-z]+|&/g, (token) => {
+    const hi = token === "&" ? "एंड" : wordHi(token);
+    if (hi == null) unknown = true;
+    return hi ?? token;
+  });
+  return unknown ? null : hindi;
 }
 
 export function lenderNameHi(name: string) {
-  return name
-    .trim()
-    .replace(/\s*&\s*/g, " & ")
-    // Letters are translated; spaces, hyphens, dots and digits are kept. "&" reads "एंड", "L&T" -> "एल एंड टी".
-    .replace(/[A-Za-z]+|&/g, (token) => (token === "&" ? "एंड" : word(token)))
+  const hindi = translateWords(name.trim().replace(/\s*&\s*/g, " & "), word); // "L&T" -> "एल एंड टी"
+  if (hindi == null) return name;
+  return hindi
     .replace(/([ऀ-ॿ])\./g, "$1") // "Ltd." -> "लिमिटेड", not "लिमिटेड."
     .replace(/\s+/g, " ");
 }
@@ -91,11 +107,18 @@ export const lenderNameFor = (name: string, language: string | undefined) => (la
 
 // ---- Account types (CRIF sends free text, Experian a fixed list in backend/src/services/bureau.ts) ----
 
-/** Simple Hindi for the common types. Anything else goes word by word, like lender names. */
+/**
+ * Simple Hindi for the common types. Anything else goes word by word, like lender names, and stays English if a word
+ * isn't known. "X against Y" types are listed here: Hindi puts them the other way round ("Y पर X"), so word by word
+ * would get them wrong.
+ */
 const ACCOUNT_TYPES: Record<string, string> = {
-  "auto loan": "गाड़ी लोन", "auto loan (personal)": "गाड़ी लोन", "housing loan": "होम लोन", "home loan": "होम लोन",
-  "property loan": "प्रॉपर्टी लोन", "loan against property": "प्रॉपर्टी पर लोन", "loan against shares": "शेयर पर लोन",
-  "loan against shares/securities": "शेयर पर लोन", "personal loan": "पर्सनल लोन", "consumer loan": "सामान खरीदने का लोन",
+  "auto loan": "गाड़ी लोन", "auto loan (personal)": "गाड़ी लोन", "vehicle loan": "गाड़ी लोन", "housing loan": "होम लोन",
+  "home loan": "होम लोन", "property loan": "प्रॉपर्टी लोन", "loan against property": "प्रॉपर्टी पर लोन",
+  "loan against shares": "शेयर पर लोन", "loan against shares/securities": "शेयर पर लोन", "loan against securities": "शेयर पर लोन",
+  "loan against fixed deposit": "FD पर लोन", "loan against fd": "FD पर लोन", "loan against bank deposits": "FD पर लोन",
+  "business loan against bank deposits": "FD पर बिज़नेस लोन", "loan against card": "कार्ड पर लोन",
+  "microfinance / group loan": "माइक्रोफ़ाइनेंस / ग्रुप लोन", "personal loan": "पर्सनल लोन", "consumer loan": "सामान खरीदने का लोन",
   "gold loan": "गोल्ड लोन", "education loan": "पढ़ाई का लोन", "loan to professional": "प्रोफेशनल लोन",
   "credit card": "क्रेडिट कार्ड", "kisan credit card": "किसान क्रेडिट कार्ड", "corporate credit card": "कंपनी क्रेडिट कार्ड",
   "secured credit card": "सिक्योर्ड क्रेडिट कार्ड", "leasing": "लीज़", "overdraft": "ओवरड्राफ्ट", "two-wheeler loan": "दोपहिया लोन",
@@ -111,7 +134,7 @@ const ACCOUNT_TYPES: Record<string, string> = {
 
 const TYPE_WORDS: Record<string, string> = {
   EDUCATION: "पढ़ाई", CONSUMER: "कंज़्यूमर", PROFESSIONAL: "प्रोफेशनल", VEHICLE: "गाड़ी", TRACTOR: "ट्रैक्टर", PROPERTY: "प्रॉपर्टी",
-  AGAINST: "पर", SHARES: "शेयर", SECURITIES: "सिक्योरिटीज़", SECURED: "सिक्योर्ड", UNSECURED: "अनसिक्योर्ड", GENERAL: "जनरल",
+  SHARES: "शेयर", SECURITIES: "सिक्योरिटीज़", SECURED: "सिक्योर्ड", UNSECURED: "अनसिक्योर्ड", GENERAL: "जनरल",
   OTHERS: "अन्य", OTHER: "अन्य", OVERDRAFT: "ओवरड्राफ्ट", LEASE: "लीज़", TWO: "दो", WHEELER: "पहिया", USED: "पुरानी", CAR: "कार",
   CORPORATE: "कंपनी", PRIORITY: "प्रायोरिटी", SECTOR: "सेक्टर", AGRICULTURE: "खेती", AGRICULTURAL: "खेती", GROUP: "समूह",
   INDIVIDUAL: "व्यक्तिगत", TERM: "टर्म", SHORT: "छोटी", LONG: "लंबी", FLEET: "फ्लीट", EQUIPMENT: "उपकरण", CONSTRUCTION: "कंस्ट्रक्शन",
@@ -121,10 +144,8 @@ const TYPE_WORDS: Record<string, string> = {
 export function accountTypeHi(type: string) {
   const known = ACCOUNT_TYPES[type.trim().toLowerCase().replace(/\s+/g, " ")];
   if (known) return known;
-  return type
-    .trim()
-    .replace(/[A-Za-z]+|&/g, (token) => (token === "&" ? "एंड" : TYPE_WORDS[token.toUpperCase()] ?? word(token)))
-    .replace(/\s+/g, " ");
+  const hindi = translateWords(type.trim(), (token) => TYPE_WORDS[token.toUpperCase()] ?? word(token));
+  return hindi == null ? type : hindi.replace(/\s+/g, " ");
 }
 
 /** The account type to show for this language: Hindi for "hi", as sent by the bureau otherwise. */

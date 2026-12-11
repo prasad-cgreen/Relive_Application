@@ -32,6 +32,8 @@ const ACTIONS: Record<string, Action[]> = {
   // Report's PAN/DOB isn't this user's: fix the DOB, or use the number registered with the bank. Never a plain
   // retry: that repeats a billed pull that would return the same report.
   REPORT_IDENTITY_MISMATCH: ["details", "altMobile"],
+  // The report doesn't list this mobile number: same way out, another number or the name and PAN.
+  REPORT_MOBILE_NOT_LISTED: ["details", "altMobile"],
   REPORT_ATTEMPT_LIMIT: [],
   CONSENT_REQUIRED: ["relogin"],
   MOBILE_REVERIFY_REQUIRED: ["relogin"],
@@ -40,6 +42,11 @@ const ACTIONS: Record<string, Action[]> = {
 };
 
 type View = "main" | "details" | "altMobile";
+// What went wrong: a key in locales/<language>/onboarding.ts for our own checks, or the failed request (cause). The
+// message is worked out when shown, so it follows the language toggle.
+type Problem = { code: string; actions: Action[]; key?: "referral.invalid" | "altMobile.invalid" | "pan.englishLetters"; cause?: unknown };
+// Bureaus match names in English letters only: a name typed in Devanagari (a Hindi keyboard) would never be found.
+const ENGLISH_NAME = /^[A-Za-z][A-Za-z .'-]*$/;
 type Phase = "pan" | "details" | "altMobile" | "report" | "noHistory";
 
 const inputClass =
@@ -67,7 +74,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
   const [workflow, setWorkflow] = useState(initial);
   const [view, setView] = useState<View>("main");
   const [phase, setPhase] = useState<Phase | null>(null);
-  const [error, setError] = useState<{ code: string; message: string; actions: Action[] } | null>(null);
+  const [error, setError] = useState<Problem | null>(null);
   // Alternate-mobile sub-flow
   const [alt, setAlt] = useState<{ mobile: string; transactionId?: string; devOtp?: string }>({ mobile: "" });
   const [altBusy, setAltBusy] = useState(false);
@@ -96,7 +103,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
       setReferral("");
       setQrMobile("");
     }
-    setError({ code, message: errorText(requestError), actions: ACTIONS[code] ?? ["retry"] });
+    setError({ code, cause: requestError, actions: ACTIONS[code] ?? ["retry"] });
   };
   useEffect(() => {
     let current = true;
@@ -130,7 +137,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
     if (referralHidden || !referral) return {};
     if (referralLocked) return { referral: qrReferralBody(referral) };
     if (!isReferralMobile(referral)) {
-      setError({ code: "REFERRAL_INVALID", message: t("referral.invalid"), actions: ["retry"] });
+      setError({ code: "REFERRAL_INVALID", key: "referral.invalid", actions: ["retry"] });
       return null;
     }
     return { referral: { mobile: referral, source: "MANUAL" } };
@@ -175,8 +182,11 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
   // Name + PAN, as typed (no NSDL lookup): saved, then straight to the bureaus.
   const submitPan = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const details = Object.fromEntries([...new FormData(event.currentTarget).entries()].map(([key, value]) => [key, String(value)]));
+    const details = Object.fromEntries([...new FormData(event.currentTarget).entries()].map(([key, value]) => [key, String(value).trim()]));
     setDraft((current) => ({ ...current, ...details }));
+    if (!ENGLISH_NAME.test(details.firstName ?? "") || (details.lastName && !ENGLISH_NAME.test(details.lastName))) {
+      return setError({ code: "NAME_NOT_ENGLISH", key: "pan.englishLetters", actions: ["retry"] });
+    }
     const extra = referralBody();
     if (extra) void run(view === "details" ? "details" : "pan", () => api.post("/profile/pan", { ...details, ...extra }));
   };
@@ -237,7 +247,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
   const submitAltMobile = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const mobile = String(new FormData(event.currentTarget).get("altMobile") ?? "").replace(/\D/g, "");
-    if (!/^[6-9]\d{9}$/.test(mobile)) return setError({ code: "", message: t("altMobile.invalid"), actions: [] });
+    if (!/^[6-9]\d{9}$/.test(mobile)) return setError({ code: "", key: "altMobile.invalid", actions: [] });
     void sendAltOtp(mobile);
   };
 
@@ -298,7 +308,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
       {error && !busy && (
         <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
           <CircleAlert className="mt-0.5 size-4 shrink-0" />
-          <span>{error.message}</span>
+          <span>{error.key ? t(error.key) : errorText(error.cause)}</span>
         </div>
       )}
 
@@ -317,13 +327,16 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
               {t("pan.firstName")}
               <input required autoFocus name="firstName" maxLength={80} autoComplete="given-name" defaultValue={draft.firstName ?? workflow.profile?.firstName ?? ""} className={inputClass} />
             </label>
-            {/* Required: the bureau call is only made with first name, last name and PAN all filled in. */}
+            {/* Optional: a PAN can carry a single name. */}
             <label className={labelClass}>
-              {t("pan.lastName")}
-              <input required name="lastName" maxLength={120} autoComplete="family-name" defaultValue={draft.lastName ?? workflow.profile?.lastName ?? ""} className={inputClass} />
+              {t("pan.lastName")} <span className="font-normal text-[#71867a]">{t("optional")}</span>
+              <input name="lastName" maxLength={120} autoComplete="family-name" aria-describedby="last-name-help" defaultValue={draft.lastName ?? workflow.profile?.lastName ?? ""} className={inputClass} />
             </label>
           </div>
-          <label htmlFor="pan" className={`mt-4 block ${labelClass}`}>{t("pan.label")}</label>
+          <p id="last-name-help" className="mt-1 text-[11px] text-[#71867a] dark:text-[#8ba295]">{t("pan.lastNameHint")}</p>
+          <label htmlFor="pan" className={`mt-4 block ${labelClass}`}>
+            {t("pan.label")} <span className="font-normal text-[#71867a]">{t("optional")}</span>
+          </label>
           <input
             id="pan"
             name="pan"
@@ -349,7 +362,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
           ) : (
             (!error || error.actions.includes("retry")) && (
               <button type="submit" className={`mt-5 ${primaryButton}`}>
-                {error ? t("tryAgain") : t("pan.verify")} <ArrowRight className="size-4" />
+                {error ? t("tryAgain") : t("pan.continue")} <ArrowRight className="size-4" />
               </button>
             )
           )}
