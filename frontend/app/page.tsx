@@ -1,5 +1,6 @@
 "use client";
 
+import { mobileDigits } from "@relive/shared";
 import { ArrowRight, ChevronRight, FileSearch, Fingerprint, LockKeyhole, ShieldCheck, Sparkles, X } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -439,10 +440,9 @@ export default function Home() {
                     autoFocus
                     inputMode="numeric"
                     autoComplete="tel"
-                    maxLength={10}
                     value={mobile}
                     onChange={(e) => {
-                      setMobile(e.target.value.replace(/\D/g, ""));
+                      setMobile(mobileDigits(e.target.value).slice(0, 10)); // pasted "+91 98765 43210" works too
                       setMobileError(null);
                     }}
                     className="h-full min-w-0 flex-1 bg-transparent px-3 text-xs font-semibold outline-none placeholder:text-[#a3b8ad] dark:text-white"

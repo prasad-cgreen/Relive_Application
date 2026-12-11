@@ -152,8 +152,22 @@ async function verifyMutation(query: string, failure: { code: string; message: s
   }
   const verify = body?.data?.verify ?? body;
   if (typeof verify?.ok !== "boolean") throw new ProviderError("TECHNICAL_FAILURE", "INVALID_PROVIDER_RESPONSE", "Provider returned an invalid response", false);
-  if (!verify.ok || verify.error) throw new ProviderError("BUSINESS_FAILURE", failure.code, failure.message, false);
+  if (!verify.ok || verify.error) throw verifyFailure(verify, failure);
   return verify.result ?? {};
+}
+
+/**
+ * IndiConnect answered "ok": false. A fault on its side (status 5xx, "Internal server error") is an outage: retryable,
+ * and never the bureau's "no record", which would let the customer confirm "no credit history" while they have credit.
+ * Anything else is `failure` (no record, wrong OTP, PAN not found).
+ */
+export function verifyFailure(verify: any, failure: { code: string; message: string }) {
+  const statuses = [verify?.status, verify?.error?.status].map(Number);
+  const text = [verify?.message, verify?.error?.message].map((value) => String(value ?? "")).join(" ");
+  if (statuses.some((status) => status >= 500) || /internal server error|service unavailable|bad gateway|timed? ?out/i.test(text)) {
+    return new ProviderError("TECHNICAL_FAILURE", "PROVIDER_UNAVAILABLE", "Verification service is temporarily unavailable", true);
+  }
+  return new ProviderError("BUSINESS_FAILURE", failure.code, failure.message, false);
 }
 
 const gql = (value: string) => JSON.stringify(value); // safe string literal inside the GraphQL document

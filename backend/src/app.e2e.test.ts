@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { mobileSchema } from "@relive/shared";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "./app.js";
@@ -38,6 +39,12 @@ describe("Relive end-to-end member workflow", () => {
   it("rejects invalid mobile numbers and missing consent", async () => {
     await request(app).post("/api/v1/auth/request-otp").send({ mobile: "123", consent: true }).expect(400);
     await request(app).post("/api/v1/auth/request-otp").send({ mobile: "9123456780", consent: false }).expect(400);
+  });
+
+  it("accepts a pasted +91 or 0-prefixed number as the same 10 digits", () => {
+    expect(mobileSchema.parse("+91 98765 43210")).toBe("9876543210");
+    expect(mobileSchema.parse("09876543210")).toBe("9876543210");
+    expect(() => mobileSchema.parse("919876543")).toThrow();
   });
 
   it("locks the user after 3 wrong OTPs, even across resends", async () => {
@@ -193,6 +200,8 @@ describe("Relive end-to-end member workflow", () => {
       const notListed = await agent.post("/api/v1/credit/report").send({ idempotencyKey: notListedKey }).expect(422);
       expect(notListed.body.error.code).toBe("REPORT_MOBILE_NOT_LISTED");
       expect(await production.creditReport.count({ where: { userId: typedUser.id } })).toBe(0);
+      // Coming back later: the same refusal (and so the same options), without paying for another pull to see it.
+      expect((await agent.get("/api/v1/workflow").expect(200)).body).toMatchObject({ stage: "REPORT", lastReportError: { code: "REPORT_MOBILE_NOT_LISTED" } });
       // The refused answer may be someone else's report: it is not kept with the billed call either.
       expect(await production.apiTransaction.findFirstOrThrow({ where: { idempotencyKey: notListedKey, operation: "CREDIT_REPORT_EXPERIAN" }, select: { rawResponse: true } }))
         .toEqual({ rawResponse: { purged: "identity mismatch" } });
@@ -208,7 +217,7 @@ describe("Relive end-to-end member workflow", () => {
     }
   }, 30_000);
 
-  it("signup without PAN: name + mobile go to the bureau, and clearing a typed PAN stops it being sent", async () => {
+  it("signup without PAN: name + mobile go to the bureau; a typed PAN is kept when left blank and removed only when asked", async () => {
     const noPanMobile = "9123456770";
     const agent = request.agent(app);
     const otp = await agent.post("/api/v1/auth/request-otp").send({ mobile: noPanMobile, consent: true }).expect(201);
@@ -221,11 +230,17 @@ describe("Relive end-to-end member workflow", () => {
     });
     try {
       await agent.post("/api/v1/auth/verify-otp").send({ transactionId: otp.body.transactionId, otp: "123456" }).expect(200);
-      // A PAN typed first (it doesn't match the report), then the details saved again with the PAN left blank.
-      await agent.post("/api/v1/profile/pan").send({ firstName: "Meena", lastName: "", pan: "PQRST6789K" }).expect(200); // single-name PAN: no last name
-      const saved = await agent.post("/api/v1/profile/pan").send({ firstName: "Meena", lastName: "Joshi", pan: "" }).expect(200);
-      expect(saved.body).toMatchObject({ stage: "REPORT", profile: { firstName: "Meena", lastName: "Joshi", source: "MANUAL_UNVERIFIED" } });
-      // Kept for the audit trail, but no longer usable for bureau pulls.
+      // A date of birth from the old form: the new one can't show or correct it, so saving the details clears it.
+      await agent.post("/api/v1/profile/manual").send({ firstName: "Meena", lastName: "", dateOfBirth: "1990-01-01" }).expect(200);
+      // A PAN typed first (it doesn't match the report).
+      const typed = await agent.post("/api/v1/profile/pan").send({ firstName: "Meena", lastName: "", pan: "PQRST6789K" }).expect(200); // single-name PAN: no last name
+      expect(typed.body).toMatchObject({ panLast4: "789K", profile: { dateOfBirth: null } });
+      // Only the name corrected, PAN left blank: the PAN on file is kept.
+      const renamed = await agent.post("/api/v1/profile/pan").send({ firstName: "Meena", lastName: "Joshi", pan: "" }).expect(200);
+      expect(renamed.body).toMatchObject({ panLast4: "789K", profile: { lastName: "Joshi" } });
+      // "Continue without a PAN": kept for the audit trail, but no longer usable for bureau pulls.
+      const saved = await agent.post("/api/v1/profile/pan").send({ firstName: "Meena", lastName: "Joshi", pan: "", removePan: "true" }).expect(200);
+      expect(saved.body).toMatchObject({ stage: "REPORT", panLast4: null, profile: { firstName: "Meena", lastName: "Joshi", source: "MANUAL_UNVERIFIED" } });
       expect(await production.kycVerification.findFirstOrThrow({ where: { userId: noPanUser.id } })).toMatchObject({ status: "UNVERIFIED", panLast4: "789K", panEncrypted: null });
 
       const report = await agent.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(200);
@@ -271,7 +286,7 @@ describe("Relive end-to-end member workflow", () => {
       await a.client.get("/api/v1/referral/agents/00000000-0000-4000-8000-000000000000").expect(404);
       // An unknown id is rejected.
       const gone = await a.client.post("/api/v1/profile/manual").send({ ...details, referral: { agentId: "00000000-0000-4000-8000-000000000000", source: "QR" } }).expect(422);
-      expect(gone.body.error.code).toBe("REFERRAL_NOT_FOUND");
+      expect(gone.body.error.code).toBe("REFERRAL_QR_INACTIVE");
       // The agent's id: saved with the agent's number. A later referral (here an older QR code's number) doesn't replace it.
       await a.client.post("/api/v1/profile/manual").send({ ...details, referral: { agentId: agentRow.id, source: "QR" } }).expect(200);
       await a.client.post("/api/v1/profile/manual").send({ ...details, referral: { mobile: agentMobile, source: "QR" } }).expect(200);
@@ -409,10 +424,16 @@ describe("Relive end-to-end member workflow", () => {
     try {
       await agent.post("/api/v1/auth/verify-otp").send({ transactionId: otp.body.transactionId, otp: "123456" }).expect(200);
       await agent.post("/api/v1/profile/manual").send({ firstName: "Ravi", lastName: "Patil", dateOfBirth: "" }).expect(200); // DOB is optional
+      // Another number is only for when the bureaus can't find this one: not before a fetch.
+      const early = await agent.post("/api/v1/credit/bureau-mobile/request-otp").send({ mobile: otherMobile }).expect(409);
+      expect(early.body.error.code).toBe("ALT_MOBILE_NOT_ALLOWED");
 
       // Both bureaus: no record for the login number.
       const noRecord = await agent.post("/api/v1/credit/report").set("x-relive-mock-scenario", "no_record").send({ idempotencyKey: randomUUID() }).expect(422);
       expect(noRecord.body.error).toMatchObject({ code: "NO_CREDIT_RECORD", details: { mobileLast4: "6783", triedAlternate: false } });
+      // Coming back later shows the same options (another number, edit, no history) without another pull.
+      expect((await agent.get("/api/v1/workflow").expect(200)).body.lastReportError)
+        .toEqual({ code: "NO_CREDIT_RECORD", details: { mobileLast4: "6783", triedAlternate: false } });
 
       // A login OTP can't be used for the alternate number, and the login number itself is rejected.
       await agent.post("/api/v1/credit/bureau-mobile/request-otp").send({ mobile: loginMobile }).expect(400);

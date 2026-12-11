@@ -5,15 +5,16 @@ import { SUPPORT_PHONE } from "./contact";
 
 /**
  * The message to show for a failed request, in the page's language. In English it is the API's own message, exactly as
- * before. In Hindi it is the Hindi text for the error's code (locales/hi/errors.ts); a code without one falls back to
- * the API's English message rather than a vague "something went wrong". Without an API message (no reply, or a reply
- * from the server in front of the API), the text for what happened: see fallbackErrorKey.
+ * before, or the code's text when there is none (an error remembered as just its code: apiErrorFrom). In Hindi it is the
+ * Hindi text for the error's code (locales/hi/errors.ts); a code without one falls back to the API's English message
+ * rather than a vague "something went wrong". Without an API message or code (no reply, or a reply from the server in
+ * front of the API), the text for what happened: see fallbackErrorKey.
  */
 export function useErrorMessage() {
   const { t, i18n } = useTranslation("errors");
   return useCallback(
     (error: unknown): string => {
-      if (i18n.language === "en") return apiMessage(error);
+      if (i18n.language === "en" && hasApiMessage(error)) return apiMessage(error);
       const code = apiErrorCode(error);
       // SMARTPING_TEMPLATE_MISSING, SMARTPING_DLT_*...: the SMS service refused for a reason on our side.
       if (code?.startsWith("SMARTPING_")) return t("otpUnavailable");

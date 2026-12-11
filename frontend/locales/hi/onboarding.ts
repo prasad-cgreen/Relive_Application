@@ -22,6 +22,8 @@ const onboarding: Translation<typeof en> = {
     firstName: "पहला नाम",
     lastName: "आखिरी नाम",
     lastNameHint: "अगर PAN कार्ड पर सिर्फ़ एक नाम है तो इसे खाली छोड़ दें।",
+    kept: "{{last4}} पर ख़त्म होने वाला आपका PAN रखने के लिए इसे खाली छोड़ दें।",
+    remove: "PAN के बिना आगे बढ़ें",
     englishLetters: "अपना नाम अंग्रेज़ी अक्षरों (A–Z) में लिखें, ठीक वैसे ही जैसे PAN कार्ड पर छपा है",
     label: "PAN",
     format: "10 अक्षर, जैसे ABCDE1234F",

@@ -23,6 +23,9 @@ const onboarding = {
     firstName: "First name",
     lastName: "Last name",
     lastNameHint: "Leave blank if your PAN card shows only one name.",
+    // A PAN is on file (typed earlier): left blank, it stays.
+    kept: "Leave blank to keep your PAN ending {{last4}}.",
+    remove: "Continue without a PAN",
     // Shown when a name is typed in another script (e.g. Hindi): the bureaus only match English letters.
     englishLetters: "Type your name in English letters (A–Z), exactly as on your PAN card",
     label: "PAN",

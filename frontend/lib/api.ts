@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { AxiosError, type AxiosResponse } from "axios";
 import enErrors from "../locales/en/errors";
 
 export const api = axios.create({
@@ -53,3 +53,10 @@ export function apiMessage(error: unknown) {
 }
 
 export const hasApiMessage = (error: unknown) => ownMessage(error) !== undefined;
+
+/**
+ * A failed request rebuilt from an error the API sent earlier ({ code, details }, e.g. GET /workflow lastReportError),
+ * so it shows like one that just happened: same message, same options.
+ */
+export const apiErrorFrom = (error: { code: string; details?: Record<string, unknown> }) =>
+  new AxiosError(undefined, undefined, undefined, undefined, { status: 422, data: { error } } as AxiosResponse);

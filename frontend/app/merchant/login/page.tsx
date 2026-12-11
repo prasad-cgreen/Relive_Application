@@ -1,5 +1,6 @@
 "use client";
 
+import { mobileDigits } from "@relive/shared";
 import { ArrowRight, Loader2, Store } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { ui } from "../../../components/agent-admin-dialogs";
@@ -98,8 +99,8 @@ export default function MerchantLogin() {
               <div className="mt-1.5 flex rounded-xl focus-within:ring-4 focus-within:ring-emerald-600/10">
                 <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[#d8e3dc] bg-[#f4f8f6] px-3 text-sm text-[#5d7367] dark:border-[#1a3526] dark:bg-[#12241a] dark:text-[#8ba295]">+91</span>
                 <input
-                  id="mobile" inputMode="numeric" autoComplete="tel-national" maxLength={10} autoFocus value={mobile} placeholder="98765 00001"
-                  onChange={(event) => { setMobile(event.target.value.replace(/\D/g, "")); setError(""); }}
+                  id="mobile" inputMode="numeric" autoComplete="tel-national" autoFocus value={mobile} placeholder="98765 00001"
+                  onChange={(event) => { setMobile(mobileDigits(event.target.value).slice(0, 10)); setError(""); }}
                   aria-invalid={error ? true : undefined} aria-describedby={error ? "login-error" : undefined}
                   className={`${ui.input} rounded-l-none focus:ring-0`}
                 />

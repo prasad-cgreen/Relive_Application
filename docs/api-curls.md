@@ -103,9 +103,23 @@ Response: `{ "authenticated": true, "stage": "REPORT", "expiresAt": "2026-11-16T
 curl --location '{{baseUrl}}/workflow' \
 --header 'Cookie: relive_session={{sessionToken}}'
 ```
-Response: `{ "stage": "PROFILE" | "REPORT" | "DASHBOARD", "mobileLast4": "3210", "profile": { "firstName": "…", "lastName": "…", "email": "", "dateOfBirth": "1992-06-14", "source": "PAN_VERIFIED", "verified": true } | null, "kycStatus": "…", "reportStatus": "…" }`
+Response: `{ "stage": "PROFILE" | "REPORT" | "DASHBOARD", "mobileLast4": "3210", "profile": { "firstName": "…", "lastName": "…", "email": "", "dateOfBirth": null, "source": "MANUAL_UNVERIFIED" | "NSDL", "verified": false } | null, "kycStatus": "…", "reportStatus": "…", "panLast4": "234F" | null, "lastReportError": { "code": "NO_CREDIT_RECORD", "details": { … } } | null }`
 
-### 5a. Verify PAN (live PAN check, **billed**)
+`lastReportError` is the last fetch's refusal or "no record" from the past 24 h, so a returning user sees it again without a new billed pull.
+
+### 5. Name and PAN (the signup step)
+The name as on PAN, and the PAN if the user has it. The PAN is not looked up (nothing billed): it's sent to the bureaus, and the report must match it.
+```bash
+curl --location '{{baseUrl}}/profile/pan' \
+--header 'Content-Type: application/json' \
+--header 'Cookie: relive_session={{sessionToken}}' \
+--data '{ "firstName": "Aarav", "lastName": "Sharma", "pan": "ABCDE1234F" }'
+```
+- `lastName` and `pan` may be `""`. A blank `pan` keeps the one on file; add `"removePan": true` to stop sending it.
+- **Response `200`:** the workflow with `stage: "REPORT"`.
+- **Common errors:** `PAN_ALREADY_LINKED` (`409`), `PROFILE_VERIFIED` (`409`: already verified via 5a).
+
+### 5a. Verify PAN (profile tab, live PAN check, **billed**)
 Fetches the name and date of birth from the PAN and saves them as the profile. With `PAN_PROVIDER=indiconnect`, this calls IndiConnect PAN Premium (Part 2).
 ```bash
 curl --location '{{baseUrl}}/kyc/verify' \
@@ -120,8 +134,8 @@ curl --location '{{baseUrl}}/kyc/verify' \
   - `PAN_MOBILE_MISMATCH`: the PAN's record has a different mobile.
   - `PAN_ATTEMPT_LIMIT`: too many PAN tries.
 
-### 5b. Enter details without PAN
-The alternative to 5a: the user types their name and date of birth exactly as on their PAN.
+### 5b. Enter details without PAN (older form)
+The site now uses step 5; this endpoint still works. The user types their name and date of birth exactly as on their PAN.
 ```bash
 curl --location '{{baseUrl}}/profile/manual' \
 --header 'Content-Type: application/json' \
@@ -136,7 +150,7 @@ curl --location '{{baseUrl}}/profile/manual' \
 `lastName` and `email` may be `""`. Response `200`: the workflow with `stage: "REPORT"`.
 
 ### 6. Fetch the credit report (live bureau pull, **billed**)
-Tries Experian first and falls back to CRIF. Use a **new** `idempotencyKey` (any UUID) for each real attempt; repeating the same key returns the earlier result instead of pulling again. A limit of 3 bureau attempts per user per 24 hours guards the bill.
+Tries Experian first and falls back to CRIF. Use a **new** `idempotencyKey` (any UUID) for each real attempt; repeating the same key returns the earlier result instead of pulling again. A limit of 6 billed bureau answers (a report or "no record", both bureaus together) per user per 24 hours guards the bill; outages don't count.
 ```bash
 curl --location '{{baseUrl}}/credit/report' \
 --header 'Content-Type: application/json' \
@@ -148,9 +162,10 @@ curl --location '{{baseUrl}}/credit/report' \
 - **Common errors:**
   - `NO_CREDIT_RECORD` (`422`): neither bureau has a record for this number. Go to step 7 or 8.
   - `REPORT_ATTEMPT_LIMIT` (`429`): the daily limit was reached.
+  - `REPORT_PAN_MISMATCH` / `REPORT_MOBILE_NOT_LISTED` / `REPORT_IDENTITY_MISMATCH` (`422`): a report came back but isn't this user's (other PAN, mobile not listed, DOB or verified PAN differs). It isn't saved or shown.
 
 ### 7. No record on the login number: try another mobile
-Bureaus may have a different number on file. Verify it with an OTP, then run step 6 again with a new `idempotencyKey`; the report pull then uses that number.
+Bureaus may have a different number on file. Only allowed after a fetch that found nothing or was refused (`ALT_MOBILE_NOT_ALLOWED` otherwise, or when the number is another account's login). Verify it with an OTP, then run step 6 again with a new `idempotencyKey`; the report pull then uses that number.
 
 Send the OTP:
 ```bash

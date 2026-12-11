@@ -87,7 +87,7 @@ The backend loads Neon connection values from `frontend/.env.local`, which is ge
 
 In mock mode OTP, PAN and Experian use `MOCK_*` adapters. Every adapter goes through the same timeout, controlled retry, business-failure, technical-failure, invalid-response, transaction-log, and recovery layer. The development-only `x-relive-mock-scenario` header can be `success`, `business_failure`, `technical_failure`, `timeout`, or `invalid_response`.
 
-Manual profile details are stored as `MANUAL_UNVERIFIED`. Experian cannot run without successful KYC and a recorded credit-report authorization. A current saved report routes the member directly to the dashboard.
+Manual profile details are stored as `MANUAL_UNVERIFIED`. A report fetch needs a saved profile (name, optional PAN) and a recorded credit-report authorization; a report that names a different PAN or DOB is refused. A current saved report routes the member directly to the dashboard.
 
 ## Verification
 

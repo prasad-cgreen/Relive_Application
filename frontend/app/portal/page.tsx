@@ -11,6 +11,7 @@ import { type ScoreBand } from "../../components/credit-score-gauge";
 import { DebtSummaryCard } from "../../components/debt-summary-card";
 import { DashboardHeader } from "../../components/dashboard-header";
 import { DashboardSidebar, MobileBottomNav, TAB_TITLES, type SidebarTab } from "../../components/dashboard-sidebar";
+import { hasReportOptions, OnboardingFlow } from "../../components/onboarding-flow";
 import {
   CreditAnalysisView,
   MyReportsView,
@@ -19,7 +20,7 @@ import {
 import { type HistoryMonth } from "../../components/payment-history-grid";
 import { ScoreHero } from "../../components/score-hero";
 import { SupportRequestView } from "../../components/support-request";
-import { api } from "../../lib/api";
+import { api, apiErrorCode } from "../../lib/api";
 import { logout, redirectToLogin, setSignedInHint, useSessionGuard } from "../../lib/session";
 import { useErrorMessage } from "../../lib/use-error-message";
 
@@ -39,6 +40,7 @@ type Workflow = {
   kycStatus?: string | null;
   panOnFile?: boolean;
   reportStatus?: string | null;
+  panLast4?: string | null;
 };
 
 type CreditAccountItem = {
@@ -280,6 +282,10 @@ export default function PortalPage() {
   const enquiries = summary?.enquiriesLast6Months ?? null;
   const bureauLabel = overview?.bureau === "CRIF" ? "CRIF High Mark" : "Experian";
   const current = overview?.status === "CURRENT";
+  const noRecord = !loading && overview?.status === "NO_RECORD";
+  // A refresh the bureaus or our identity check refused: its ways out (another number, edit the name and PAN) show
+  // right here instead of a message pointing at fields that aren't on the dashboard.
+  const refreshOptions = workflow && hasReportOptions(apiErrorCode(error)) ? error : null;
   const overdue = accounts.filter((account) => (account.pastDue ?? 0) > 0);
   const pastDueTotal = overdue.reduce((total, account) => total + (account.pastDue ?? 0), 0);
 
@@ -314,11 +320,17 @@ export default function PortalPage() {
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onLogout={logout}
           onOpenProfile={() => changeTab("profile")}
-          onGetHelp={overview?.score != null && activeTab !== "support" ? () => changeTab("support") : undefined}
+          onGetHelp={(overview?.score != null || noRecord) && activeTab !== "support" ? () => changeTab("support") : undefined}
         />
 
         <main className="mx-auto w-full max-w-[1400px] flex-1 space-y-4 p-4 pb-24 sm:space-y-6 sm:p-6 sm:pb-24 lg:p-8">
-          {error != null && (
+          {refreshOptions != null && (
+            <div className={CARD}>
+              <OnboardingFlow key={apiErrorCode(refreshOptions)} embedded initial={workflow!} initialError={refreshOptions} onComplete={() => void load()} />
+            </div>
+          )}
+
+          {error != null && refreshOptions == null && (
             <div
               role="alert"
               className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
@@ -353,7 +365,7 @@ export default function PortalPage() {
           )}
 
           {/* Both bureaus confirmed no record and the user has no other number: new to credit */}
-          {!loading && overview?.status === "NO_RECORD" && (
+          {noRecord && activeTab !== "support" && activeTab !== "profile" && (
             <div className={CARD}>
               <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-700 dark:text-emerald-400">{t("portal.noRecord.eyebrow")}</p>
               <h2 className="mt-1 text-xl font-semibold text-[#0c1a13] dark:text-white">{t("portal.noRecord.title")}</h2>
@@ -370,16 +382,19 @@ export default function PortalPage() {
                   </li>
                 ))}
               </ul>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void retrieveReport()}
-                className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#d8e3dc] px-5 text-sm font-medium text-[#0c1a13] transition hover:bg-[#f6f9f7] disabled:opacity-60 sm:w-auto dark:border-[#1a3526] dark:text-white dark:hover:bg-[#12241a]"
-              >
-                {busy ? t("portal.noRecord.checking") : t("portal.noRecord.checkAgain")}
-              </button>
+              {/* Check again, or the likely fixes: the number the bank has, or the name and PAN as on the PAN card. */}
+              {workflow && refreshOptions == null && (
+                <div className="mt-6 max-w-md">
+                  <OnboardingFlow embedded initial={workflow} initialActions={["retry", "altMobile", "details"]} onComplete={() => void load()} />
+                </div>
+              )}
             </div>
           )}
+
+          {noRecord && activeTab === "support" && (
+            <SupportRequestView accounts={[]} account={null} mobileLast4={workflow?.mobileLast4} onBack={() => changeTab("overview")} />
+          )}
+          {noRecord && activeTab === "profile" && <ProfileSettingsView workflow={workflow} overview={overview} onUpdated={() => void load()} />}
 
           {!loading && overview?.score != null && overview.status !== "NO_RECORD" && (
             // Re-keyed per tab so each tab fades in when opened

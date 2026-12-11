@@ -20,6 +20,7 @@ type Counter = "otpSends" | "otpFailures" | "panAttempts" | "reportAttempts";
 /**
  * Records one login/onboarding step: an audit_logs event (full history) plus the user's
  * onboarding_journeys row (current position, counters). Never pass full mobile/PAN numbers.
+ * Never throws: the audit database being down must not fail a login or a (billed) report fetch.
  */
 export async function trackJourney(event: {
   userRef: string;
@@ -39,6 +40,14 @@ export async function trackJourney(event: {
     bureau?: string;
   };
 }) {
+  try {
+    await recordJourney(event);
+  } catch (error) {
+    console.error(`journey event ${event.eventType} not recorded`, error);
+  }
+}
+
+async function recordJourney(event: Parameters<typeof trackJourney>[0]) {
   const { userRef, eventType, step, outcome, increment = [], set = {} } = event;
   const now = new Date();
   await writeAudit({

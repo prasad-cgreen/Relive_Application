@@ -3,7 +3,8 @@
 import { ArrowRight, CircleAlert, LoaderCircle, Lock, RefreshCw, ShieldCheck, Smartphone, UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { api, apiErrorCode } from "../lib/api";
+import { mobileDigits } from "@relive/shared";
+import { api, apiErrorCode, apiErrorFrom } from "../lib/api";
 import { forgetQrReferral, isAgentId, isReferralMobile, qrReferral, qrReferralBody } from "../lib/referral";
 import { useErrorMessage } from "../lib/use-error-message";
 
@@ -11,6 +12,11 @@ export type Workflow = {
   stage: "PROFILE" | "REPORT" | "DASHBOARD";
   mobileLast4?: string | null;
   profile?: { firstName: string; lastName: string; email: string; dateOfBirth: string | null; source: string; verified: boolean } | null;
+  reportStatus?: string | null;
+  // Last 4 of the PAN the bureaus get: left blank in the form, it is kept.
+  panLast4?: string | null;
+  // Why the last fetch (within a day) ended without a report, in the API's error shape: its options show again.
+  lastReportError?: { code: string; details?: Record<string, unknown> } | null;
 };
 
 // Experian, then CRIF on failure: each can take up to a minute.
@@ -23,7 +29,7 @@ const restartLogin = () => void api.post("/auth/logout").finally(() => window.lo
  * details = the name + PAN form again, altMobile = OTP-verify another number, noHistory = confirm new to credit,
  * relogin = start again, [] = nothing now (daily limit).
  */
-type Action = "details" | "retry" | "relogin" | "altMobile" | "noHistory";
+export type Action = "details" | "retry" | "relogin" | "altMobile" | "noHistory";
 const ACTIONS: Record<string, Action[]> = {
   PAN_ALREADY_LINKED: ["retry", "relogin"], // retry = maybe a typo in the PAN
   NO_CREDIT_RECORD: ["altMobile", "details", "noHistory"],
@@ -40,6 +46,10 @@ const ACTIONS: Record<string, Action[]> = {
   SESSION_EXPIRED: ["relogin"],
   AUTH_REQUIRED: ["relogin"],
 };
+const SESSION_CODES = new Set(["SESSION_EXPIRED", "AUTH_REQUIRED"]);
+
+/** True for report errors with a way out besides trying again (another number, edit the name and PAN). */
+export const hasReportOptions = (code: string | undefined) => Boolean(code && ACTIONS[code]?.some((action) => action === "altMobile" || action === "details"));
 
 type View = "main" | "details" | "altMobile";
 // What went wrong: a key in locales/<language>/onboarding.ts for our own checks, or the failed request (cause). The
@@ -67,14 +77,31 @@ const PHASE_TITLES = {
   noHistory: "phase.noHistory",
 } as const satisfies Record<Phase, string>;
 
-/** After OTP for users without a report: first name, last name and PAN -> credit report (Experian, CRIF fallback). */
-export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onComplete: () => void }) {
+/**
+ * After OTP for users without a report: first name, last name and PAN -> credit report (Experian, CRIF fallback).
+ * embedded: on the dashboard ("no credit history", or a refresh that failed): just the options, no step header or
+ * referral, and no "no credit history" choice. It starts from initialError (a failed request) with its options, or
+ * initialActions with no message; otherwise from the last fetch's outcome the workflow carries.
+ */
+export function OnboardingFlow({ initial, onComplete, embedded = false, initialError, initialActions }: {
+  initial: Workflow;
+  onComplete: () => void;
+  embedded?: boolean;
+  initialError?: unknown;
+  initialActions?: Action[];
+}) {
   const { t } = useTranslation("onboarding");
   const errorText = useErrorMessage();
   const [workflow, setWorkflow] = useState(initial);
   const [view, setView] = useState<View>("main");
   const [phase, setPhase] = useState<Phase | null>(null);
-  const [error, setError] = useState<Problem | null>(null);
+  const allowed = (actions: Action[]) => (embedded ? actions.filter((action) => action !== "noHistory") : actions);
+  const [error, setError] = useState<Problem | null>(() => {
+    const cause = initialError ?? (!initialActions && initial.lastReportError ? apiErrorFrom(initial.lastReportError) : undefined);
+    const code = apiErrorCode(cause) ?? "";
+    const actions = initialActions ?? (cause ? (ACTIONS[code] ?? ["retry"]) : null);
+    return actions && { code, cause, actions: allowed(actions) };
+  });
   // Alternate-mobile sub-flow
   const [alt, setAlt] = useState<{ mobile: string; transactionId?: string; devOtp?: string }>({ mobile: "" });
   const [altBusy, setAltBusy] = useState(false);
@@ -103,9 +130,10 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
       setReferral("");
       setQrMobile("");
     }
-    setError({ code, cause: requestError, actions: ACTIONS[code] ?? ["retry"] });
+    setError({ code, cause: requestError, actions: allowed(ACTIONS[code] ?? ["retry"]) });
   };
   useEffect(() => {
+    if (embedded) return; // no referral on the dashboard: it was settled at signup
     let current = true;
     const showQrPartner = () => {
       if (!current || !referralLocked || !isAgentId(referral)) return;
@@ -115,7 +143,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
           setQrMobile(data.mobile ?? "");
           setReferrerName(data.name);
         })
-        .catch((requestError) => current && apiErrorCode(requestError) === "REFERRAL_NOT_FOUND" && showError(requestError));
+        .catch((requestError) => current && apiErrorCode(requestError) === "REFERRAL_QR_INACTIVE" && showError(requestError));
     };
     // First touch: once the customer has signed in on a QR scan, that scan's partner is the one credited, whichever
     // QR code this tab opened with. Otherwise this tab's QR code's partner, as before.
@@ -134,7 +162,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
   }, []);
   /** The referral for a PAN / details request, or null (with the error shown) when the typed number isn't valid. */
   const referralBody = () => {
-    if (referralHidden || !referral) return {};
+    if (embedded || referralHidden || !referral) return {};
     if (referralLocked) return { referral: qrReferralBody(referral) };
     if (!isReferralMobile(referral)) {
       setError({ code: "REFERRAL_INVALID", key: "referral.invalid", actions: ["retry"] });
@@ -154,6 +182,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
   const run = async (step: Phase, save?: () => Promise<unknown>, fetchReport = true) => {
     setError(null);
     let failedOnSave = false;
+    let failed = false;
     try {
       if (save) {
         setPhase(step);
@@ -166,15 +195,23 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
         await postReport();
       }
     } catch (requestError) {
+      failed = true;
       showError(requestError);
     }
     try {
       const { data } = await api.get<Workflow>("/workflow");
       setWorkflow(data);
-      if (data.stage === "DASHBOARD") return onComplete(); // keep the spinner while navigating
+      // Done: a report, or "no credit history" confirmed. A failed fetch on the dashboard (stage DASHBOARD already,
+      // from an earlier report) stays here with its options, unless the report was saved after all (e.g. a timeout).
+      if (data.stage === "DASHBOARD" && (!failed || data.reportStatus === "CURRENT")) return onComplete(); // keep the spinner while navigating
       if (!failedOnSave) setView("main");
     } catch {
-      /* keep the current step */
+      // Saved, but the workflow couldn't be read: the report step comes next either way, so show its options
+      // rather than the name form again without its button.
+      if (save && !failedOnSave) {
+        setWorkflow((current) => (current.stage === "PROFILE" ? { ...current, stage: "REPORT" } : current));
+        setView("main");
+      }
     }
     setPhase(null);
   };
@@ -193,7 +230,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
 
   // A merchant's number is private: the locked field shows their name instead.
   const showName = referralLocked && !qrMobile && referrerName !== "";
-  const referralField = referralHidden ? null : (
+  const referralField = referralHidden || embedded ? null : (
     <div>
       <label htmlFor="referral" className={labelClass}>
         {t("referral.label")} <span className="font-normal text-[#71867a]">{t("optional")}</span>
@@ -210,10 +247,9 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
           id="referral"
           inputMode="numeric"
           autoComplete="off"
-          maxLength={showName ? undefined : 10}
           value={showName ? referrerName : referralLocked ? qrMobile : referral}
           readOnly={referralLocked}
-          onChange={(e) => setReferral(e.target.value.replace(/\D/g, ""))}
+          onChange={(e) => setReferral(mobileDigits(e.target.value).slice(0, 10))}
           placeholder={t("referral.placeholder")}
           aria-describedby="referral-help"
           className="h-full min-w-0 flex-1 bg-transparent px-3 text-xs font-semibold outline-none placeholder:font-normal dark:text-white"
@@ -246,7 +282,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
 
   const submitAltMobile = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const mobile = String(new FormData(event.currentTarget).get("altMobile") ?? "").replace(/\D/g, "");
+    const mobile = mobileDigits(String(new FormData(event.currentTarget).get("altMobile") ?? ""));
     if (!/^[6-9]\d{9}$/.test(mobile)) return setError({ code: "", key: "altMobile.invalid", actions: [] });
     void sendAltOtp(mobile);
   };
@@ -257,6 +293,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
     void run("altMobile", async () => {
       try {
         await api.post("/credit/bureau-mobile/verify", { transactionId: alt.transactionId, otp });
+        setAlt({ mobile: "" }); // used: "another number" starts from the number step next time
       } catch (requestError) {
         // Lockout or a dead OTP: start the number step again.
         const code = apiErrorCode(requestError);
@@ -269,7 +306,8 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
   const confirmNoHistory = () => void run("noHistory", () => api.post("/credit/no-history"), false);
 
   const showPan = workflow.stage === "PROFILE" && view === "main";
-  const showReportActions = workflow.stage === "REPORT" && view === "main";
+  // Also on the dashboard (embedded), where the stage is DASHBOARD already.
+  const showReportActions = workflow.stage !== "PROFILE" && view === "main";
   const header = busy
     ? { icon: LoaderCircle, title: t(PHASE_TITLES[phase]), text: phase === "report" ? t("reportWait") : "" }
     : view === "details"
@@ -282,6 +320,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
 
   return (
     <div>
+      {!embedded && (<>
       <span className="mb-4 grid size-11 place-items-center rounded-xl bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
         <header.icon className={`size-5 ${busy ? "animate-spin" : ""}`} />
       </span>
@@ -304,8 +343,9 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
           />
         </p>
       )}
+      </>)}
 
-      {error && !busy && (
+      {error && (error.key || error.cause != null) && !busy && (
         <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
           <CircleAlert className="mt-0.5 size-4 shrink-0" />
           <span>{error.key ? t(error.key) : errorText(error.cause)}</span>
@@ -315,7 +355,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
       {busy && (
         <div className="mt-6 flex items-center gap-3 text-xs text-[#5d7367] dark:text-[#8ba295]">
           <LoaderCircle className="size-5 animate-spin text-emerald-600" />
-          <span>{t("pleaseWait")}</span>
+          <span>{embedded && header.text ? header.text : t("pleaseWait")}</span>
         </div>
       )}
 
@@ -337,6 +377,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
           <label htmlFor="pan" className={`mt-4 block ${labelClass}`}>
             {t("pan.label")} <span className="font-normal text-[#71867a]">{t("optional")}</span>
           </label>
+          {/* A PAN on file is kept when this is left blank (e.g. only the name is corrected): GET /workflow panLast4. */}
           <input
             id="pan"
             name="pan"
@@ -346,9 +387,19 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
             autoComplete="off"
             defaultValue={draft.pan ?? ""}
             onInput={(e) => (e.currentTarget.value = e.currentTarget.value.toUpperCase())}
-            placeholder="ABCDE1234F"
+            placeholder={workflow.panLast4 ? `••••••${workflow.panLast4}` : "ABCDE1234F"}
+            aria-describedby={workflow.panLast4 ? "pan-kept" : undefined}
             className={`${inputClass} px-4 font-mono text-sm uppercase tracking-wider`}
           />
+          {workflow.panLast4 && (
+            <>
+              <p id="pan-kept" className="mt-1 text-[11px] text-[#71867a] dark:text-[#8ba295]">{t("pan.kept", { last4: workflow.panLast4 })}</p>
+              <label className="mt-2 flex items-center gap-2 text-[11px] text-[#35483d] dark:text-[#a0b8ab]">
+                <input type="checkbox" name="removePan" value="true" className="size-3.5 accent-emerald-600" />
+                {t("pan.remove")}
+              </label>
+            </>
+          )}
           {referralField && <div className="mt-4">{referralField}</div>}
           {view === "details" ? (
             <>
@@ -368,7 +419,7 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
           )}
           {error?.actions.includes("relogin") && (
             <button type="button" onClick={restartLogin} className={`mt-3 ${secondaryButton}`}>
-              {t("pan.reloginOther")}
+              {SESSION_CODES.has(error.code) ? t("report.relogin") : t("pan.reloginOther")}
             </button>
           )}
         </form>
@@ -421,7 +472,6 @@ export function OnboardingFlow({ initial, onComplete }: { initial: Workflow; onC
                   name="altMobile"
                   inputMode="numeric"
                   autoComplete="tel"
-                  maxLength={10}
                   defaultValue={alt.mobile}
                   placeholder={t("altMobile.placeholder")}
                   className="h-full min-w-0 flex-1 bg-transparent px-3 text-xs font-semibold outline-none dark:text-white"

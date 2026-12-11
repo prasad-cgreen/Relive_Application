@@ -333,7 +333,7 @@ export async function resolveReferral(userId: string, input: z.infer<typeof refe
   let mobile: string;
   if ("agentId" in input) {
     const qrAgent = await production.agent.findFirst({ where: { id: input.agentId, active: true }, select: { mobileEncrypted: true } });
-    if (!qrAgent) throw new HttpError(422, "REFERRAL_NOT_FOUND", "This QR code is no longer active. Enter a referrer's number, or leave the field blank");
+    if (!qrAgent) throw new HttpError(422, "REFERRAL_QR_INACTIVE", "This QR code is no longer active. Enter a referrer's number, or leave the field blank");
     mobile = decrypt(qrAgent.mobileEncrypted);
   } else {
     mobile = input.mobile;

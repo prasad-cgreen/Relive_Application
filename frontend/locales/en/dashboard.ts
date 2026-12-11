@@ -57,8 +57,6 @@ const dashboard = {
       payOnTimeText: "Your payment history is the biggest factor in your score.",
       checkBackTitle: "Check back in 6 months",
       checkBackText: "Bureaus usually generate a score after about 6 months of activity.",
-      checking: "Checking…",
-      checkAgain: "Check the bureaus again",
     },
     stats: {
       outstanding: "Outstanding",

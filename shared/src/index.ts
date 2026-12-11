@@ -1,8 +1,14 @@
 import { z } from "zod";
 
+/** Digits of an Indian mobile as typed or pasted: "+91 98765 43210" and "09876543210" -> "9876543210". */
+export function mobileDigits(value: string) {
+  const digits = value.replace(/\D/g, "");
+  return digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits.length === 11 && digits.startsWith("0") ? digits.slice(1) : digits;
+}
+
 export const mobileSchema = z
   .string()
-  .transform((value) => value.replace(/\D/g, ""))
+  .transform(mobileDigits)
   .refine((value) => /^[6-9]\d{9}$/.test(value), "Enter a valid mobile number");
 
 export const requestOtpSchema = z.object({
@@ -93,12 +99,8 @@ export function agentCsvRows(text: string) {
   const header = lines[0] ?? [];
   const mobileAt = header.findIndex((cell) => /mobile|phone|number/i.test(cell));
   const nameAt = mobileAt >= 0 ? Math.max(0, header.findIndex((cell) => /name/i.test(cell))) : 0;
-  const mobile = (value: string) => {
-    const digits = value.replace(/\D/g, "");
-    return digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits.length === 11 && digits.startsWith("0") ? digits.slice(1) : digits;
-  };
   return lines
-    .map((cells, index) => ({ row: index + 1, name: cells[nameAt] ?? "", mobile: mobile(cells[mobileAt >= 0 ? mobileAt : 1] ?? "") }))
+    .map((cells, index) => ({ row: index + 1, name: cells[nameAt] ?? "", mobile: mobileDigits(cells[mobileAt >= 0 ? mobileAt : 1] ?? "") }))
     .slice(mobileAt >= 0 ? 1 : 0)
     .filter((row) => row.name || row.mobile);
 }
@@ -123,10 +125,12 @@ export const kycSchema = z.object({ pan: panSchema, referral: referralSchema.opt
 
 /**
  * Signup step 2: first name, last name (blank for a single-name PAN) and PAN (optional), sent to the bureaus as typed
- * (no NSDL lookup). A blank or missing PAN becomes undefined: the bureaus are then asked on name + mobile only.
+ * (no NSDL lookup). A blank or missing PAN becomes undefined: a PAN typed earlier is then kept, unless removePan
+ * (the form's "continue without a PAN" box, "true"); with none the bureaus are asked on name + mobile only.
  */
 export const panProfileSchema = manualProfileSchema.pick({ referral: true, firstName: true, lastName: true }).extend({
   pan: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), panSchema.optional()),
+  removePan: z.union([z.boolean(), z.literal("true")]).optional().transform((value) => value === true || value === "true"),
 });
 
 export const reportRequestSchema = z.object({ idempotencyKey: z.string().uuid() });

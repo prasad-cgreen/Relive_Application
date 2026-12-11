@@ -20,7 +20,7 @@ import { decrypt, encrypt, hashMobile, hashOtp, hashPan, hashToken, newToken, sa
 import { HttpError, ProviderError } from "./lib/errors.js";
 import { stepForStage, trackJourney, writeAudit } from "./services/audit.js";
 import { maskPanPhone, panPhoneMatches, providers, type BureauInput, type MockScenario } from "./services/providers.js";
-import { getWorkflow } from "./services/workflow.js";
+import { getWorkflow, lastReportRefusal } from "./services/workflow.js";
 import {
   agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
   scanAreas, setVisitLocation,
@@ -420,7 +420,7 @@ app.get("/api/v1/referral/agents/:id", requireAuth, async (req, res) => {
   const agent = id.success
     ? await production.agent.findFirst({ where: { id: id.data, active: true }, select: { kind: true, name: true, mobileEncrypted: true } })
     : null;
-  if (!agent) throw new HttpError(404, "REFERRAL_NOT_FOUND", "This QR code is no longer active. Enter a referrer's number, or leave the field blank");
+  if (!agent) throw new HttpError(404, "REFERRAL_QR_INACTIVE", "This QR code is no longer active. Enter a referrer's number, or leave the field blank");
   res.json(publicPartner(agent));
 });
 
@@ -495,7 +495,7 @@ app.post("/api/v1/profile/manual", requireAuth, sensitiveLimiter, async (req, re
 // the name and the OTP-verified mobile, and a report naming a different PAN is never shown (POST /credit/report).
 app.post("/api/v1/profile/pan", requireAuth, sensitiveLimiter, async (req, res) => {
   const userId = userContext(req);
-  const { referral: referralInput, pan, ...name } = panProfileSchema.parse(req.body);
+  const { referral: referralInput, pan, removePan, ...name } = panProfileSchema.parse(req.body);
   const verified = await production.userProfile.findFirst({ where: { userId, source: "NSDL", verified: true }, select: { id: true } });
   if (verified) {
     throw new HttpError(409, "PROFILE_VERIFIED", "Your name and date of birth are already verified from your PAN, so they can't be changed here");
@@ -508,14 +508,19 @@ app.post("/api/v1/profile/pan", requireAuth, sensitiveLimiter, async (req, res) 
       throw new HttpError(409, "PAN_ALREADY_LINKED", `This PAN is already registered with another mobile number. Log in with that number, or call customer care on ${SUPPORT_PHONE}`);
     }
   }
-  const profile = { ...name, source: "MANUAL_UNVERIFIED" as const, verified: false };
-  await production.$transaction([
-    production.userProfile.upsert({ where: { userId }, create: { userId, ...profile, email: "" }, update: profile }),
-    pan && panHash
-      ? production.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), panEncrypted: encrypt(pan), status: "UNVERIFIED" } })
-      // No PAN this time: a PAN typed earlier is no longer sent to the bureaus (row kept for the audit trail).
-      : production.kycVerification.updateMany({ where: { userId, status: "UNVERIFIED", panEncrypted: { not: null } }, data: { panEncrypted: null } }),
-  ]);
+  // The form no longer asks for a date of birth: one typed on the old form is cleared, so it can't refuse a report
+  // with nothing on screen to correct it.
+  const profile = { ...name, dateOfBirth: null, source: "MANUAL_UNVERIFIED" as const, verified: false };
+  await production.$transaction(async (tx) => {
+    await tx.userProfile.upsert({ where: { userId }, create: { userId, ...profile, email: "" }, update: profile });
+    if (pan && panHash) {
+      await tx.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), panEncrypted: encrypt(pan), status: "UNVERIFIED" } });
+    } else if (removePan) {
+      // Asked to go on without a PAN: the one typed earlier is no longer sent to the bureaus (row kept for the audit
+      // trail). PAN left blank without that: the one on file is kept, e.g. when only the name is corrected.
+      await tx.kycVerification.updateMany({ where: { userId, status: "UNVERIFIED", panEncrypted: { not: null } }, data: { panEncrypted: null } });
+    }
+  });
   const panLast4 = pan?.slice(-4) ?? null;
   await trackJourney({
     userRef: userId, eventType: "DETAILS_SAVED", step: "REPORT", outcome: "SUCCESS", requestId: req.requestId,
@@ -729,11 +734,12 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
       const typedPanOnly = !verifiedKyc && Boolean(typedKyc);
       const mobileListed = !typedPanOnly || reportListsMobile(identity, mobile);
       if (typedPanOnly ? verdict === "MISMATCH" || !mobileListed : verdict !== "MATCH") {
+        const refusal = typedPanOnly ? (verdict === "MISMATCH" ? "REPORT_PAN_MISMATCH" : "REPORT_MOBILE_NOT_LISTED") : "REPORT_IDENTITY_MISMATCH";
         // Not saved, and wiped from the billed call's record too (api_transactions.raw_response): it may be
-        // someone else's credit report.
+        // someone else's credit report. Why it was refused stays there (error_code): GET /workflow shows it again.
         await production.apiTransaction.updateMany({
           where: { userId, idempotencyKey, operation: `CREDIT_REPORT_${pull.bureau}`, status: "SUCCESS" },
-          data: { rawResponse: { purged: "identity mismatch" } },
+          data: { rawResponse: { purged: "identity mismatch" }, errorCode: refusal },
         });
         await trackJourney({
           userRef: userId, eventType: "REPORT_IDENTITY_MISMATCH", step: "REPORT", outcome: mobileListed ? verdict : "MOBILE_NOT_LISTED",
@@ -741,11 +747,11 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
           metadata: { bureau: pull.bureau, panVerified: Boolean(verifiedKyc), panTyped: typedPanOnly, mobileLast4: mobile.slice(-4), usingAlternateMobile: Boolean(user.bureauMobileEncrypted) },
           increment: ["reportAttempts"],
         });
-        if (typedPanOnly && verdict === "MISMATCH") {
+        if (refusal === "REPORT_PAN_MISMATCH") {
           throw new HttpError(422, "REPORT_PAN_MISMATCH",
             "The credit report we found doesn't match the PAN you entered, so we can't show it. Check your PAN and name, and try again", false);
         }
-        if (typedPanOnly) {
+        if (refusal === "REPORT_MOBILE_NOT_LISTED") {
           throw new HttpError(422, "REPORT_MOBILE_NOT_LISTED",
             "The credit report we found doesn't list this mobile number, so we can't show it. Use the number registered with your bank or lender, or check your name and PAN", false);
         }
@@ -812,12 +818,18 @@ app.post("/api/v1/credit/bureau-mobile/request-otp", requireAuth, authLimiter, a
   if (hashMobile(mobile) === user.mobileHash) {
     throw new HttpError(400, "SAME_MOBILE", "That's the number you logged in with. Enter the other number registered with your bank or lender");
   }
-  // Only on the way to a first report, and never another Relive customer's login number: their report is theirs.
-  const [current, owner] = await Promise.all([
+  // Only after a fetch that found nothing (or was refused), or from "no credit history": each OTP is a billed SMS to a
+  // number nobody has proved yet. Never another Relive customer's login number: their report is theirs.
+  const [current, refusal, noRecord, owner] = await Promise.all([
     production.creditReport.findFirst({ where: { userId, status: "CURRENT", expiresAt: { gt: new Date() } }, select: { id: true } }),
+    lastReportRefusal(userId),
+    production.creditReport.findFirst({ where: { userId, status: "NO_RECORD" }, select: { id: true } }),
     production.user.findUnique({ where: { mobileHash: hashMobile(mobile) }, select: { id: true } }),
   ]);
   if (current) throw new HttpError(409, "ALT_MOBILE_NOT_ALLOWED", "Your credit report is already here, so there's no need to add another number");
+  if (!refusal && !noRecord) {
+    throw new HttpError(409, "ALT_MOBILE_NOT_ALLOWED", "Fetch your credit report first: another number is only needed when the bureaus can't find you with this one");
+  }
   if (owner) throw new HttpError(409, "ALT_MOBILE_NOT_ALLOWED", "This number is registered with another Relive account, so it can't be used here. Log in with it instead");
   res.status(201).json(await issueOtp(req, user, mobile, "BUREAU_MOBILE"));
 });
@@ -838,12 +850,8 @@ app.post("/api/v1/credit/bureau-mobile/verify", requireAuth, authLimiter, async 
 
 app.post("/api/v1/credit/no-history", requireAuth, sensitiveLimiter, async (req, res) => {
   const userId = userContext(req);
-  const since = new Date(Date.now() - DAY_MS);
-  const [experian, crif] = await Promise.all(["CREDIT_REPORT_EXPERIAN", "CREDIT_REPORT_CRIF"].map((operation) =>
-    // Only the status: the row also carries the provider's whole answer (raw_response), which this does not need.
-    production.apiTransaction.findFirst({ where: { userId, operation, createdAt: { gt: since } }, orderBy: { createdAt: "desc" }, select: { status: true } })));
   // Only allowed right after both bureaus said "no record" (not after an outage).
-  if (experian?.status !== "BUSINESS_FAILURE" || crif?.status !== "BUSINESS_FAILURE") {
+  if ((await lastReportRefusal(userId)) !== "NO_CREDIT_RECORD") {
     throw new HttpError(409, "NO_RECORD_UNCONFIRMED", "Please fetch your credit report first", false);
   }
   const existing = await production.creditReport.findFirst({ where: { userId } });

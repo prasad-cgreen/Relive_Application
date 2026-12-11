@@ -56,8 +56,6 @@ const dashboard: Translation<typeof en> = {
       payOnTimeText: "आपका स्कोर सबसे ज़्यादा इसी पर टिका है कि आप समय पर पेमेंट करते हैं या नहीं।",
       checkBackTitle: "6 महीने बाद फिर देखें",
       checkBackText: "क्रेडिट ब्यूरो आम तौर पर लगभग 6 महीने के लेन-देन के बाद स्कोर बनाते हैं।",
-      checking: "जाँच हो रही है…",
-      checkAgain: "क्रेडिट ब्यूरो में फिर से देखें",
     },
     stats: {
       outstanding: "बाकी रकम",

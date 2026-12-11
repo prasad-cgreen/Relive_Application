@@ -48,6 +48,7 @@ const errors = {
     PROVIDER_UNAVAILABLE: "The service is temporarily unavailable. Please try again in a few minutes",
     RATE_LIMITED: "Too many attempts from your network. Please wait a few minutes and try again",
     REFERRAL_NOT_FOUND: "We couldn't find this referral. Check the number, or leave the field blank",
+    REFERRAL_QR_INACTIVE: "This QR code is no longer active. Enter a referrer's number, or leave the field blank",
     REFERRAL_SELF: "You can't use your own mobile number as a referral code",
     REPORT_ATTEMPT_LIMIT: "You've reached today's limit for fetching your credit report. Please try again tomorrow",
     REPORT_IDENTITY_MISMATCH: "The credit report we received doesn't match your details, so we can't show it. Check your date of birth, or use the number registered with your bank",
