@@ -779,8 +779,8 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
       },
       increment: ["reportAttempts"], set: { status: "COMPLETED", bureau: pull.bureau },
     });
+    if (firstDashboard) notifyOnboarded(req, userId); // before the reply: if building it fails, the retry finds a report and never emails
     res.json(await getWorkflow(userId));
-    if (firstDashboard) notifyOnboarded(req, userId);
   } finally {
     reportsInFlight.delete(userId);
   }
@@ -864,9 +864,9 @@ app.post("/api/v1/credit/no-history", requireAuth, sensitiveLimiter, async (req,
       userRef: userId, eventType: "NO_CREDIT_HISTORY_CONFIRMED", step: "DASHBOARD", outcome: "SUCCESS", requestId: req.requestId,
       set: { status: "NO_CREDIT_HISTORY" },
     });
+    notifyOnboarded(req, userId);
   }
   res.json(await getWorkflow(userId));
-  if (!existing) notifyOnboarded(req, userId);
 });
 
 // The bureau's own PDF of the latest report, as a file. Served from our stored copy: the bureau's link is
