@@ -81,8 +81,17 @@ const schema = z.object({
       if (value[service] === "mock") ctx.addIssue({ code: "custom", path: [service], message: `${service}=mock cannot run in production` });
     }
     if (!value.TURNSTILE_SECRET_KEY) ctx.addIssue({ code: "custom", path: ["TURNSTILE_SECRET_KEY"], message: "Set TURNSTILE_SECRET_KEY in production" });
-    for (const key of ["SESSION_SECRET", "OTP_PEPPER", "DATA_ENCRYPTION_KEY"] as const) {
-      if (/change-me|replace-with/.test(value[key])) ctx.addIssue({ code: "custom", path: [key], message: `Set a real ${key} in production` });
+    // OTP_PEPPER only protects 5-minute OTPs: safe to replace any time, so the .env.example placeholder is refused.
+    if (/change-me|replace-with/.test(value.OTP_PEPPER)) {
+      ctx.addIssue({ code: "custom", path: ["OTP_PEPPER"], message: "Set a real OTP_PEPPER in production (any long random value, e.g. openssl rand -hex 32)" });
+    }
+    // SESSION_SECRET keys every stored mobile/PAN hash (users, agents, kyc) and DATA_ENCRYPTION_KEY every encrypted
+    // value: a new one makes existing accounts unfindable or their data unreadable. Unset (the built-in change-me
+    // default) is refused; the .env.example placeholder is only warned about, since the live server was set up with it.
+    // ponytail: placeholder tolerated until a re-key migration (rehash mobile_hash/pan_hash, re-encrypt, end sessions).
+    for (const key of ["SESSION_SECRET", "DATA_ENCRYPTION_KEY"] as const) {
+      if (value[key].includes("change-me")) ctx.addIssue({ code: "custom", path: [key], message: `Set a real ${key} in production` });
+      else if (value[key].includes("replace-with")) console.warn(`WARNING: ${key} is still the .env.example placeholder. Do NOT just change it: existing data depends on it (needs a re-key migration).`);
     }
   }
 });
