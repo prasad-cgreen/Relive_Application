@@ -332,7 +332,8 @@ export default function AgentsAdminPage() {
                     <tbody className="divide-y divide-[#eef3f0] dark:divide-[#16291e]">
                       {shown.map((agent) => (
                         <tr key={agent.id} className="transition hover:bg-[#f9fbfa] dark:hover:bg-[#0f2017]">
-                          <td className="py-3 pl-5 pr-3"><AgentName agent={agent} /></td>
+                          {/* Capped, or a long merchant name widens the table past its card ("…", full name on hover). */}
+                          <td className="py-3 pl-5 pr-3"><div className="max-w-xs"><AgentName agent={agent} /></div></td>
                           <td className="whitespace-nowrap px-3 py-3 tabular-nums">
                             {formatMobile(agent.mobile)}
                             {agent.kind === "MERCHANT" && <ContactLine agent={agent} />}
@@ -434,7 +435,7 @@ function AgentName({ agent }: { agent: Agent }) {
         {initials(agent.name)}
       </span>
       <div className="min-w-0">
-        <p className={`truncate font-medium ${agent.active ? "" : "text-[#5d7367] dark:text-[#8ba295]"}`}>{agent.name}</p>
+        <p className={`truncate font-medium ${agent.active ? "" : "text-[#5d7367] dark:text-[#8ba295]"}`} title={agent.name}>{agent.name}</p>
         <p className="text-xs text-[#8aa094] dark:text-[#688274]">
           <span className={agent.kind === "MERCHANT" ? "font-medium text-sky-700 dark:text-sky-400" : ""}>{KIND_LABEL[agent.kind]}</span>
           {agent.archivedAt ? ` · Archived ${added(agent.archivedAt)}` : ` · Added ${added(agent.createdAt)}`}
