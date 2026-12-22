@@ -1,0 +1,78 @@
+<!doctype html>
+<!--
+  "Copy details" page, linked from the team emails (backend/src/services/lead-email.ts shareLinks). Email clients run
+  no scripts, so the email links here with its plain text in the # part, which browsers never send to a server.
+  A static file on purpose: no app layout, so no analytics tag sees the page. The text is shown with textContent only
+  (never as HTML) and dropped from the address bar and history as soon as the page opens.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Copy details · Relive</title>
+<link rel="icon" href="/relive-symbol.svg">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 12px; background: #f4f7f2; color: #183b2f;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 600px; margin: 0 auto; background: #fff; border: 1px solid #d5e3c8; border-radius: 12px; overflow: hidden; }
+  header { display: flex; justify-content: space-between; align-items: center; background: #163e2d; padding: 18px 24px; color: #fff; }
+  header strong { font-size: 22px; letter-spacing: -0.5px; }
+  header span { font-size: 12px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #b9d6a8; }
+  section { padding: 22px 24px; }
+  pre { margin: 0 0 18px; padding: 16px 18px; background: #edf3e6; border: 1px solid #d5e3c8; border-radius: 8px;
+    font-family: inherit; font-size: 14px; line-height: 22px; white-space: pre-wrap; word-break: break-word; max-height: 60vh; overflow: auto; }
+  button { width: 100%; padding: 14px 22px; border: 1px solid #216b49; border-radius: 8px; background: #216b49; color: #fff;
+    font-family: inherit; font-size: 16px; line-height: 20px; font-weight: 700; cursor: pointer; }
+  button:not(.done):hover { background: #1b5a3d; }
+  button.done { background: #fff; color: #216b49; }
+  p { margin: 12px 0 0; font-size: 13px; line-height: 20px; color: #7d8f84; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header><strong>re·live</strong><span>Copy details</span></header>
+  <section>
+    <pre id="text">Nothing to copy. Open this page from the Copy details button in a Relive email.</pre>
+    <button id="copy" type="button" hidden>Copy to clipboard</button>
+    <p>This contains personal data. Share it only with people who need it.</p>
+  </section>
+</main>
+<script>
+  (function () {
+    var text = "";
+    try { text = decodeURIComponent(location.hash.slice(1)); } catch (e) { text = ""; }
+    if (!text) return;
+    history.replaceState(null, "", location.pathname); // keep the details out of the address bar and history
+    var pre = document.getElementById("text");
+    var button = document.getElementById("copy");
+    pre.textContent = text;
+    button.hidden = false;
+
+    function copied() { button.textContent = "✓ Copied"; button.className = "done"; }
+    function fallback() { // older browsers, or a page served over plain http
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(area);
+      if (ok) copied(); else button.textContent = "Select the text above and copy it";
+    }
+    function copy() {
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(copied, fallback);
+      else fallback();
+    }
+    button.addEventListener("click", copy);
+    // Chrome and Edge allow copying straight away, so one click in the email is enough there; other browsers need the button.
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(copied, function () {});
+  })();
+</script>
+</body>
+</html>

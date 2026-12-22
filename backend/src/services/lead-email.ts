@@ -58,27 +58,33 @@ export async function emailLead(supportRequestId: string) {
     from: `Relive leads <${sender}>`,
     to: env.LEADS_EMAIL,
     replyTo: l.email || undefined,
-    subject: `New lead: ${l.name || "Not given"}, ${l.topic}`,
-    text: [
-      "A Relive user asked for help.",
-      "",
-      `Name: ${l.name || "Not given"}`,
-      `Mobile: ${l.mobile}`,
-      `Email: ${l.email || "Not given"}`,
-      "",
-      `Help with: ${l.topic}`,
-      `Account: ${l.account}`,
-      `Best time to call: ${l.time}`,
-      `Language: ${l.language}`,
-      "",
-      "Question:",
-      l.question,
-      "",
-      `Reference: ${l.ref} (submitted ${l.submitted} IST)`,
-    ].join("\n"),
+    subject: leadSubject(l),
+    text: leadText(l),
     html: leadHtml(l),
   });
 }
+
+const leadSubject = (l: Lead) => `New lead: ${l.name || "Not given"}, ${l.topic}`;
+
+/** The plain-text body: the email's text part, and what Copy details / Forward / WhatsApp share. */
+export const leadText = (l: Lead) =>
+  [
+    "A Relive user asked for help.",
+    "",
+    `Name: ${l.name || "Not given"}`,
+    `Mobile: ${l.mobile}`,
+    `Email: ${l.email || "Not given"}`,
+    "",
+    `Help with: ${l.topic}`,
+    `Account: ${l.account}`,
+    `Best time to call: ${l.time}`,
+    `Language: ${l.language}`,
+    "",
+    "Question:",
+    l.question,
+    "",
+    `Reference: ${l.ref} (submitted ${l.submitted} IST)`,
+  ].join("\n");
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -92,6 +98,27 @@ export const row = (label: string, value: string) =>
 export const button = (href: string, label: string, primary: boolean) =>
   `<a href="${esc(href)}" style="display:inline-block;margin:0 8px 10px 0;padding:12px 22px;border:1px solid #216b49;border-radius:8px;` +
   `background:${primary ? "#216b49" : "#ffffff"};color:${primary ? "#ffffff" : "#216b49"};font-size:15px;line-height:20px;font-weight:700;text-decoration:none">${esc(label)}</a>`;
+
+// The customer site (first FRONTEND_ORIGIN, without "admin."), which serves the static "Copy details" page.
+const site = (env.FRONTEND_ORIGIN.split(",")[0]?.trim() || "https://relive.co.in").replace("://admin.", "://").replace(/\/+$/, "");
+
+/** The three "Share these details" links, each carrying the email's plain-text body. */
+export const shareLinks = (subject: string, text: string) => ({
+  // Email clients run no scripts, so the copying happens on the site's static copy.html (no analytics tag). The text goes
+  // in the link's # part, which browsers never send to a server, and the page drops it from the address bar on opening.
+  copy: `${site}/copy.html#${encodeURIComponent(text)}`,
+  forward: `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text.replace(/\r?\n/g, "\r\n"))}`,
+  whatsapp: `https://wa.me/?text=${encodeURIComponent(text)}`,
+});
+
+/** The "Share these details" row: Copy details, Forward and WhatsApp, under the email's details. */
+export const shareRow = (subject: string, text: string) => {
+  const links = shareLinks(subject, text);
+  return `<tr><td style="padding:18px 28px 18px">
+  <p style="margin:0 0 10px;font-size:12px;line-height:18px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#4f6358">Share these details</p>
+  ${button(links.copy, "Copy details", false)}${button(links.forward, "Forward", false)}${button(links.whatsapp, "WhatsApp", false)}
+</td></tr>`;
+};
 
 /** The HTML body of the lead email. Every user-supplied value goes through esc(). */
 export function leadHtml(l: Lead) {
@@ -127,10 +154,11 @@ export function leadHtml(l: Lead) {
     ${row("Preferred language", l.language)}
   </table>
 </td></tr>
-<tr><td style="padding:18px 28px 28px">
+<tr><td style="padding:18px 28px 10px">
   <p style="margin:0 0 8px;font-size:12px;line-height:18px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#4f6358">Their question</p>
   <div style="background:#edf3e6;border:1px solid #d5e3c8;border-left:4px solid #216b49;border-radius:8px;padding:16px 18px;font-size:15px;line-height:23px;color:#183b2f;word-break:break-word">${esc(l.question).replace(/\r?\n/g, "<br>")}</div>
 </td></tr>
+${shareRow(leadSubject(l), leadText(l))}
 <tr><td style="background:#edf3e6;border-top:1px solid #d5e3c8;border-radius:0 0 12px 12px;padding:18px 28px;font-size:13px;line-height:20px;color:#4f6358">
   Reference <strong style="color:#183b2f;letter-spacing:0.5px">${esc(l.ref)}</strong><br>
   Reply to this email to answer the customer directly.<br>

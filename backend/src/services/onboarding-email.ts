@@ -3,7 +3,7 @@ import { production } from "../database/clients.js";
 import { decrypt } from "../lib/crypto.js";
 import type { NormalizedReport } from "./bureau.js";
 import { scoreBandLabel } from "./credit-score.js";
-import { button, esc, FONT, row, sender, TABLE, transport } from "./lead-email.js";
+import { button, esc, FONT, row, sender, shareRow, TABLE, transport } from "./lead-email.js";
 
 type Onboarded = {
   ref: string;
@@ -93,24 +93,30 @@ export async function emailOnboarded(userId: string) {
     from: `Relive onboarding <${sender}>`,
     to: env.LEADS_EMAIL,
     replyTo: o.email || undefined,
-    subject: `New customer onboarded: ${o.name || "Name not given"}, ${o.result}`,
-    text: [
-      "A new customer finished onboarding. Their dashboard is ready.",
-      "",
-      `Name: ${o.name || "Not given"}`,
-      `Mobile: ${o.mobile}`,
-      `Email: ${o.email || "Not given"}`,
-      `Result: ${o.result}`,
-      "",
-      ...o.details.map(([label, value]) => `${label}: ${value}`),
-      ...(o.customerText ? ["", "In their own words:", o.customerText] : []),
-      "",
-      `Signed up: ${o.signedUp} IST`,
-      `Reference: ${o.ref} (dashboard ready ${o.onboarded} IST)`,
-    ].join("\n"),
+    subject: onboardedSubject(o),
+    text: onboardedText(o),
     html: onboardedHtml(o),
   });
 }
+
+const onboardedSubject = (o: Onboarded) => `New customer onboarded: ${o.name || "Name not given"}, ${o.result}`;
+
+/** The plain-text body: the email's text part, and what Copy details / Forward / WhatsApp share. */
+export const onboardedText = (o: Onboarded) =>
+  [
+    "A new customer finished onboarding. Their dashboard is ready.",
+    "",
+    `Name: ${o.name || "Not given"}`,
+    `Mobile: ${o.mobile}`,
+    `Email: ${o.email || "Not given"}`,
+    `Result: ${o.result}`,
+    "",
+    ...o.details.map(([label, value]) => `${label}: ${value}`),
+    ...(o.customerText ? ["", "In their own words:", o.customerText] : []),
+    "",
+    `Signed up: ${o.signedUp} IST`,
+    `Reference: ${o.ref} (dashboard ready ${o.onboarded} IST)`,
+  ].join("\n");
 
 /** The HTML body, in the same layout as the "Get help" lead email. Every user-supplied value goes through esc(). */
 export function onboardedHtml(o: Onboarded) {
@@ -148,7 +154,7 @@ ${o.customerText ? `<tr><td style="padding:18px 28px 10px">
   <p style="margin:0 0 8px;font-size:12px;line-height:18px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#4f6358">In their own words</p>
   <div style="background:#edf3e6;border:1px solid #d5e3c8;border-left:4px solid #216b49;border-radius:8px;padding:16px 18px;font-size:15px;line-height:23px;color:#183b2f;word-break:break-word">${esc(o.customerText).replace(/\r?\n/g, "<br>")}</div>
 </td></tr>` : ""}
-<tr><td style="padding:18px 28px 0"></td></tr>
+${shareRow(onboardedSubject(o), onboardedText(o))}
 <tr><td style="background:#edf3e6;border-top:1px solid #d5e3c8;border-radius:0 0 12px 12px;padding:18px 28px;font-size:13px;line-height:20px;color:#4f6358">
   Reference <strong style="color:#183b2f;letter-spacing:0.5px">${esc(o.ref)}</strong><br>
   ${o.email ? "Reply to this email to write to the customer directly." : "They gave no email address: call them on the number above."}<br>
