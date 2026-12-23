@@ -21,8 +21,9 @@ import { HttpError, ProviderError } from "./lib/errors.js";
 import { stepForStage, trackJourney, writeAudit } from "./services/audit.js";
 import { maskPanPhone, panPhoneMatches, providers, type BureauInput, type MockScenario } from "./services/providers.js";
 import { getWorkflow, lastReportRefusal } from "./services/workflow.js";
+import { placeName } from "./services/geocode.js";
 import {
-  agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
+  agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, partnerActivity, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
   scanAreas, setVisitLocation,
   resolveReferral, saveAgent, saveReferral, setPublicPhone,
 } from "./services/referral.js";
@@ -1009,12 +1010,18 @@ app.get("/api/v1/admin/agents/:id/qr", requireAdmin, async (req, res) => {
 });
 
 // One partner's numbers: totals, each QR code and their latest customers (masked), as the merchant sees them, plus
-// (staff only) each customer's loan category and where their scans happen.
+// (staff only) each customer's loan category or why they have no report, where their scans happen and activity by day.
 app.get("/api/v1/admin/agents/:id/performance", requireAdmin, async (req, res) => {
   const id = agentId.parse(req.params.id);
   if (!(await production.agent.findUnique({ where: { id }, select: { id: true } }))) throw new HttpError(404, "AGENT_NOT_FOUND", "This agent no longer exists");
-  const [performance, areas] = await Promise.all([partnerPerformance(id, true), scanAreas(id)]);
-  res.json({ ...performance, areas });
+  const [performance, areas, activity] = await Promise.all([partnerPerformance(id, true), scanAreas(id), partnerActivity(id)]);
+  res.json({ ...performance, areas, activity });
+});
+
+// City and state of the places in `areas` above. On its own, as new ones take about a second each (services/geocode.ts).
+app.get("/api/v1/admin/agents/:id/places", requireAdmin, async (req, res) => {
+  const { top } = await scanAreas(agentId.parse(req.params.id));
+  res.json({ places: await Promise.all(top.map(async ({ lat, lng }) => ({ lat, lng, name: await placeName(lat, lng) }))) });
 });
 
 // ---- Merchants (/merchant): sign in with the number the admin added them with, and an OTP. Only active, unarchived

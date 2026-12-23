@@ -105,16 +105,49 @@ export async function listAgents() {
 }
 
 /**
+ * Why a registered customer has no credit report yet, from their latest fetch (its Experian and CRIF calls in
+ * api_transactions share an idempotency key). The REPORT_* codes are POST /credit/report's refusals.
+ */
+export type NoReportReason =
+  | "NO_CREDIT_RECORD" // both bureaus answered: nothing for these details
+  | "REPORT_PAN_MISMATCH" | "REPORT_MOBILE_NOT_LISTED" | "REPORT_IDENTITY_MISMATCH" // a report came, but not this customer's
+  | "TECHNICAL_ERROR" // a bureau failed or timed out, or the fetch was cut short
+  | "NOT_REQUESTED" // no bureau was ever asked
+  | "UNKNOWN"; // a report came and wasn't saved, without a code (from before refusals were recorded)
+
+/** Staff only: a partner's registered customers without a report, by referral id. */
+async function noReportReasons(partnerId: string) {
+  const rows = await production.$queryRaw<{ referral_id: string; reason: NoReportReason; last_tried_at: Date | null }[]>`
+    WITH pending AS (
+      SELECT r.id, r.referred_user_id AS user_id FROM referrals r
+      WHERE r.partner_id = ${partnerId}::uuid AND NOT EXISTS (SELECT 1 FROM credit_reports cr WHERE cr.user_id = r.referred_user_id)
+    ), calls AS (
+      SELECT t.user_id, t.operation, t.status::text AS status, t.error_code, t.created_at, t.idempotency_key,
+             first_value(t.idempotency_key) OVER (PARTITION BY t.user_id ORDER BY t.created_at DESC) AS last_key
+      FROM api_transactions t JOIN pending ON pending.user_id = t.user_id
+      WHERE t.operation IN ('CREDIT_REPORT_EXPERIAN', 'CREDIT_REPORT_CRIF')
+    )
+    SELECT p.id::text AS referral_id, max(c.created_at) AS last_tried_at,
+           CASE WHEN count(c.status) = 0 THEN 'NOT_REQUESTED'
+                WHEN bool_or(c.status = 'SUCCESS') THEN coalesce(max(c.error_code) FILTER (WHERE c.status = 'SUCCESS'), 'UNKNOWN')
+                WHEN bool_or(c.status <> 'BUSINESS_FAILURE') OR count(DISTINCT c.operation) < 2 THEN 'TECHNICAL_ERROR'
+                ELSE 'NO_CREDIT_RECORD' END AS reason
+    FROM pending p LEFT JOIN calls c ON c.user_id = p.user_id AND c.idempotency_key IS NOT DISTINCT FROM c.last_key
+    GROUP BY p.id`;
+  return new Map(rows.map((row) => [row.referral_id, { reason: row.reason, lastTriedAt: row.last_tried_at?.toISOString() ?? null }]));
+}
+
+/**
  * One partner's numbers: totals, each QR code, and the latest 50 customers credited to them, masked (first letter of the
  * name, last 4 digits of the mobile). Reads only scan counts and the masked view: what a merchant may see of their own.
  * Signed in (mobileVerified) counts new customers only: people who weren't registered with Relive when they signed in
  * on one of this partner's scans. Customers who were (returningCustomers) are counted apart; they are never credited
  * (firstTouch), so they never show up in registrations either.
  * Onboarded customers are also counted by loan category (their latest credit report: services/bureau.ts); `staff` adds
- * each customer's category to the list. Merchants get the counts only, never a customer's category.
+ * each customer's category to the list, or why they have no report yet. Merchants get the counts only, never either.
  */
 export async function partnerPerformance(partnerId: string, staff = false) {
-  const [[totals], qrCodes, recent, categories] = await Promise.all([
+  const [[totals], qrCodes, recent, categories, noReport] = await Promise.all([
     production.$queryRaw<{ scans: number; unique_scans: number; mobile_verified: number; returning_customers: number; registrations: number; onboarded: number }[]>`
       WITH signed_in AS (
         SELECT bool_or(p.created_at IS NULL OR p.created_at >= v.mobile_verified_at) AS new_customer
@@ -143,10 +176,10 @@ export async function partnerPerformance(partnerId: string, staff = false) {
       WHERE q.partner_id = ${partnerId}::uuid AND q.archived_at IS NULL
       ORDER BY q.is_default DESC, q.created_at`,
     production.$queryRaw<{
-      pan_completed_at: Date; customer_initial: string | null; customer_mobile_last4: string; qr_label: string | null; source: string; referral_status: string;
+      referral_id: string; pan_completed_at: Date; customer_initial: string | null; customer_mobile_last4: string; qr_label: string | null; source: string; referral_status: string;
       category: LoanCategory | null;
     }[]>`
-      SELECT m.pan_completed_at, m.customer_initial, m.customer_mobile_last4, m.qr_label, m.source::text, m.referral_status, c.category
+      SELECT m.referral_id::text AS referral_id, m.pan_completed_at, m.customer_initial, m.customer_mobile_last4, m.qr_label, m.source::text, m.referral_status, c.category
       FROM partner_referrals_masked m
       JOIN referrals r ON r.id = m.referral_id
       LEFT JOIN LATERAL (
@@ -163,6 +196,7 @@ export async function partnerPerformance(partnerId: string, staff = false) {
       ) c ON true
       WHERE r.partner_id = ${partnerId}::uuid
       GROUP BY c.category`,
+    staff ? noReportReasons(partnerId) : undefined,
   ]);
   const onboardedAs = (category: LoanCategory | null) => categories.find((row) => row.category === category)?.customers ?? 0;
   return {
@@ -179,7 +213,7 @@ export async function partnerPerformance(partnerId: string, staff = false) {
     recent: recent.map((r) => ({
       registeredAt: r.pan_completed_at.toISOString(), initial: r.customer_initial ?? "", mobileLast4: r.customer_mobile_last4,
       qrLabel: r.qr_label, source: r.source, status: r.referral_status,
-      ...(staff && { category: r.category }),
+      ...(staff && { category: r.category, noReport: noReport?.get(r.referral_id) ?? null }),
     })),
   };
 }
@@ -260,6 +294,31 @@ export async function scanAreas(partnerId: string) {
     FROM referral_visits WHERE partner_id = ${partnerId}::uuid AND scan_lat IS NOT NULL
     GROUP BY scan_lat, scan_lng ORDER BY scans DESC, lat, lng LIMIT 10`;
   return { located: rows[0]?.located ?? 0, top: rows.map(({ lat, lng, scans }) => ({ lat, lng, scans })) };
+}
+
+/**
+ * Staff only: a partner's scans and registrations per day (Indian time) for the last 30 days, oldest first, with when
+ * their QR codes were last scanned and when they last signed in (merchants; null = never).
+ */
+export async function partnerActivity(partnerId: string) {
+  const [days, scan, signIn] = await Promise.all([
+    production.$queryRaw<{ day: string; scans: number; registrations: number }[]>`
+      WITH d AS (
+        SELECT generate_series(today - interval '29 days', today, interval '1 day') AS day
+        FROM (SELECT date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AS today) t
+      ), v AS (
+        SELECT date_trunc('day', landed_at AT TIME ZONE 'Asia/Kolkata') AS day, count(*)::int AS scans
+        FROM referral_visits WHERE partner_id = ${partnerId}::uuid AND landed_at >= now() - interval '31 days' GROUP BY 1
+      ), r AS (
+        SELECT date_trunc('day', created_at AT TIME ZONE 'Asia/Kolkata') AS day, count(*)::int AS registrations
+        FROM referrals WHERE partner_id = ${partnerId}::uuid AND created_at >= now() - interval '31 days' GROUP BY 1
+      )
+      SELECT to_char(d.day, 'YYYY-MM-DD') AS day, coalesce(v.scans, 0) AS scans, coalesce(r.registrations, 0) AS registrations
+      FROM d LEFT JOIN v ON v.day = d.day LEFT JOIN r ON r.day = d.day ORDER BY d.day`,
+    production.referralVisit.findFirst({ where: { partnerId }, orderBy: { landedAt: "desc" }, select: { landedAt: true } }),
+    production.partnerSession.findFirst({ where: { partnerId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+  ]);
+  return { days, lastScanAt: scan?.landedAt.toISOString() ?? null, lastSignInAt: signIn?.createdAt.toISOString() ?? null };
 }
 
 export async function markOtpRequested(visitId: string) {

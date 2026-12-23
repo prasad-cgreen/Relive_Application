@@ -1,9 +1,10 @@
 "use client";
 
-// One partner's numbers, as the merchant sees them on /merchant and staff in the admin page's drill-down: totals, each QR
-// code, and their latest customers. Customers come masked from the server (first letter of the name, last 4 digits).
+// One partner's numbers, as the merchant sees them on /merchant: totals, each QR code, and their latest customers.
+// Customers come masked from the server (first letter of the name, last 4 digits). Staff see them, and the staff-only
+// fields below, on the partner's page in the admin (partner-detail.tsx).
 
-import { ExternalLink, Loader2, QrCode, Trash2 } from "lucide-react";
+import { Loader2, QrCode, Trash2 } from "lucide-react";
 import { plural, ui } from "./agent-admin-dialogs";
 
 export type PerformanceQr = {
@@ -12,6 +13,11 @@ export type PerformanceQr = {
 // From the customer's credit report: written off if any loan was; NPA if an open loan is 90+ days overdue (or classed
 // sub-standard, doubtful or loss); otherwise other (backend: services/bureau.ts).
 export type LoanCategory = "WRITE_OFF" | "NPA" | "OTHER";
+/** Why a registered customer has no credit report yet, from their latest fetch (backend: services/referral.ts). */
+export type NoReportReason =
+  | "NO_CREDIT_RECORD" | "REPORT_PAN_MISMATCH" | "REPORT_MOBILE_NOT_LISTED" | "REPORT_IDENTITY_MISMATCH" | "TECHNICAL_ERROR" | "NOT_REQUESTED" | "UNKNOWN";
+/** Staff only. days: the last 30 (Indian time), oldest first; null = never scanned, or never signed in. */
+export type Activity = { days: { day: string; scans: number; registrations: number }[]; lastScanAt: string | null; lastSignInAt: string | null };
 export type Performance = {
   // mobileVerified: new customers only; returningCustomers were already registered with Relive (never credited).
   totals: {
@@ -22,15 +28,17 @@ export type Performance = {
   recent: {
     registeredAt: string; initial: string; mobileLast4: string; qrLabel: string | null; source: string; status: "REGISTERED" | "COMPLETED";
     category?: LoanCategory | null; // staff only
+    noReport?: { reason: NoReportReason; lastTriedAt: string | null } | null; // staff only; null once onboarded
   }[];
   // Staff only: scans per ~100 m area (top 10), from customers who allowed location; located = scans that had one.
   areas?: { located: number; top: { lat: number; lng: number; scans: number }[] };
+  activity?: Activity; // staff only
 };
 
-const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "—");
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+export const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "—");
+export const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const BOX = "rounded-xl border border-[#e1e9e4] dark:border-[#1a3526]";
-const CATEGORY: Record<LoanCategory, { label: string; dot: string; tag: string }> = {
+export const CATEGORY: Record<LoanCategory, { label: string; dot: string; tag: string }> = {
   WRITE_OFF: { label: "Write-off", dot: "bg-red-500", tag: "bg-red-50 text-red-800 dark:bg-red-950/50 dark:text-red-300" },
   NPA: { label: "NPA", dot: "bg-amber-500", tag: "bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-300" },
   OTHER: { label: "Other", dot: "bg-slate-400", tag: "bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-300" },
@@ -114,27 +122,6 @@ export function PerformanceView({ data, onQr, busyQr, onDelete }: {
         <p className={`mt-1.5 text-xs ${ui.muted}`}>Registered counts people who completed the PAN step through that QR code. Typed referral codes count in the totals only.</p>
       </section>
 
-      {data.areas && (
-        <section aria-label="Where scans happen">
-          <h3 className="text-sm font-semibold">Where scans happen</h3>
-          <p className={`mt-0.5 text-xs ${ui.muted}`}>
-            {plural(data.areas.located, "scan")} of {totals.scans.toLocaleString("en-IN")} came with a location (customers can refuse). Each place is accurate to about 100 m.
-          </p>
-          {data.areas.top.length > 0 && (
-            <ul className={`${BOX} mt-2 divide-y divide-[#eef3f0] dark:divide-[#16291e]`}>
-              {data.areas.top.map(({ lat, lng, scans }) => (
-                <li key={`${lat},${lng}`} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                  <a href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium tabular-nums text-emerald-700 hover:underline dark:text-emerald-400">
-                    {lat.toFixed(3)}, {lng.toFixed(3)} <ExternalLink className="size-3.5" aria-hidden="true" /><span className="sr-only">(opens a map)</span>
-                  </a>
-                  <span className="tabular-nums">{plural(scans, "scan")}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
       <section aria-label="Latest customers">
         <h3 className="text-sm font-semibold">Latest customers</h3>
         {recent.length === 0 ? (
@@ -149,15 +136,10 @@ export function PerformanceView({ data, onQr, busyQr, onDelete }: {
                     {day(customer.registeredAt)} · {customer.source === "QR" ? `via ${customer.qrLabel && customer.qrLabel !== "Default" ? customer.qrLabel : "main QR code"}` : "typed the referral code"}
                   </p>
                 </div>
-                <span className="flex shrink-0 items-center gap-1.5">
-                  {customer.category && (
-                    <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${CATEGORY[customer.category].tag}`}>{CATEGORY[customer.category].label}</span>
-                  )}
-                  <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                    customer.status === "COMPLETED" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300" : "bg-[#eef3f0] text-[#5d7367] dark:bg-[#16291e] dark:text-[#8ba295]"
-                  }`}>
-                    {customer.status === "COMPLETED" ? "Onboarded" : "Registered"}
-                  </span>
+                <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
+                  customer.status === "COMPLETED" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300" : "bg-[#eef3f0] text-[#5d7367] dark:bg-[#16291e] dark:text-[#8ba295]"
+                }`}>
+                  {customer.status === "COMPLETED" ? "Onboarded" : "Registered"}
                 </span>
               </li>
             ))}

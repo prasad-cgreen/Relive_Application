@@ -1,20 +1,17 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { env } from "../config/env.js";
 
-/**
- * Turns a QR scan's coordinates into a readable address (e.g. "D-Mart, Andheri West, Mumbai"). Best-effort: a failure,
- * a timeout, or geocoding being switched off returns null, and the coordinates are still stored. Only the coordinates
- * are sent to the geocoder — never the customer's name, number or any other detail.
- *
- * Default provider: OpenStreetMap Nominatim. LocationIQ, MapTiler and other Nominatim-compatible services return the
- * same { display_name } shape, so switching is just GEOCODE_URL + GEOCODE_API_KEY.
- */
-export async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
+type Address = Partial<Record<"city" | "town" | "state_district" | "county" | "state", string>>;
+
+/** One question to the geocoder; null if it is off, fails or takes too long. Higher `zoom` = more exact place. */
+async function lookup(lat: number, lng: number, zoom: number, language?: string) {
   if (!env.GEOCODE_ENABLED) return null;
   const url = new URL(env.GEOCODE_URL);
   url.searchParams.set("format", "jsonv2");
   url.searchParams.set("lat", String(lat));
   url.searchParams.set("lon", String(lng));
-  url.searchParams.set("zoom", "18"); // building / street level
+  url.searchParams.set("zoom", String(zoom));
+  if (language) url.searchParams.set("accept-language", language);
   if (env.GEOCODE_API_KEY) url.searchParams.set("key", env.GEOCODE_API_KEY);
 
   const controller = new AbortController();
@@ -26,11 +23,54 @@ export async function reverseGeocode(lat: number, lng: number): Promise<string |
       headers: { "User-Agent": "ReliveApp/1.0 (+https://relive.co.in)", Accept: "application/json" },
     });
     if (!response.ok) return null;
-    const body = (await response.json()) as { display_name?: unknown; error?: unknown };
-    return typeof body.display_name === "string" && body.display_name.trim() ? body.display_name.trim().slice(0, 300) : null;
+    return (await response.json()) as { display_name?: unknown; address?: Address };
   } catch {
     return null; // network error, timeout/abort, or bad JSON: coordinates alone are still useful
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Turns a QR scan's coordinates into a readable address (e.g. "D-Mart, Andheri West, Mumbai"). Best-effort: a failure,
+ * a timeout, or geocoding being switched off returns null, and the coordinates are still stored. Only the coordinates
+ * are sent to the geocoder — never the customer's name, number or any other detail.
+ *
+ * Default provider: OpenStreetMap Nominatim. LocationIQ, MapTiler and other Nominatim-compatible services return the
+ * same { display_name } shape, so switching is just GEOCODE_URL + GEOCODE_API_KEY.
+ */
+export async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
+  const name = (await lookup(lat, lng, 18))?.display_name; // 18: building / street level
+  return typeof name === "string" && name.trim() ? name.trim().slice(0, 300) : null;
+}
+
+/** "Navi Mumbai, Maharashtra". A village has no city, so its district stands in: "Jalna, Maharashtra". */
+export function cityAndState(address: Address | undefined): string | null {
+  const city = address?.city ?? address?.town ?? (address?.state_district ?? address?.county)?.replace(/ (sub-?)?district$/i, "");
+  return [...new Set([city, address?.state])].filter(Boolean).join(", ") || null; // Set: "Delhi", not "Delhi, Delhi"
+}
+
+// ponytail: names are kept in memory, so they are looked up again after a restart; a table if that ever gets slow
+const places = new Map<string, Promise<string | null>>();
+let previous: Promise<unknown> = Promise.resolve();
+
+/**
+ * City and state (in English) of a spot, rounded to about 1 km. Each is looked up once, one at a time and a second
+ * apart (Nominatim's limit), so a few new ones take a few seconds: never make a page wait for this. null: not found,
+ * and asked again next time.
+ */
+export function placeName(lat: number, lng: number): Promise<string | null> {
+  if (!env.GEOCODE_ENABLED) return Promise.resolve(null);
+  const [roundLat, roundLng] = [lat.toFixed(2), lng.toFixed(2)];
+  const key = `${roundLat},${roundLng}`;
+  const known = places.get(key);
+  if (known) return known;
+  const place = previous.then(async () => {
+    const name = cityAndState((await lookup(Number(roundLat), Number(roundLng), 14, "en"))?.address);
+    if (!name) places.delete(key);
+    return name;
+  });
+  places.set(key, place);
+  previous = place.then(() => sleep(1_100));
+  return place;
 }

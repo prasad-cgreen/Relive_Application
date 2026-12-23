@@ -1,33 +1,34 @@
 "use client";
 
 import {
-  Archive, ArrowDownWideNarrow, ArrowRight, BarChart3, Eye, EyeOff, KeyRound, Link2, Phone, Trash2, Loader2, LogOut, MoreHorizontal, Plus, QrCode, ScanLine, Search,
+  ArrowDownWideNarrow, ArrowRight, BarChart3, Eye, EyeOff, KeyRound, Link2, Phone, Trash2, Loader2, LogOut, MoreHorizontal, Plus, QrCode, ScanLine, Search,
   ShieldCheck, Store, Trophy, Upload, UserCheck, Users, UserX, X,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 import {
-  AddAgentsDialog, ChangePasswordDialog, ContactDialog, DeactivateDialog, DeleteDialog, formatMobile, KIND_LABEL, Modal, plural, QrDialog, ui, type Agent,
+  AddAgentsDialog, ChangePasswordDialog, ContactDialog, DeactivateDialog, DeleteDialog, formatMobile, KIND_LABEL, plural, QrDialog, ui, type Agent,
   type AgentQr, type Kind,
 } from "../../../components/agent-admin-dialogs";
-import { PerformanceView, type Performance, type PerformanceQr } from "../../../components/partner-performance";
+import { CARD, initials, PartnerDetail, Status } from "../../../components/partner-detail";
+import type { PerformanceQr } from "../../../components/partner-performance";
 import { api, apiErrorCode, apiMessage } from "../../../lib/api";
 
 // Staff page for referral partners, company agents and merchants (one shared password, stored in the database; changed
-// on this page): add them one by one or from a CSV, share their QR codes, compare scans, referrals and onboarding, open
-// one partner's numbers, deactivate or delete them. An agent's mobile number is their referral code; merchants sign in
-// with theirs at /merchant/login and it stays private (their pamphlets print an optional contact number instead).
+// on this page): add them one by one or from a CSV, share their QR codes, compare scans, referrals and onboarding,
+// deactivate or delete them. Clicking one opens their own page (partner-detail.tsx) at ?partner=<id>: a query, not a
+// path, because the admin address serves this page at "/" (proxy.ts). An agent's mobile number is their referral code;
+// merchants sign in with theirs at /merchant/login and it stays private (their pamphlets print an optional contact
+// number instead).
 // Deleting a partner with history archives it (shown in All and under Archived) so the numbers stay.
 
 type Filter = "all" | "active" | "inactive" | "archived";
 type KindFilter = "all" | Kind;
 type Sort = "referrals" | "scans" | "newest" | "name";
 
-const CARD = "rounded-2xl border border-[#e1e9e4] bg-white shadow-xs dark:border-[#162a1f] dark:bg-[#0c1a12]";
+const partnerFromUrl = () => new URLSearchParams(window.location.search).get("partner") ?? "";
 const added = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]!.toUpperCase()).join("");
-
 export default function AgentsAdminPage() {
   const [phase, setPhase] = useState<"loading" | "login" | "ready" | "off">("loading");
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -37,7 +38,8 @@ export default function AgentsAdminPage() {
   const [sort, setSort] = useState<Sort>("referrals");
   const [adding, setAdding] = useState<"one" | "csv" | null>(null);
   const [qr, setQr] = useState<AgentQr | null>(null);
-  const [performance, setPerformance] = useState<{ agent: Agent; data: Performance } | null>(null);
+  const [openId, setOpenId] = useState(""); // the partner whose page is open; "" = the list
+  const listScroll = useRef(0);
   const [deactivating, setDeactivating] = useState<Agent | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
   const [contactFor, setContactFor] = useState<Agent | null>(null);
@@ -50,7 +52,6 @@ export default function AgentsAdminPage() {
       setPhase("login");
       setAdding(null);
       setQr(null);
-      setPerformance(null);
       setDeactivating(null);
       setDeleting(null);
       setContactFor(null);
@@ -76,6 +77,27 @@ export default function AgentsAdminPage() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Open the partner named in the URL (refresh, shared link) and follow Back/Forward.
+  useEffect(() => {
+    const sync = () => setOpenId(partnerFromUrl());
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  // A partner's page opens at the top; going back returns to the same place in the list.
+  useLayoutEffect(() => { window.scrollTo({ top: openId ? 0 : listScroll.current, behavior: "instant" }); }, [openId]);
+
+  const openPartner = (agent: Agent) => {
+    if (agent.id === openId) return;
+    listScroll.current = window.scrollY;
+    window.history.pushState(null, "", `?partner=${agent.id}`);
+    setOpenId(agent.id);
+  };
+  const closePartner = () => {
+    window.history.pushState(null, "", window.location.pathname);
+    setOpenId("");
+  };
 
   const fetchQr = async (agent: Agent) => (await api.get<{ link: string; image: string; contact: string | null }>(`/admin/agents/${agent.id}/qr`)).data;
 
@@ -107,23 +129,16 @@ export default function AgentsAdminPage() {
       await api.delete(`/admin/agents/${agent.id}`);
       const archived = (await load()).some((item) => item.id === agent.id); // a partner with history is kept, archived
       setDeleting(null);
+      if (!archived && openId === agent.id) closePartner();
       toast.success(archived ? `${agent.name} archived. Their numbers stay under Archived.` : `${agent.name} deleted`);
     } catch (error) { toast.error(fail(error)); }
   };
 
-  const showPerformance = async (agent: Agent) => {
-    setBusyId(agent.id);
-    try { setPerformance({ agent, data: (await api.get<Performance>(`/admin/agents/${agent.id}/performance`)).data }); }
-    catch (error) { toast.error(fail(error)); }
-    finally { setBusyId(""); }
-  };
-
-  // One of a merchant's pamphlets, from the numbers dialog.
+  // One of a merchant's pamphlets, from their page.
   const showPamphletQr = async (agent: Agent, pamphlet: PerformanceQr) => {
     setBusyId(pamphlet.id);
     try {
       const { data } = await api.get<{ link: string; image: string; contact: string | null }>(`/admin/agents/${agent.id}/qr`, { params: { qr: pamphlet.id } });
-      setPerformance(null);
       setQr({ agent, ...data, label: pamphlet.label });
     } catch (error) { toast.error(fail(error)); }
     finally { setBusyId(""); }
@@ -142,6 +157,9 @@ export default function AgentsAdminPage() {
     const agent = (await load()).find((item) => item.id === agentId);
     if (agent) await showQr(agent);
   };
+
+  /** A click anywhere on a row, unless it was to select text (a number to copy). */
+  const openRow = (agent: Agent) => { if (!window.getSelection()?.toString()) openPartner(agent); };
 
   const logout = async () => {
     await api.post("/admin/logout").catch(() => undefined);
@@ -175,13 +193,14 @@ export default function AgentsAdminPage() {
         : b.referrals - a.referrals || b.viaQr - a.viaQr || a.name.localeCompare(b.name));
   }, [agents, query, filter, kindFilter, sort]);
 
+  const open = agents.find((agent) => agent.id === openId);
   const partners = kindFilter === "MERCHANT" ? "merchant" : kindFilter === "AGENT" ? "agent" : "partner";
 
   if (phase === "loading" || phase === "login" || phase === "off") {
     return (
       <>
         <Toaster position="top-center" richColors />
-        <SignIn phase={phase} onSignedIn={() => void load()} />
+        <SignIn phase={phase} onSignedIn={load} />
       </>
     );
   }
@@ -208,6 +227,13 @@ export default function AgentsAdminPage() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-8">
+        {open ? (
+          <PartnerDetail
+            key={open.id} agent={open} busyQr={busyId} onBack={closePartner} fail={fail} onContact={() => setContactFor(open)}
+            onQr={(pamphlet) => void showPamphletQr(open, pamphlet)}
+            actions={<Actions agent={open} busy={busyId === open.id} onQr={showQr} onCopy={copyLink} onContact={setContactFor} onDeactivate={setDeactivating} onReactivate={(a) => void setActive(a, true)} onDelete={setDeleting} />}
+          />
+        ) : (<>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Agents and merchants</h1>
@@ -331,9 +357,9 @@ export default function AgentsAdminPage() {
                     </thead>
                     <tbody className="divide-y divide-[#eef3f0] dark:divide-[#16291e]">
                       {shown.map((agent) => (
-                        <tr key={agent.id} className="transition hover:bg-[#f9fbfa] dark:hover:bg-[#0f2017]">
+                        <tr key={agent.id} onClick={() => openRow(agent)} className="group cursor-pointer transition hover:bg-[#f4f9f6] dark:hover:bg-[#0f2017]">
                           {/* Capped, or a long merchant name widens the table past its card ("…", full name on hover). */}
-                          <td className="py-3 pl-5 pr-3"><div className="max-w-xs"><AgentName agent={agent} /></div></td>
+                          <td className="py-3 pl-5 pr-3"><div className="max-w-xs"><AgentName agent={agent} onOpen={openPartner} /></div></td>
                           <td className="whitespace-nowrap px-3 py-3 tabular-nums">
                             {formatMobile(agent.mobile)}
                             {agent.kind === "MERCHANT" && <ContactLine agent={agent} />}
@@ -343,8 +369,8 @@ export default function AgentsAdminPage() {
                           <td className="px-3 py-3 text-right tabular-nums">{agent.onboarded.toLocaleString("en-IN")}</td>
                           <td className={`px-3 py-3 text-right tabular-nums ${ui.muted}`}>{conversion(agent)}</td>
                           <td className="px-3 py-3"><Status status={agent.status} /></td>
-                          <td className="py-3 pl-3 pr-5">
-                            <Actions agent={agent} busy={busyId === agent.id} onQr={showQr} onCopy={copyLink} onNumbers={showPerformance} onContact={setContactFor} onDeactivate={setDeactivating} onReactivate={(a) => void setActive(a, true)} onDelete={setDeleting} />
+                          <td className="cursor-default py-3 pl-3 pr-5" onClick={(event) => event.stopPropagation()}>
+                            <Actions agent={agent} busy={busyId === agent.id} onQr={showQr} onCopy={copyLink} onOpen={openPartner} onContact={setContactFor} onDeactivate={setDeactivating} onReactivate={(a) => void setActive(a, true)} onDelete={setDeleting} />
                           </td>
                         </tr>
                       ))}
@@ -354,9 +380,9 @@ export default function AgentsAdminPage() {
                   {/* Phones: cards */}
                   <ul className="divide-y divide-[#eef3f0] md:hidden dark:divide-[#16291e]">
                     {shown.map((agent) => (
-                      <li key={agent.id} className="p-4">
+                      <li key={agent.id} onClick={() => openRow(agent)} className="group cursor-pointer p-4">
                         <div className="flex items-start justify-between gap-3">
-                          <AgentName agent={agent} />
+                          <AgentName agent={agent} onOpen={openPartner} />
                           <Status status={agent.status} />
                         </div>
                         <dl className="mt-3 grid grid-cols-4 gap-2 rounded-xl bg-[#f6f8f7] p-3 text-center dark:bg-[#08150f]">
@@ -366,7 +392,7 @@ export default function AgentsAdminPage() {
                           <div><dt className={`text-[11px] ${ui.muted}`}>Mobile</dt><dd className="truncate text-xs font-medium tabular-nums leading-6">{agent.mobile}</dd></div>
                         </dl>
                         {agent.kind === "MERCHANT" && <ContactLine agent={agent} />}
-                        <div className="mt-3"><Actions agent={agent} busy={busyId === agent.id} onQr={showQr} onCopy={copyLink} onNumbers={showPerformance} onContact={setContactFor} onDeactivate={setDeactivating} onReactivate={(a) => void setActive(a, true)} onDelete={setDeleting} wide /></div>
+                        <div className="mt-3" onClick={(event) => event.stopPropagation()}><Actions agent={agent} busy={busyId === agent.id} onQr={showQr} onCopy={copyLink} onOpen={openPartner} onContact={setContactFor} onDeactivate={setDeactivating} onReactivate={(a) => void setActive(a, true)} onDelete={setDeleting} wide /></div>
                       </li>
                     ))}
                   </ul>
@@ -380,23 +406,13 @@ export default function AgentsAdminPage() {
           <ShieldCheck className="mt-px size-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
           Sign-ins and every change on this page are recorded. Deactivated and archived agents and merchants keep their past scans and referrals.
         </p>
+        </>)}
       </main>
 
       {adding && (
         <AddAgentsDialog tab={adding} fail={fail} onClose={() => setAdding(null)} onAdded={(id) => void afterAdd(id)} onImported={() => void load()} />
       )}
       {qr && <QrDialog qr={qr} onClose={() => setQr(null)} />}
-      {performance && (
-        <Modal
-          open onOpenChange={(open) => !open && setPerformance(null)} title={`${performance.agent.name}: numbers`}
-          description={`${KIND_LABEL[performance.agent.kind]}${performance.agent.status === "ARCHIVED" ? ", archived" : ""}. Customers are shown masked, as the merchant sees them.`}
-        >
-          <PerformanceView
-            data={performance.data} busyQr={busyId}
-            onQr={performance.agent.status === "ARCHIVED" ? undefined : (pamphlet) => void showPamphletQr(performance.agent, pamphlet)}
-          />
-        </Modal>
-      )}
       {contactFor && (
         <ContactDialog name={contactFor.name} current={contactFor.publicPhone} onClose={() => setContactFor(null)} save={(publicPhone) => saveContact(contactFor, publicPhone)} />
       )}
@@ -428,14 +444,26 @@ function Stat({ icon: Icon, label, value, hint, small }: { icon: React.Component
 // Referred via a QR code, per unique scan.
 const conversion = (agent: Agent) => (agent.uniqueScans ? `${Math.round((agent.viaQr / agent.uniqueScans) * 100)}%` : "—");
 
-function AgentName({ agent }: { agent: Agent }) {
+/** The name is a real link (keyboard, open in a new tab); the rest of the row is a bigger target for the same page. */
+function AgentName({ agent, onOpen }: { agent: Agent; onOpen: (agent: Agent) => void }) {
+  const follow = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    onOpen(agent);
+  };
   return (
     <div className="flex min-w-0 items-center gap-3">
       <span className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold ${agent.active ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-[#eef3f0] text-[#8aa094] dark:bg-[#16291e]"}`} aria-hidden="true">
         {initials(agent.name)}
       </span>
       <div className="min-w-0">
-        <p className={`truncate font-medium ${agent.active ? "" : "text-[#5d7367] dark:text-[#8ba295]"}`} title={agent.name}>{agent.name}</p>
+        <a
+          href={`?partner=${agent.id}`} onClick={follow} title={agent.name}
+          className={`block truncate font-medium underline-offset-2 group-hover:text-emerald-700 group-hover:underline ${agent.active ? "" : "text-[#5d7367] dark:text-[#8ba295]"}`}
+        >
+          {agent.name}
+        </a>
         <p className="text-xs text-[#8aa094] dark:text-[#688274]">
           <span className={agent.kind === "MERCHANT" ? "font-medium text-sky-700 dark:text-sky-400" : ""}>{KIND_LABEL[agent.kind]}</span>
           {agent.archivedAt ? ` · Archived ${added(agent.archivedAt)}` : ` · Added ${added(agent.createdAt)}`}
@@ -454,39 +482,21 @@ function ContactLine({ agent }: { agent: Agent }) {
   );
 }
 
-function Status({ status }: { status: Agent["status"] }) {
-  if (status === "ARCHIVED") {
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#b9c8bf] px-2.5 py-1 text-xs font-medium text-[#5d7367] dark:border-[#2a4a38] dark:text-[#8ba295]">
-        <Archive className="size-3" aria-hidden="true" /> Archived
-      </span>
-    );
-  }
-  return status === "ACTIVE" ? (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-      <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" /> Active
-    </span>
-  ) : (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef3f0] px-2.5 py-1 text-xs font-medium text-[#5d7367] dark:bg-[#16291e] dark:text-[#8ba295]">
-      <span className="size-1.5 rounded-full bg-[#9aaea3]" aria-hidden="true" /> Inactive
-    </span>
-  );
-}
-
-function Actions({ agent, busy, onQr, onCopy, onNumbers, onContact, onDeactivate, onReactivate, onDelete, wide }: {
-  agent: Agent; busy: boolean; wide?: boolean; onQr: (agent: Agent) => void; onCopy: (agent: Agent) => void; onNumbers: (agent: Agent) => void;
+// onOpen: left out on the partner's own page.
+function Actions({ agent, busy, onQr, onCopy, onOpen, onContact, onDeactivate, onReactivate, onDelete, wide }: {
+  agent: Agent; busy: boolean; wide?: boolean; onQr: (agent: Agent) => void; onCopy: (agent: Agent) => void; onOpen?: (agent: Agent) => void;
   onContact: (agent: Agent) => void; onDeactivate: (agent: Agent) => void; onReactivate: (agent: Agent) => void; onDelete: (agent: Agent) => void;
 }) {
   const item = "flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm outline-none data-[highlighted]:bg-[#f2f6f4] dark:data-[highlighted]:bg-[#16291e]";
   // Archived: history only. Its QR codes no longer work; adding the number again brings it back.
   if (agent.status === "ARCHIVED") {
-    return (
+    return onOpen ? (
       <div className={`flex items-center gap-1.5 ${wide ? "" : "justify-end"}`}>
-        <button type="button" disabled={busy} onClick={() => onNumbers(agent)} className={`${ui.secondary} h-9 px-3 text-xs ${wide ? "flex-1" : ""}`}>
-          {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <BarChart3 className="size-3.5" aria-hidden="true" />} Numbers
+        <button type="button" onClick={() => onOpen(agent)} className={`${ui.secondary} h-9 px-3 text-xs ${wide ? "flex-1" : ""}`}>
+          <BarChart3 className="size-3.5" aria-hidden="true" /> View details
         </button>
       </div>
-    );
+    ) : null;
   }
   return (
     <div className={`flex items-center gap-1.5 ${wide ? "" : "justify-end"}`}>
@@ -502,7 +512,7 @@ function Actions({ agent, busy, onQr, onCopy, onNumbers, onContact, onDeactivate
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={6} className="z-50 min-w-48 rounded-xl border border-[#e1e9e4] bg-white p-1 text-[#0c1a13] shadow-lg data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 dark:border-[#1a3526] dark:bg-[#0c1a12] dark:text-white">
-            <DropdownMenu.Item className={item} onSelect={() => onNumbers(agent)}><BarChart3 className="size-4 text-[#5d7367]" /> Numbers{agent.kind === "MERCHANT" ? " and pamphlets" : ""}</DropdownMenu.Item>
+            {onOpen && <DropdownMenu.Item className={item} onSelect={() => onOpen(agent)}><BarChart3 className="size-4 text-[#5d7367]" /> View details</DropdownMenu.Item>}
             <DropdownMenu.Item className={item} onSelect={() => onQr(agent)}><QrCode className="size-4 text-[#5d7367]" /> Show QR code</DropdownMenu.Item>
             <DropdownMenu.Item className={item} onSelect={() => onCopy(agent)}><Link2 className="size-4 text-[#5d7367]" /> Copy referral link</DropdownMenu.Item>
             {agent.kind === "MERCHANT" && (
@@ -524,7 +534,7 @@ function Actions({ agent, busy, onQr, onCopy, onNumbers, onContact, onDeactivate
   );
 }
 
-function SignIn({ phase, onSignedIn }: { phase: "loading" | "login" | "off"; onSignedIn: () => void }) {
+function SignIn({ phase, onSignedIn }: { phase: "loading" | "login" | "off"; onSignedIn: () => Promise<unknown> }) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -534,7 +544,10 @@ function SignIn({ phase, onSignedIn }: { phase: "loading" | "login" | "off"; onS
     setError("");
     try {
       await api.post("/admin/login", { password: new FormData(form).get("password") });
-      onSignedIn();
+      await onSignedIn();
+      // Still here (a page that opened has replaced this form): the browser dropped the cookie, or the list didn't load.
+      setError("Your password is right, but the page didn't open. Check that your browser allows cookies, then try again.");
+      setBusy(false);
     } catch (requestError) {
       setError(apiErrorCode(requestError) === "ADMIN_PASSWORD_WRONG" ? "That password isn't right. Check it and try again." : apiMessage(requestError));
       setBusy(false);

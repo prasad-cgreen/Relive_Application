@@ -173,6 +173,26 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     expect(JSON.stringify(before)).not.toContain("Kulkarni");
     expect(JSON.stringify(before)).not.toContain(customerNumbers[0]);
 
+    // Staff also see why there's no report yet, from the latest fetch only; the merchant doesn't.
+    expect(before.recent[0]).not.toHaveProperty("noReport");
+    const reason = async () => (await partnerPerformance(a.id, true)).recent[0]!.noReport;
+    expect(await reason()).toEqual({ reason: "NOT_REQUESTED", lastTriedAt: null });
+    type Call = [bureau: "EXPERIAN" | "CRIF", status: "SUCCESS" | "BUSINESS_FAILURE" | "TECHNICAL_FAILURE" | "TIMEOUT", errorCode?: string];
+    const fetches: [string, Call[]][] = [
+      ["TECHNICAL_ERROR", [["EXPERIAN", "BUSINESS_FAILURE", "NO_CREDIT_RECORD"], ["CRIF", "TIMEOUT"]]],
+      ["REPORT_PAN_MISMATCH", [["EXPERIAN", "TECHNICAL_FAILURE"], ["CRIF", "SUCCESS", "REPORT_PAN_MISMATCH"]]],
+      ["NO_CREDIT_RECORD", [["EXPERIAN", "BUSINESS_FAILURE", "NO_CREDIT_RECORD"], ["CRIF", "BUSINESS_FAILURE", "NO_CREDIT_RECORD"]]],
+    ];
+    for (const [index, [expected, calls]] of fetches.entries()) {
+      const idempotencyKey = randomUUID();
+      const createdAt = new Date(Date.now() - (fetches.length - index) * 60_000);
+      await production.apiTransaction.createMany({
+        data: calls.map(([bureau, status, errorCode]) => ({ userId: user.id, provider: "test", operation: `CREDIT_REPORT_${bureau}`, status, errorCode, idempotencyKey, durationMs: 1, createdAt })),
+      });
+      expect(await reason()).toEqual({ reason: expected, lastTriedAt: createdAt.toISOString() });
+    }
+    await production.apiTransaction.deleteMany({ where: { userId: user.id, provider: "test" } });
+
     await client.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(200);
     const after = (await shopA.get("/api/v1/merchant/performance").expect(200)).body;
     expect(after.totals.onboarded).toBe(1);
@@ -456,8 +476,15 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
       const perf = (await staff.get(`/api/v1/admin/agents/${a.id}/performance`).expect(200)).body;
       expect(perf.totals.registrations).toBeGreaterThan(0);
       expect(perf.areas).toEqual({ located: 0, top: [] }); // where scans happen: none of A's scans had a location
+      // Their activity: 30 days ending today (Indian time), with every scan and registration made in this run.
+      expect(perf.activity.days).toHaveLength(30);
+      expect(perf.activity.days.at(-1).day).toBe(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+      const sum = (key: "scans" | "registrations") => perf.activity.days.reduce((total: number, day: Record<typeof key, number>) => total + day[key], 0);
+      expect({ scans: sum("scans"), registrations: sum("registrations") }).toEqual({ scans: perf.totals.scans, registrations: perf.totals.registrations });
+      expect(perf.activity.lastScanAt).not.toBeNull();
+      expect(perf.activity.lastSignInAt).not.toBeNull();
       // Staff see each onboarded customer's loan category (from their credit report).
-      expect(perf.recent.find((customer: { status: string }) => customer.status === "COMPLETED")).toMatchObject({ category: "OTHER" });
+      expect(perf.recent.find((customer: { status: string }) => customer.status === "COMPLETED")).toMatchObject({ category: "OTHER", noReport: null });
       const counter = perf.qrCodes.find((q: { label: string }) => q.label === "Counter");
       expect((await staff.get(`/api/v1/admin/agents/${a.id}/qr?qr=${counter.id}`).expect(200)).body.link).toContain(`&qr=${counter.id}`);
       await staff.get(`/api/v1/admin/agents/${added.body.id}/qr?qr=${counter.id}`).expect(404); // not this partner's
