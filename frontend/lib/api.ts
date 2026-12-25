@@ -1,8 +1,24 @@
 import axios, { AxiosError, type AxiosResponse } from "axios";
 import enErrors from "../locales/en/errors";
 
+const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:4100/api/v1";
+const isThisComputer = (host: string) => host === "127.0.0.1" || host === "localhost" || host.endsWith(".localhost");
+
+/**
+ * Running locally, the API is called on the same name as the page. The browser treats localhost, 127.0.0.1 and
+ * admin.localhost as different sites, and drops the login cookies (SameSite) when page and API are on different ones:
+ * the password is accepted, then every request answers 401. Real domains are used exactly as configured.
+ */
+function apiBaseUrl() {
+  if (typeof window === "undefined" || !isThisComputer(window.location.hostname)) return configuredApiUrl;
+  const url = new URL(configuredApiUrl, window.location.href);
+  if (!isThisComputer(url.hostname)) return configuredApiUrl;
+  url.hostname = window.location.hostname;
+  return url.href;
+}
+
 export const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:4100/api/v1",
+  baseURL: apiBaseUrl(),
   withCredentials: true,
   // Must outlast the backend's worst case, or the browser gives up while the server still sends the OTP:
   // Turnstile 10s + INDICONNECT_TIMEOUT_MS 30s (PAN retries once: 2 x 30s). /credit/report sets its own longer timeout.
