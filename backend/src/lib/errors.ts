@@ -1,3 +1,6 @@
+/** Customer care, named in error messages. */
+export const SUPPORT_PHONE = "+91 82912 11398";
+
 export class HttpError extends Error {
   constructor(
     public status: number,

@@ -83,6 +83,12 @@ export type PartnerSession = Prisma.PartnerSessionModel
  */
 export type Referral = Prisma.ReferralModel
 /**
+ * Model PartnerCommission
+ * A partner's commission figures as the Super Admin's sheet had them, one row each time they change (services/hierarchy.ts).
+ * Relive doesn't calculate them. Rupees; null: blank in the sheet.
+ */
+export type PartnerCommission = Prisma.PartnerCommissionModel
+/**
  * Model UserProfile
  * 
  */

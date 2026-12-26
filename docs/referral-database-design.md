@@ -440,7 +440,7 @@ sequenceDiagram
 
 | # | Event | Triggered by | Writes | Rules |
 |---|---|---|---|---|
-| 1 | Partner added (agent or merchant) | Super Admin (page or CSV, choosing the kind) | `agents` row + its default `qr_codes` row; audit log | Adding an existing number updates that row and brings it back if it was archived. Same id, so the history reconnects. |
+| 1 | Partner added (agent or merchant) | Super Admin (page or sheet, choosing the kind) | `agents` row + its default `qr_codes` row; audit log | Adding an existing number updates that row and brings it back if it was archived. Same id, so the history reconnects. |
 | 2 | Pamphlet created / deleted | Merchant (own) | `qr_codes` row; audit log | Max 50 per partner, not counting deleted ones; label unique per partner. Deleting: archived (`archived_at`) if it has scans or referrals, otherwise deleted. The main QR code can't be deleted. |
 | 3 | **QR scan** | Landing page, in the background | `referral_visits` row; then `scan_lat`, `scan_lng` if the customer allows location | Recorded for active and inactive partners, not archived ones. A failure never shows to the customer. The location is a second call, after the scan's; it fills in a scan that has none. |
 | 4 | Login started | Login dialog, in the background | `referral_visits.otp_requested_at` | First request only |
@@ -1023,11 +1023,11 @@ DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261205120000_referr
 
 ## 11. Adding to it later
 
-Only `AGENT` and `MERCHANT` are built now. The structure is ready for more without reshaping anything:
+This design built `AGENT` and `MERCHANT`. Super distributors and distributors were added on 25 December 2026 ([partner-hierarchy.md](partner-hierarchy.md)). The structure is ready for more without reshaping anything:
 
 | Future need | Change |
 |---|---|
-| New partner type (e.g. affiliate, distributor) | `ALTER TYPE "PartnerKind" ADD VALUE 'DISTRIBUTOR'`. Tables, views and queries don't change. Login for the new type is a one-line rule in code. |
+| New partner type (e.g. affiliate) | `ALTER TYPE "PartnerKind" ADD VALUE 'AFFILIATE'`. Tables, views and queries don't change. Login for the new type is a one-line rule in code. |
 | Telling shared links apart from QR scans | Add a `channel` column to `referral_visits` with default `'QR'`. Existing rows stay valid. |
 | Partner details (shop name, city, category, GST) | Columns on `agents`, when there is a form for them |
 | Commissions and payouts | A `partner_payouts` table, one row per credited referral |

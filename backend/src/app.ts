@@ -7,25 +7,27 @@ import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import {
   agentImportSchema, agentSchema, bureauMobileSchema, changeAdminPasswordSchema, concernSchema, contactSchema, kycSchema, manualProfileSchema, merchantLoginSchema,
-  pamphletSchema, panProfileSchema, requestOtpSchema, reportRequestSchema, supportRequestSchema, verifyOtpSchema,
+  mobileSchema, pamphletSchema, panProfileSchema, parentSchema, refersCustomers, requestOtpSchema, reportRequestSchema, supportRequestSchema,
+  verifyOtpSchema,
 } from "@relive/shared";
 import { z, ZodError } from "zod";
 import { env, turnstileOn } from "./config/env.js";
 import { audit, production } from "./database/clients.js";
 import {
-  ADMIN_COOKIE, ADMIN_TTL_MS, adminPassword, adminToken, findMerchantSession, findSession, MERCHANT_COOKIE, requireAdmin, requireAuth, requireMerchant,
-  SESSION_COOKIE, setAdminPassword,
+  ADMIN_COOKIE, ADMIN_TTL_MS, adminPassword, adminToken, canSignIn, findPartnerSession, findSession, MERCHANT_COOKIE, requireAdmin, requireAuth, requireDistributor,
+  requireMerchant, SESSION_COOKIE, setAdminPassword,
 } from "./middleware/auth.js";
 import { decrypt, encrypt, hashMobile, hashOtp, hashPan, hashToken, newToken, samePassword, secureEqual } from "./lib/crypto.js";
-import { HttpError, ProviderError } from "./lib/errors.js";
+import { HttpError, ProviderError, SUPPORT_PHONE } from "./lib/errors.js";
 import { stepForStage, trackJourney, writeAudit } from "./services/audit.js";
 import { maskPanPhone, panPhoneMatches, providers, type BureauInput, type MockScenario } from "./services/providers.js";
 import { getWorkflow, lastReportRefusal } from "./services/workflow.js";
 import { placeName } from "./services/geocode.js";
+import { commissionOf, importPartners, movePartner, networkOf, placeUnder, savePartner, setPartnerActive, sheetDetails } from "./services/hierarchy.js";
 import {
-  agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, partnerActivity, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
+  activeReferrer, agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, networkDays, partnerActivity, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
   scanAreas, setVisitLocation,
-  resolveReferral, saveAgent, saveReferral, setPublicPhone,
+  resolveReferral, saveReferral, setPublicPhone,
 } from "./services/referral.js";
 import { getCreditOverview } from "./services/credit-score.js";
 import { getDashboardInsight } from "./services/dashboard-insight.js";
@@ -97,7 +99,6 @@ const OTP_SEND_WINDOW_MS = 30 * 60_000;
 const LOCKOUT_MS = 15 * 60_000;
 const SESSION_TTL_MS = 8 * 60 * 60_000;
 // Customer care number shown in user-facing errors. Keep in sync with frontend/lib/contact.ts.
-const SUPPORT_PHONE = "+91 82912 11398";
 // Same options when setting and clearing, or the browser keeps the old cookie.
 const sessionCookie = () => ({ httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "lax" as const, path: "/" });
 
@@ -419,7 +420,7 @@ app.get("/api/v1/credit/insight", requireAuth, async (req, res) => {
 app.get("/api/v1/referral/agents/:id", requireAuth, async (req, res) => {
   const id = z.string().uuid().safeParse(req.params.id);
   const agent = id.success
-    ? await production.agent.findFirst({ where: { id: id.data, active: true }, select: { kind: true, name: true, mobileEncrypted: true } })
+    ? await production.agent.findFirst({ where: { id: id.data, ...activeReferrer }, select: { kind: true, name: true, mobileEncrypted: true } })
     : null;
   if (!agent) throw new HttpError(404, "REFERRAL_QR_INACTIVE", "This QR code is no longer active. Enter a referrer's number, or leave the field blank");
   res.json(publicPartner(agent));
@@ -763,7 +764,7 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
           false);
       }
     }
-    const { loanCategory, dpdDays, ...report } = pull.report; // both have their own columns
+    const { loanCategory, dpdDays, ...report } = pull.report; // these have their own columns
     const firstDashboard = !(await production.creditReport.findFirst({ where: { userId }, select: { id: true } }));
     const saved = await production.creditReport.create({ data: {
       userId, bureau: pull.bureau, score: report.score, reportJson: report, loanCategory, dpdDays, rawResponse: pull.raw as object,
@@ -894,7 +895,7 @@ app.get("/api/v1/dashboard", requireAuth, async (req, res) => {
   res.json(await getCreditOverview(userId));
 });
 
-// Agents admin page (/admin/agents), for staff: one shared password, stored in the database. Strict cookie,
+// Super Admin (/admin/agents), for staff: one shared password, stored in the database. Strict cookie,
 // scoped to these routes.
 const adminCookie = () => ({ httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "strict" as const, path: "/api/v1/admin" });
 const adminLoginLimiter = perIp(15 * 60_000, 10);
@@ -926,62 +927,88 @@ app.post("/api/v1/admin/logout", (_req, res) => {
   res.status(204).end();
 });
 
-app.get("/api/v1/admin/agents", requireAdmin, async (_req, res) => res.json({ agents: await listAgents() }));
+// Partners: one set of routes for everyone who manages them. The Super Admin (req.manager null) manages everybody at
+// /api/v1/admin/agents; a super distributor or distributor only the partners under them, at /api/v1/merchant/network.
+// Levels and places: services/hierarchy.ts.
+const partners = express.Router();
+const superAdminOnly = (req: Request<{ id: string }>, _res: Response, next: NextFunction) =>
+  next(req.manager ? new HttpError(403, "SUPER_ADMIN_ONLY", `Only Relive can do this. Call ${SUPPORT_PHONE} for help`) : undefined);
+// Adding tells a distributor whether a number is already registered, so it is limited for them.
+const addLimiter = perIp(10 * 60_000, 60);
+const limitAdding = (req: Request, res: Response, next: NextFunction) => (req.manager ? addLimiter(req, res, next) : next());
+/** Who made a change, for the audit log. */
+const changedBy = (req: Request) => ({ by: req.manager?.id ?? "ADMIN" });
 
-// Adds an agent or merchant. An existing number is updated instead (and brought back if it was archived).
-app.post("/api/v1/admin/agents", requireAdmin, async (req, res) => {
-  const { name, mobile, kind, publicPhone } = agentSchema.parse(req.body);
-  const agent = await saveAgent(name, mobile, kind, publicPhone);
-  await writeAudit({ eventType: "AGENT_SAVED", status: "SUCCESS", requestId: req.requestId, metadata: { agentId: agent.id, kind: agent.kind, mobileLast4: agent.mobileLast4 } });
+// Every route with an :id passes here first: a partner outside your network doesn't exist for you.
+partners.param("id", async (req, _res, next, value) => {
+  const id = agentId.parse(value);
+  const partner = await production.agent.findFirst({ where: { id, AND: [networkOf(req.manager!)] }, select: { id: true } });
+  next(partner ? undefined : new HttpError(404, "AGENT_NOT_FOUND", "This partner no longer exists"));
+});
+
+partners.get("/", async (req, res) => res.json({ agents: await listAgents(req.manager!) }));
+
+// Everyone under you, added up per day for the last 30 days. A distributor also gets their own commission.
+partners.get("/overview", async (req, res) => {
+  const [days, commission] = await Promise.all([networkDays(req.manager!), req.manager ? commissionOf(req.manager.id) : null]);
+  res.json({ days, commission });
+});
+
+// Adds a partner. For the Super Admin an existing number is updated instead (and brought back if it was archived).
+partners.post("/", limitAdding, async (req, res) => {
+  const { parentId, ...partner } = agentSchema.parse(req.body);
+  const agent = await savePartner(req.manager!, { ...partner, parentId: await placeUnder(req.manager!, partner.kind, parentId) });
+  await writeAudit({
+    eventType: "AGENT_SAVED", status: "SUCCESS", requestId: req.requestId,
+    metadata: { agentId: agent.id, kind: agent.kind, parentId: agent.parentId, mobileLast4: agent.mobileLast4, ...changedBy(req) },
+  });
   res.status(201).json({ id: agent.id });
 });
 
-// CSV upload: the browser reads the file and sends it in batches. Each row is checked on its own, so a bad row is
-// reported (by spreadsheet row number) without stopping the rest. Uploading the same file again is safe.
-app.post("/api/v1/admin/agents/import", requireAdmin, async (req, res) => {
-  const { rows, kind } = agentImportSchema.parse(req.body);
-  const errors: { row: number; message: string }[] = [];
-  const valid = new Map<string, { name: string; mobile: string }>(); // by number: listed twice, the last name wins
-  for (const { row, ...fields } of rows) {
-    const parsed = agentSchema.safeParse(fields);
-    if (parsed.success) valid.set(parsed.data.mobile, parsed.data);
-    else errors.push({ row, message: parsed.error.issues[0]?.message ?? "Invalid row" });
-  }
-  const updated = await production.agent.count({ where: { mobileHash: { in: [...valid.keys()].map(hashMobile) } } });
-  await production.$transaction([...valid.values()].map(({ name, mobile }) => saveAgent(name, mobile, kind)));
-  const added = valid.size - updated;
-  await writeAudit({ eventType: "AGENTS_IMPORTED", status: "SUCCESS", requestId: req.requestId, metadata: { added, updated, skipped: errors.length, kind: kind ?? null } });
+// Sheet upload: the browser reads the file and sends its rows in batches (services/hierarchy.ts importPartners).
+partners.post("/import", limitAdding, async (req, res) => {
+  const sheet = agentImportSchema.parse(req.body);
+  const { added, updated, errors } = await importPartners(req.manager!, sheet);
+  await writeAudit({
+    eventType: "AGENTS_IMPORTED", status: "SUCCESS", requestId: req.requestId,
+    metadata: { added, updated, skipped: errors.length, kind: sheet.kind ?? null, parentId: sheet.parentId ?? null, ...changedBy(req) },
+  });
   res.json({ added, updated, errors });
 });
 
-app.post("/api/v1/admin/agents/:id/active", requireAdmin, async (req, res) => {
-  const id = agentId.parse(req.params.id);
+// An archived partner comes back only by adding its number again.
+partners.post("/:id/active", async (req, res) => {
   const { active } = z.object({ active: z.boolean() }).parse(req.body);
-  // An archived partner comes back only by adding its number again.
-  const { count } = await production.agent.updateMany({ where: { id, archivedAt: null }, data: { active } });
-  if (!count) throw new HttpError(404, "AGENT_NOT_FOUND", "This agent no longer exists");
-  await writeAudit({ eventType: active ? "AGENT_ACTIVATED" : "AGENT_DEACTIVATED", status: "SUCCESS", requestId: req.requestId, metadata: { agentId: id } });
+  await setPartnerActive(req.manager!, req.params.id, active);
+  await writeAudit({ eventType: active ? "AGENT_ACTIVATED" : "AGENT_DEACTIVATED", status: "SUCCESS", requestId: req.requestId, metadata: { agentId: req.params.id, ...changedBy(req) } });
   res.status(204).end();
 });
 
-// A merchant's pamphlet contact number: set, or removed with null. Never their sign-in number unless they choose it.
-app.put("/api/v1/admin/agents/:id/contact", requireAdmin, async (req, res) => {
-  const id = agentId.parse(req.params.id);
+// Moves a distributor or CSP under someone else, with everyone under them. null: directly under the Super Admin.
+partners.put("/:id/parent", superAdminOnly, async (req, res) => {
+  const { parentId } = parentSchema.parse(req.body);
+  await movePartner(req.params.id, parentId);
+  await writeAudit({ eventType: "PARTNER_MOVED", status: "SUCCESS", requestId: req.requestId, metadata: { agentId: req.params.id, parentId, ...changedBy(req) } });
+  res.status(204).end();
+});
+
+// A CSP's pamphlet contact number: set, or removed with null. Never their sign-in number unless they choose it.
+partners.put("/:id/contact", async (req, res) => {
   const { publicPhone } = contactSchema.parse(req.body);
-  if (!(await setPublicPhone(id, publicPhone))) throw new HttpError(404, "AGENT_NOT_FOUND", "This merchant no longer exists");
-  await writeAudit({ eventType: "PARTNER_CONTACT_SAVED", status: "SUCCESS", requestId: req.requestId, metadata: { agentId: id, by: "ADMIN", contact: Boolean(publicPhone) } });
+  if (!(await setPublicPhone(req.params.id, publicPhone))) throw new HttpError(404, "AGENT_NOT_FOUND", "This CSP no longer exists");
+  await writeAudit({ eventType: "PARTNER_CONTACT_SAVED", status: "SUCCESS", requestId: req.requestId, metadata: { agentId: req.params.id, contact: Boolean(publicPhone), ...changedBy(req) } });
   res.status(204).end();
 });
 
-// Removes an agent or merchant. With no scans or referrals it is deleted; otherwise it is archived, so its history and
-// analytics stay (referrals belong to the users who signed up). Adding the same number again brings it back.
-app.delete("/api/v1/admin/agents/:id", requireAdmin, async (req, res) => {
-  const id = agentId.parse(req.params.id);
+// Removes a partner. With no history they are deleted; otherwise archived, so their history and analytics stay
+// (referrals belong to the users who signed up). Adding the same number again brings them back.
+partners.delete("/:id", superAdminOnly, async (req, res) => {
+  const { id } = req.params;
   const removed = await removeAgent(id);
-  if (!removed) throw new HttpError(404, "AGENT_NOT_FOUND", "This agent no longer exists");
+  if (!removed) throw new HttpError(404, "AGENT_NOT_FOUND", "This partner no longer exists");
   await writeAudit({
     eventType: removed.archived ? "AGENT_ARCHIVED" : "AGENT_DELETED", status: "SUCCESS", requestId: req.requestId,
-    metadata: { agentId: id, kind: removed.kind, mobileLast4: removed.mobileLast4 },
+    metadata: { agentId: id, kind: removed.kind, mobileLast4: removed.mobileLast4, ...changedBy(req) },
   });
   res.status(204).end();
 });
@@ -996,48 +1023,53 @@ function siteFor(req: Request) {
   return origin && env.FRONTEND_ORIGIN.split(",").map((v) => v.trim()).includes(origin) ? origin.replace("://admin.", "://") : "https://relive.co.in";
 }
 
-// A partner's default QR code, or (?qr=) one of a merchant's pamphlets.
-app.get("/api/v1/admin/agents/:id/qr", requireAdmin, async (req, res) => {
-  const id = agentId.parse(req.params.id);
+// A partner's default QR code, or (?qr=) one of a CSP's pamphlets. Distributors have none.
+partners.get("/:id/qr", async (req, res) => {
   const qrCodeId = uuid.optional().parse(req.query.qr);
-  const agent = await production.agent.findUnique({ where: { id } });
-  if (!agent) throw new HttpError(404, "AGENT_NOT_FOUND", "This agent no longer exists");
-  const pamphlet = qrCodeId ? await production.qrCode.findFirst({ where: { id: qrCodeId, partnerId: id, archivedAt: null } }) : null;
-  if (qrCodeId && !pamphlet) throw new HttpError(404, "QR_NOT_FOUND", "This QR code no longer exists");
+  const agent = await production.agent.findUniqueOrThrow({ where: { id: req.params.id } });
+  const pamphlet = qrCodeId ? await production.qrCode.findFirst({ where: { id: qrCodeId, partnerId: agent.id, archivedAt: null } }) : null;
+  if (!refersCustomers(agent.kind) || (qrCodeId && !pamphlet)) throw new HttpError(404, "QR_NOT_FOUND", "This QR code no longer exists");
   const qr = pamphlet && !pamphlet.isDefault ? pamphlet.id : undefined;
   const site = siteFor(req);
   res.json({ link: referralLink(site, agent.id, qr), image: await agentQr(site, agent.id, qr), contact: agent.publicPhone });
 });
 
-// One partner's numbers: totals, each QR code and their latest customers (masked), as the merchant sees them, plus
-// (staff only) each customer's loan category or why they have no report, where their scans happen and activity by day.
-app.get("/api/v1/admin/agents/:id/performance", requireAdmin, async (req, res) => {
-  const id = agentId.parse(req.params.id);
-  if (!(await production.agent.findUnique({ where: { id }, select: { id: true } }))) throw new HttpError(404, "AGENT_NOT_FOUND", "This agent no longer exists");
-  const [performance, areas, activity] = await Promise.all([partnerPerformance(id, true), scanAreas(id), partnerActivity(id)]);
-  res.json({ ...performance, areas, activity });
+// One partner's numbers: totals, each QR code, their latest customers (masked), as the CSP sees them, activity by day and
+// their commission: whoever is above them sees it. The Super Admin also gets each customer's loan category or why they
+// have no report, where scans happen, and the other details of the uploaded sheet.
+partners.get("/:id/performance", async (req, res) => {
+  const { id } = req.params;
+  const staff = !req.manager;
+  const { kind } = await production.agent.findUniqueOrThrow({ where: { id }, select: { kind: true } });
+  const [performance, areas, activity, commission, details] = await Promise.all([
+    partnerPerformance(id, staff), staff ? scanAreas(id) : undefined, partnerActivity(id, kind), commissionOf(id), staff ? sheetDetails(id) : undefined,
+  ]);
+  res.json({ ...performance, areas, activity, commission, details });
 });
 
 // City and state of the places in `areas` above. On its own, as new ones take about a second each (services/geocode.ts).
-app.get("/api/v1/admin/agents/:id/places", requireAdmin, async (req, res) => {
-  const { top } = await scanAreas(agentId.parse(req.params.id));
+partners.get("/:id/places", superAdminOnly, async (req, res) => {
+  const { top } = await scanAreas(req.params.id);
   res.json({ places: await Promise.all(top.map(async ({ lat, lng }) => ({ lat, lng, name: await placeName(lat, lng) }))) });
 });
 
-// ---- Merchants (/merchant): sign in with the number the admin added them with, and an OTP. Only active, unarchived
-// merchants; no public sign-up. Same OTP rules as customers (one use, expiry, resend gap, send limit, 3 wrong = 15-minute
+app.use("/api/v1/admin/agents", requireAdmin, partners);
+app.use("/api/v1/merchant/network", requireDistributor, partners);
+
+// ---- Partner sign-in (/merchant/login), for CSPs (then /merchant) and distributors (then /network): the number they
+// were added with, and an OTP. Only active, unarchived partners; no public sign-up. Same OTP rules as customers (one use, expiry, resend gap, send limit, 3 wrong = 15-minute
 // lock), but their own tables and a strict cookie sent only to /api/v1/merchant. ----
 
 const merchantCookie = () => ({ httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "strict" as const, path: "/api/v1/merchant" });
-const notAMerchant = () => new HttpError(403, "MERCHANT_NOT_FOUND", `This number isn't registered as a Relive merchant. Call ${SUPPORT_PHONE} to get access`);
+const notAPartner = () => new HttpError(403, "MERCHANT_NOT_FOUND", `This number isn't registered as a Relive partner. Call ${SUPPORT_PHONE} to get access`);
 
 app.post("/api/v1/merchant/auth/request-otp", authLimiter, async (req, res) => {
   const { mobile, turnstileToken } = merchantLoginSchema.parse(req.body);
   await assertHuman(turnstileToken, req.requestId);
-  const partner = await production.agent.findFirst({ where: { mobileHash: hashMobile(mobile), kind: "MERCHANT", active: true, archivedAt: null } });
-  if (!partner) {
+  const partner = await production.agent.findFirst({ where: { mobileHash: hashMobile(mobile) } });
+  if (!partner || !canSignIn(partner)) {
     await writeAudit({ eventType: "MERCHANT_LOGIN_REFUSED", status: "NOT_A_MERCHANT", requestId: req.requestId, metadata: { mobileLast4: mobile.slice(-4) } });
-    throw notAMerchant();
+    throw notAPartner();
   }
   assertNotLocked({ status: "ACTIVE", blockedUntil: partner.otpBlockedUntil });
   const [last, recentSends] = await Promise.all([
@@ -1068,7 +1100,7 @@ app.post("/api/v1/merchant/auth/verify-otp", authLimiter, async (req, res) => {
   const transaction = await production.partnerOtpTransaction.findUnique({ where: { id: data.transactionId }, include: { partner: true } });
   if (!transaction) throw new HttpError(400, "OTP_TRANSACTION_NOT_FOUND", "OTP request was not found. Request a new OTP");
   const { partner } = transaction;
-  if (partner.kind !== "MERCHANT" || !partner.active || partner.archivedAt) throw notAMerchant();
+  if (!canSignIn(partner)) throw notAPartner();
   assertNotLocked({ status: "ACTIVE", blockedUntil: partner.otpBlockedUntil });
   if (transaction.status === "USED") throw new HttpError(409, "OTP_ALREADY_USED", "This OTP has already been used. Request a new OTP");
   if (transaction.status === "BLOCKED") throw new HttpError(429, "OTP_ATTEMPTS_EXCEEDED", "Too many attempts. Please try again later");
@@ -1127,19 +1159,19 @@ app.post("/api/v1/merchant/auth/verify-otp", authLimiter, async (req, res) => {
   const token = newToken();
   await production.partnerSession.create({ data: { partnerId: partner.id, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + SESSION_TTL_MS) } });
   res.cookie(MERCHANT_COOKIE, token, { ...merchantCookie(), maxAge: SESSION_TTL_MS });
-  await writeAudit({ eventType: "MERCHANT_LOGIN", status: "SUCCESS", requestId: req.requestId, transactionId: transaction.id, metadata: { partnerId: partner.id } });
-  res.json({ name: partner.name, mobileLast4: partner.mobileLast4 });
+  await writeAudit({ eventType: "MERCHANT_LOGIN", status: "SUCCESS", requestId: req.requestId, transactionId: transaction.id, metadata: { partnerId: partner.id, kind: partner.kind } });
+  res.json({ name: partner.name, mobileLast4: partner.mobileLast4, kind: partner.kind }); // kind: which dashboard to open
 });
 
-// For the /merchant page's guard. 200 either way, like the customer's session check.
+// For the guards of the /merchant and /network pages. 200 either way, like the customer's session check.
 app.get("/api/v1/merchant/session", async (req, res) => {
-  const session = await findMerchantSession(req);
+  const session = await findPartnerSession(req);
   if (!session) {
-    if (req.cookies?.[MERCHANT_COOKIE]) res.clearCookie(MERCHANT_COOKIE, merchantCookie()); // stale, or the merchant was deactivated
+    if (req.cookies?.[MERCHANT_COOKIE]) res.clearCookie(MERCHANT_COOKIE, merchantCookie()); // stale, or the partner was deactivated
     return res.json({ authenticated: false });
   }
   res.json({
-    authenticated: true, name: session.partner.name, mobileLast4: session.partner.mobileLast4, publicPhone: session.partner.publicPhone,
+    authenticated: true, kind: session.partner.kind, name: session.partner.name, mobileLast4: session.partner.mobileLast4, publicPhone: session.partner.publicPhone,
     expiresAt: session.expiresAt.toISOString(),
   });
 });
@@ -1151,8 +1183,12 @@ app.post("/api/v1/merchant/auth/logout", async (req, res) => {
   res.status(204).end();
 });
 
-// Everything below is the signed-in merchant's own: req.partnerId comes from the session, never from the request.
-app.get("/api/v1/merchant/performance", requireMerchant, async (req, res) => res.json(await partnerPerformance(req.partnerId!)));
+// Everything below is the signed-in CSP's own: req.partnerId comes from the session, never from the request.
+app.get("/api/v1/merchant/performance", requireMerchant, async (req, res) => {
+  const id = req.partnerId!;
+  const [performance, activity, commission] = await Promise.all([partnerPerformance(id), partnerActivity(id, "MERCHANT"), commissionOf(id)]);
+  res.json({ ...performance, activity, commission });
+});
 
 app.post("/api/v1/merchant/pamphlets", requireMerchant, sensitiveLimiter, async (req, res) => {
   const { label } = pamphletSchema.parse(req.body);

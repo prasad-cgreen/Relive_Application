@@ -1,14 +1,16 @@
 "use client";
 
-import { mobileDigits } from "@relive/shared";
+import { mobileDigits, type PartnerKind } from "@relive/shared";
 import { ArrowRight, Loader2, Store } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { ui } from "../../../components/agent-admin-dialogs";
 import { preloadTurnstile, Turnstile, TURNSTILE_SITE_KEY, type CaptchaState } from "../../../components/turnstile";
 import { api, apiErrorCode, apiMessage, apiRetryAfter } from "../../../lib/api";
+import { partnerHome } from "../../../lib/partner-home";
 
-// Merchant sign-in: the mobile number Relive added the shop with, then an OTP. There is no sign-up here: merchants are
-// added by Relive staff. Separate from the customer login, so a merchant who is also a customer stays signed in to both.
+// Partner sign-in, for CSPs, distributors and super distributors: the mobile number they were added with, then an OTP,
+// then their own dashboard. There is no sign-up here: partners are added by Relive or by the distributor above them.
+// Separate from the customer login, so a partner who is also a customer stays signed in to both.
 
 export default function MerchantLogin() {
   const [step, setStep] = useState<"mobile" | "otp">("mobile");
@@ -25,7 +27,9 @@ export default function MerchantLogin() {
   useEffect(preloadTurnstile, []);
   // Already signed in: straight to the dashboard.
   useEffect(() => {
-    api.get<{ authenticated: boolean }>("/merchant/session").then(({ data }) => data.authenticated && window.location.replace("/merchant")).catch(() => undefined);
+    api.get<{ authenticated: boolean; kind?: PartnerKind }>("/merchant/session")
+      .then(({ data }) => { if (data.authenticated && data.kind) window.location.replace(partnerHome(data.kind)); })
+      .catch(() => undefined);
   }, []);
   useEffect(() => {
     if (seconds <= 0) return;
@@ -66,8 +70,8 @@ export default function MerchantLogin() {
     setBusy(true);
     setError("");
     try {
-      await api.post("/merchant/auth/verify-otp", { transactionId, otp });
-      window.location.replace("/merchant");
+      const { data } = await api.post<{ kind: PartnerKind }>("/merchant/auth/verify-otp", { transactionId, otp });
+      window.location.replace(partnerHome(data.kind));
     } catch (requestError) {
       setOtp("");
       if (apiErrorCode(requestError) === "OTP_ATTEMPTS_EXCEEDED") setStep("mobile");
@@ -91,10 +95,10 @@ export default function MerchantLogin() {
           <span className="grid size-11 place-items-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
             <Store className="size-5" aria-hidden="true" />
           </span>
-          <h1 className="mt-4 text-xl font-semibold tracking-tight">Merchant sign-in</h1>
+          <h1 className="mt-4 text-xl font-semibold tracking-tight">Partner sign-in</h1>
           {step === "mobile" ? (
             <>
-              <p className={`mt-1 text-sm ${ui.muted}`}>Use the mobile number your shop was registered with Relive.</p>
+              <p className={`mt-1 text-sm ${ui.muted}`}>For CSPs, distributors and super distributors. Use the mobile number you&apos;re registered with.</p>
               <label htmlFor="mobile" className="mt-6 block text-sm font-medium">Mobile number</label>
               <div className="mt-1.5 flex rounded-xl focus-within:ring-4 focus-within:ring-emerald-600/10">
                 <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[#d8e3dc] bg-[#f4f8f6] px-3 text-sm text-[#5d7367] dark:border-[#1a3526] dark:bg-[#12241a] dark:text-[#8ba295]">+91</span>
@@ -141,10 +145,10 @@ export default function MerchantLogin() {
             </p>
           )}
         </form>
-        <p className="mt-6 text-center text-xs text-white/40">For shops registered with Relive. Not registered? Ask your Relive contact.</p>
+        <p className="mt-6 text-center text-xs text-white/40">Not registered? Ask your distributor or your Relive contact.</p>
         {/* On admin.relive.co.in this goes to "/" (frontend/proxy.ts); locally the page is at /admin/agents. */}
         <p className="mt-2 text-center text-xs text-white/40">
-          Relive staff? <a href="/admin/agents" className="font-semibold text-white/70 underline-offset-2 hover:text-white hover:underline">Admin sign-in</a>
+          Relive staff? <a href="/admin/agents" className="font-semibold text-white/70 underline-offset-2 hover:text-white hover:underline">Super Admin sign-in</a>
         </p>
       </div>
     </div>

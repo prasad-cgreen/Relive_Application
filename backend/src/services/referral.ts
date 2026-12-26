@@ -1,15 +1,21 @@
 import QRCode from "qrcode";
-import { PAMPHLET_LIMIT, type referralSchema } from "@relive/shared";
+import { isManager, PAMPHLET_LIMIT, REFERRING_KINDS, type referralSchema } from "@relive/shared";
 import type { z } from "zod";
 import { production } from "../database/clients.js";
-import type { PartnerKind } from "../generated/production/client.js";
+import { Prisma, type PartnerKind } from "../generated/production/client.js";
 import { decrypt, encrypt, hashMobile } from "../lib/crypto.js";
 import { HttpError } from "../lib/errors.js";
 import { writeAudit } from "./audit.js";
 import type { LoanCategory } from "./bureau.js";
 import { reverseGeocode } from "./geocode.js";
+import { commissionsOf, networkOf, savePartner, type Manager } from "./hierarchy.js";
 
-// Referral partners (agents and merchants) live in the agents table. Design: docs/referral-database-design.md.
+// Partners live in the agents table. Design: docs/referral-database-design.md. Who works under whom: hierarchy.ts.
+
+/** Only agents and CSPs bring in customers: a distributor's number or an old QR code of theirs earns nothing. */
+const referring = { kind: { in: [...REFERRING_KINDS] } };
+/** The partner behind a QR code or referral code, while it still counts. */
+export const activeReferrer = { active: true, ...referring };
 
 /**
  * A partner's QR code link: the landing page opens the login with the partner locked in as the referrer. It carries the
@@ -22,22 +28,8 @@ export const QR_OPTIONS = { width: 800, margin: 2 };
 /** A QR code as a PNG data URL (shown and downloaded on the admin and merchant pages). */
 export const agentQr = (site: string, agentId: string, qrCodeId?: string) => QRCode.toDataURL(referralLink(site, agentId, qrCodeId), QR_OPTIONS);
 
-/**
- * Adds a partner with its default QR code, or renames, reactivates and unarchives the partner with that number: same
- * row and id, so its history reconnects. No kind keeps the current one (a new partner is an AGENT). `publicPhone`: the
- * number a merchant prints on their pamphlets; none keeps the current one.
- */
-export function saveAgent(name: string, mobile: string, kind?: PartnerKind, publicPhone?: string) {
-  const mobileHash = hashMobile(mobile);
-  return production.agent.upsert({
-    where: { mobileHash },
-    create: {
-      name, kind, mobileHash, mobileLast4: mobile.slice(-4), mobileEncrypted: encrypt(mobile), publicPhone,
-      qrCodes: { create: { label: "Default", isDefault: true } },
-    },
-    update: { name, active: true, archivedAt: null, ...(kind && { kind }), ...(publicPhone && { publicPhone }) },
-  });
-}
+/** Adds or updates a partner as the Super Admin, without moving them (hierarchy.ts, savePartner). */
+export const saveAgent = (name: string, mobile: string, kind?: PartnerKind, publicPhone?: string) => savePartner(null, { name, mobile, kind, publicPhone });
 
 /**
  * What a customer may see of the partner whose QR code they scanned. An agent's number is their referral code, printed
@@ -53,18 +45,24 @@ export async function setPublicPhone(partnerId: string, publicPhone: string | nu
 }
 
 /**
- * Removes a partner. One with no scans or referrals is deleted, with its unused QR codes. One with history is archived
- * instead (the database refuses that delete), so its analytics stay; adding the number again brings it back. Null: no
- * such partner, or already archived.
+ * Removes a partner. One with no scans or referrals is deleted, with its unused QR codes. One with history (or archived
+ * partners under them) is archived instead (the database refuses that delete), so its analytics stay; adding the number
+ * again brings it back. Refused while others still work under them. Null: no such partner, or already archived.
  */
 export async function removeAgent(id: string) {
-  const agent = await production.agent.findFirst({ where: { id, archivedAt: null }, select: { mobileLast4: true, kind: true } });
-  if (!agent) return null;
+  const found = await production.agent.findFirst({
+    where: { id, archivedAt: null }, select: { mobileLast4: true, kind: true, _count: { select: { children: { where: { archivedAt: null } } } } },
+  });
+  if (!found) return null;
+  const { _count: { children }, ...agent } = found;
+  if (children) {
+    throw new HttpError(409, "PARTNER_HAS_NETWORK", `${children} ${children === 1 ? "partner works" : "partners work"} under them. Move or delete ${children === 1 ? "that one" : "those"} first`);
+  }
   try {
     await production.agent.delete({ where: { id } });
     return { ...agent, archived: false };
   } catch (error) {
-    if ((error as { code?: string }).code !== "P2003") throw error; // P2003: a scan or referral refers to it
+    if ((error as { code?: string }).code !== "P2003") throw error; // P2003: a scan, a referral or an archived partner refers to it
     await production.agent.update({ where: { id }, data: { archivedAt: new Date(), active: false } });
     return { ...agent, archived: true };
   }
@@ -73,33 +71,36 @@ export async function removeAgent(id: string) {
 const status = (agent: { active: boolean; archivedAt: Date | null }) => (agent.archivedAt ? "ARCHIVED" : agent.active ? "ACTIVE" : "INACTIVE");
 
 /**
- * Every agent and merchant, newest first (archived ones too: the page hides them by default), with scans and the
+ * Every partner a manager has under them (the Super Admin: all), newest first, archived ones too, with scans and the
  * customers credited to them (referrals.partner_id): how many came via a QR code and how many completed onboarding.
+ * Their own numbers and commission only: the page adds up a distributor's network. locked: switched off above this manager's level.
  */
-export async function listAgents() {
-  const [agents, counts] = await Promise.all([
-    production.agent.findMany({ orderBy: { createdAt: "desc" } }),
-    production.$queryRaw<{ id: string; scans: number; unique_scans: number; referrals: number; via_qr: number; onboarded: number }[]>`
-      WITH s AS (
-        SELECT partner_id, count(*)::int AS scans, count(DISTINCT coalesce(device_id, user_id, id))::int AS unique_scans
-        FROM referral_visits GROUP BY partner_id
-      ), r AS (
-        SELECT partner_id, count(*)::int AS referrals, (count(*) FILTER (WHERE source = 'QR'))::int AS via_qr,
-               (count(*) FILTER (WHERE onboarding_completed_at IS NOT NULL))::int AS onboarded
-        FROM referral_journeys WHERE referral_id IS NOT NULL AND partner_id IS NOT NULL GROUP BY partner_id
-      )
-      SELECT a.id::text AS id, coalesce(s.scans, 0) AS scans, coalesce(s.unique_scans, 0) AS unique_scans,
-             coalesce(r.referrals, 0) AS referrals, coalesce(r.via_qr, 0) AS via_qr, coalesce(r.onboarded, 0) AS onboarded
-      FROM agents a LEFT JOIN s ON s.partner_id = a.id LEFT JOIN r ON r.partner_id = a.id`,
-  ]);
+export async function listAgents(manager: Manager = null) {
+  const agents = await production.agent.findMany({ where: networkOf(manager), orderBy: { createdAt: "desc" } });
+  const ids = new Set(agents.map((agent) => agent.id));
+  const mine = manager ? Prisma.sql`AND partner_id = ANY(${[...ids]}::uuid[])` : Prisma.empty;
+  const counts = await production.$queryRaw<{ id: string; scans: number; unique_scans: number; referrals: number; via_qr: number; onboarded: number }[]>`
+    WITH s AS (
+      SELECT partner_id, count(*)::int AS scans, count(DISTINCT coalesce(device_id, user_id, id))::int AS unique_scans
+      FROM referral_visits WHERE true ${mine} GROUP BY partner_id
+    ), r AS (
+      SELECT partner_id, count(*)::int AS referrals, (count(*) FILTER (WHERE source = 'QR'))::int AS via_qr,
+             (count(*) FILTER (WHERE onboarding_completed_at IS NOT NULL))::int AS onboarded
+      FROM referral_journeys WHERE referral_id IS NOT NULL AND partner_id IS NOT NULL ${mine} GROUP BY partner_id
+    )
+    SELECT coalesce(s.partner_id, r.partner_id)::text AS id, coalesce(s.scans, 0) AS scans, coalesce(s.unique_scans, 0) AS unique_scans,
+           coalesce(r.referrals, 0) AS referrals, coalesce(r.via_qr, 0) AS via_qr, coalesce(r.onboarded, 0) AS onboarded
+    FROM s FULL JOIN r ON r.partner_id = s.partner_id`;
   const byAgent = new Map(counts.map((row) => [row.id, row]));
+  const commissions = await commissionsOf([...ids]);
   return agents.map((agent) => {
     const row = byAgent.get(agent.id);
     return {
-      id: agent.id, name: agent.name, kind: agent.kind, mobile: decrypt(agent.mobileEncrypted), publicPhone: agent.publicPhone,
+      id: agent.id, name: agent.name, kind: agent.kind, parentId: agent.parentId, mobile: decrypt(agent.mobileEncrypted), publicPhone: agent.publicPhone,
       active: agent.active, status: status(agent),
+      locked: Boolean(manager) && !agent.active && agent.deactivatedById !== manager!.id && !ids.has(agent.deactivatedById ?? ""),
       scans: row?.scans ?? 0, uniqueScans: row?.unique_scans ?? 0, referrals: row?.referrals ?? 0, viaQr: row?.via_qr ?? 0,
-      onboarded: row?.onboarded ?? 0, createdAt: agent.createdAt.toISOString(), archivedAt: agent.archivedAt?.toISOString() ?? null,
+      onboarded: row?.onboarded ?? 0, commission: commissions.get(agent.id) ?? null, createdAt: agent.createdAt.toISOString(), archivedAt: agent.archivedAt?.toISOString() ?? null,
     };
   });
 }
@@ -148,7 +149,7 @@ async function noReportReasons(partnerId: string) {
  */
 export async function partnerPerformance(partnerId: string, staff = false) {
   const [[totals], qrCodes, recent, categories, noReport] = await Promise.all([
-    production.$queryRaw<{ scans: number; unique_scans: number; mobile_verified: number; returning_customers: number; registrations: number; onboarded: number }[]>`
+    production.$queryRaw<{ scans: number; unique_scans: number; mobile_verified: number; returning_customers: number; registrations: number; via_qr: number; onboarded: number }[]>`
       WITH signed_in AS (
         SELECT bool_or(p.created_at IS NULL OR p.created_at >= v.mobile_verified_at) AS new_customer
         FROM referral_visits v LEFT JOIN user_profiles p ON p.user_id = v.user_id
@@ -161,6 +162,7 @@ export async function partnerPerformance(partnerId: string, staff = false) {
         (SELECT (count(*) FILTER (WHERE new_customer))::int FROM signed_in) AS mobile_verified,
         (SELECT (count(*) FILTER (WHERE NOT new_customer))::int FROM signed_in) AS returning_customers,
         (SELECT count(*)::int FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid) AS registrations,
+        (SELECT count(*)::int FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid AND source = 'QR') AS via_qr,
         (SELECT count(*)::int FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid AND referral_status = 'COMPLETED') AS onboarded`,
     production.$queryRaw<{ id: string; label: string; is_default: boolean; created_at: Date; scans: number; unique_scans: number; registrations: number; onboarded: number }[]>`
       WITH v AS (
@@ -202,7 +204,7 @@ export async function partnerPerformance(partnerId: string, staff = false) {
   return {
     totals: {
       scans: totals!.scans, uniqueScans: totals!.unique_scans, mobileVerified: totals!.mobile_verified,
-      returningCustomers: totals!.returning_customers, registrations: totals!.registrations, onboarded: totals!.onboarded,
+      returningCustomers: totals!.returning_customers, registrations: totals!.registrations, viaQr: totals!.via_qr, onboarded: totals!.onboarded,
       // unclassified: reports from before categories existed (npm run backfill-loan-category fills them)
       onboardedBy: { writeOff: onboardedAs("WRITE_OFF"), npa: onboardedAs("NPA"), other: onboardedAs("OTHER"), unclassified: onboardedAs(null) },
     },
@@ -261,7 +263,7 @@ export type Visit = { visitId: string; deviceId?: string; partnerId: string; qrC
  */
 export async function recordVisit(visit: Visit, userId?: string) {
   const qr = await production.qrCode.findFirst({
-    where: { partnerId: visit.partnerId, partner: { archivedAt: null }, OR: [{ isDefault: true }, ...(visit.qrCodeId ? [{ id: visit.qrCodeId, archivedAt: null }] : [])] },
+    where: { partnerId: visit.partnerId, partner: { archivedAt: null, ...referring }, OR: [{ isDefault: true }, ...(visit.qrCodeId ? [{ id: visit.qrCodeId, archivedAt: null }] : [])] },
     orderBy: { isDefault: "asc" }, // the pamphlet asked for, if it is this partner's
     select: { id: true },
   });
@@ -296,25 +298,37 @@ export async function scanAreas(partnerId: string) {
   return { located: rows[0]?.located ?? 0, top: rows.map(({ lat, lng, scans }) => ({ lat, lng, scans })) };
 }
 
+/** Scans and registrations per day (Indian time) for the last 30 days, oldest first, of these partners added up. null: every partner. */
+async function activityDays(partnerIds: string[] | null) {
+  const theirs = partnerIds ? Prisma.sql`partner_id = ANY(${partnerIds}::uuid[])` : Prisma.sql`partner_id IS NOT NULL`;
+  return production.$queryRaw<{ day: string; scans: number; registrations: number }[]>`
+    WITH d AS (
+      SELECT generate_series(today - interval '29 days', today, interval '1 day') AS day
+      FROM (SELECT date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AS today) t
+    ), v AS (
+      SELECT date_trunc('day', landed_at AT TIME ZONE 'Asia/Kolkata') AS day, count(*)::int AS scans
+      FROM referral_visits WHERE ${theirs} AND landed_at >= now() - interval '31 days' GROUP BY 1
+    ), r AS (
+      SELECT date_trunc('day', created_at AT TIME ZONE 'Asia/Kolkata') AS day, count(*)::int AS registrations
+      FROM referrals WHERE ${theirs} AND created_at >= now() - interval '31 days' GROUP BY 1
+    )
+    SELECT to_char(d.day, 'YYYY-MM-DD') AS day, coalesce(v.scans, 0) AS scans, coalesce(r.registrations, 0) AS registrations
+    FROM d LEFT JOIN v ON v.day = d.day LEFT JOIN r ON r.day = d.day ORDER BY d.day`;
+}
+
+/** The same for everyone a manager has under them. */
+export async function networkDays(manager: Manager) {
+  if (!manager) return activityDays(null);
+  return activityDays((await production.agent.findMany({ where: networkOf(manager), select: { id: true } })).map(({ id }) => id));
+}
+
 /**
- * Staff only: a partner's scans and registrations per day (Indian time) for the last 30 days, oldest first, with when
- * their QR codes were last scanned and when they last signed in (merchants; null = never).
+ * One partner's last 30 days (a distributor's: their network's), with when their QR codes were last scanned and when they
+ * last signed in (null = never).
  */
-export async function partnerActivity(partnerId: string) {
+export async function partnerActivity(partnerId: string, kind: PartnerKind) {
   const [days, scan, signIn] = await Promise.all([
-    production.$queryRaw<{ day: string; scans: number; registrations: number }[]>`
-      WITH d AS (
-        SELECT generate_series(today - interval '29 days', today, interval '1 day') AS day
-        FROM (SELECT date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AS today) t
-      ), v AS (
-        SELECT date_trunc('day', landed_at AT TIME ZONE 'Asia/Kolkata') AS day, count(*)::int AS scans
-        FROM referral_visits WHERE partner_id = ${partnerId}::uuid AND landed_at >= now() - interval '31 days' GROUP BY 1
-      ), r AS (
-        SELECT date_trunc('day', created_at AT TIME ZONE 'Asia/Kolkata') AS day, count(*)::int AS registrations
-        FROM referrals WHERE partner_id = ${partnerId}::uuid AND created_at >= now() - interval '31 days' GROUP BY 1
-      )
-      SELECT to_char(d.day, 'YYYY-MM-DD') AS day, coalesce(v.scans, 0) AS scans, coalesce(r.registrations, 0) AS registrations
-      FROM d LEFT JOIN v ON v.day = d.day LEFT JOIN r ON r.day = d.day ORDER BY d.day`,
+    isManager(kind) ? networkDays({ id: partnerId, kind }) : activityDays([partnerId]),
     production.referralVisit.findFirst({ where: { partnerId }, orderBy: { landedAt: "desc" }, select: { landedAt: true } }),
     production.partnerSession.findFirst({ where: { partnerId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
   ]);
@@ -391,7 +405,7 @@ export async function resolveReferral(userId: string, input: z.infer<typeof refe
   if (!input) return null;
   let mobile: string;
   if ("agentId" in input) {
-    const qrAgent = await production.agent.findFirst({ where: { id: input.agentId, active: true }, select: { mobileEncrypted: true } });
+    const qrAgent = await production.agent.findFirst({ where: { id: input.agentId, ...activeReferrer }, select: { mobileEncrypted: true } });
     if (!qrAgent) throw new HttpError(422, "REFERRAL_QR_INACTIVE", "This QR code is no longer active. Enter a referrer's number, or leave the field blank");
     mobile = decrypt(qrAgent.mobileEncrypted);
   } else {
@@ -400,7 +414,7 @@ export async function resolveReferral(userId: string, input: z.infer<typeof refe
   const mobileHash = hashMobile(mobile);
   const [self, agent, referrer] = await Promise.all([
     production.user.findUnique({ where: { id: userId }, select: { mobileHash: true } }),
-    production.agent.findFirst({ where: { mobileHash, active: true }, select: { id: true, kind: true } }),
+    production.agent.findFirst({ where: { mobileHash, ...activeReferrer }, select: { id: true, kind: true } }),
     production.user.findUnique({ where: { mobileHash }, select: { id: true } }),
   ]);
   if (self?.mobileHash === mobileHash) throw new HttpError(422, "REFERRAL_SELF", "You can't use your own mobile number as a referral code");

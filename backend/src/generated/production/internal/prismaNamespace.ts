@@ -405,6 +405,7 @@ export const ModelName = {
   PartnerOtpTransaction: 'PartnerOtpTransaction',
   PartnerSession: 'PartnerSession',
   Referral: 'Referral',
+  PartnerCommission: 'PartnerCommission',
   UserProfile: 'UserProfile',
   UserConsent: 'UserConsent',
   OtpTransaction: 'OtpTransaction',
@@ -431,7 +432,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "adminPassword" | "agent" | "qrCode" | "referralVisit" | "partnerOtpTransaction" | "partnerSession" | "referral" | "userProfile" | "userConsent" | "otpTransaction" | "userSession" | "kycVerification" | "creditReport" | "creditReportPdf" | "userConcern" | "dashboardInsight" | "apiTransaction" | "supportRequest"
+    modelProps: "user" | "adminPassword" | "agent" | "qrCode" | "referralVisit" | "partnerOtpTransaction" | "partnerSession" | "referral" | "partnerCommission" | "userProfile" | "userConsent" | "otpTransaction" | "userSession" | "kycVerification" | "creditReport" | "creditReportPdf" | "userConcern" | "dashboardInsight" | "apiTransaction" | "supportRequest"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1024,6 +1025,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.ReferralCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.ReferralCountAggregateOutputType> | number
+        }
+      }
+    }
+    PartnerCommission: {
+      payload: Prisma.$PartnerCommissionPayload<ExtArgs>
+      fields: Prisma.PartnerCommissionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PartnerCommissionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PartnerCommissionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload>
+        }
+        findFirst: {
+          args: Prisma.PartnerCommissionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PartnerCommissionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload>
+        }
+        findMany: {
+          args: Prisma.PartnerCommissionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload>[]
+        }
+        create: {
+          args: Prisma.PartnerCommissionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload>
+        }
+        createMany: {
+          args: Prisma.PartnerCommissionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PartnerCommissionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload>[]
+        }
+        delete: {
+          args: Prisma.PartnerCommissionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload>
+        }
+        update: {
+          args: Prisma.PartnerCommissionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload>
+        }
+        deleteMany: {
+          args: Prisma.PartnerCommissionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PartnerCommissionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PartnerCommissionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload>[]
+        }
+        upsert: {
+          args: Prisma.PartnerCommissionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerCommissionPayload>
+        }
+        aggregate: {
+          args: Prisma.PartnerCommissionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePartnerCommission>
+        }
+        groupBy: {
+          args: Prisma.PartnerCommissionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerCommissionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PartnerCommissionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerCommissionCountAggregateOutputType> | number
         }
       }
     }
@@ -1920,7 +1995,10 @@ export const AgentScalarFieldEnum = {
   otpFailedCount: 'otpFailedCount',
   otpBlockedUntil: 'otpBlockedUntil',
   publicPhone: 'publicPhone',
-  createdAt: 'createdAt'
+  createdAt: 'createdAt',
+  parentId: 'parentId',
+  deactivatedById: 'deactivatedById',
+  detailsEncrypted: 'detailsEncrypted'
 } as const
 
 export type AgentScalarFieldEnum = (typeof AgentScalarFieldEnum)[keyof typeof AgentScalarFieldEnum]
@@ -2001,6 +2079,23 @@ export const ReferralScalarFieldEnum = {
 } as const
 
 export type ReferralScalarFieldEnum = (typeof ReferralScalarFieldEnum)[keyof typeof ReferralScalarFieldEnum]
+
+
+export const PartnerCommissionScalarFieldEnum = {
+  id: 'id',
+  partnerId: 'partnerId',
+  enquiries: 'enquiries',
+  perEnquiry: 'perEnquiry',
+  enquiryCommission: 'enquiryCommission',
+  amountSettled: 'amountSettled',
+  settledCommission: 'settledCommission',
+  total: 'total',
+  paid: 'paid',
+  pending: 'pending',
+  uploadedAt: 'uploadedAt'
+} as const
+
+export type PartnerCommissionScalarFieldEnum = (typeof PartnerCommissionScalarFieldEnum)[keyof typeof PartnerCommissionScalarFieldEnum]
 
 
 export const UserProfileScalarFieldEnum = {
@@ -2341,6 +2436,20 @@ export type ListEnumReferralSourceFieldRefInput<$PrismaModel> = FieldRefInputTyp
 
 
 /**
+ * Reference to a field of type 'Decimal'
+ */
+export type DecimalFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Decimal'>
+    
+
+
+/**
+ * Reference to a field of type 'Decimal[]'
+ */
+export type ListDecimalFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Decimal[]'>
+    
+
+
+/**
  * Reference to a field of type 'ProfileSource'
  */
 export type EnumProfileSourceFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ProfileSource'>
@@ -2666,6 +2775,7 @@ export type GlobalOmitConfig = {
   partnerOtpTransaction?: Prisma.PartnerOtpTransactionOmit
   partnerSession?: Prisma.PartnerSessionOmit
   referral?: Prisma.ReferralOmit
+  partnerCommission?: Prisma.PartnerCommissionOmit
   userProfile?: Prisma.UserProfileOmit
   userConsent?: Prisma.UserConsentOmit
   otpTransaction?: Prisma.OtpTransactionOmit
