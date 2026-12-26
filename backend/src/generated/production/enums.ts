@@ -99,7 +99,9 @@ export type TransactionStatus = (typeof TransactionStatus)[keyof typeof Transact
 
 export const PartnerKind = {
   AGENT: 'AGENT',
-  MERCHANT: 'MERCHANT'
+  MERCHANT: 'MERCHANT',
+  SUPER_DISTRIBUTOR: 'SUPER_DISTRIBUTOR',
+  DISTRIBUTOR: 'DISTRIBUTOR'
 } as const
 
 export type PartnerKind = (typeof PartnerKind)[keyof typeof PartnerKind]

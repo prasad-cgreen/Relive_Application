@@ -59,6 +59,7 @@ export const ModelName = {
   PartnerOtpTransaction: 'PartnerOtpTransaction',
   PartnerSession: 'PartnerSession',
   Referral: 'Referral',
+  PartnerCommission: 'PartnerCommission',
   UserProfile: 'UserProfile',
   UserConsent: 'UserConsent',
   OtpTransaction: 'OtpTransaction',
@@ -128,7 +129,10 @@ export const AgentScalarFieldEnum = {
   otpFailedCount: 'otpFailedCount',
   otpBlockedUntil: 'otpBlockedUntil',
   publicPhone: 'publicPhone',
-  createdAt: 'createdAt'
+  createdAt: 'createdAt',
+  parentId: 'parentId',
+  deactivatedById: 'deactivatedById',
+  detailsEncrypted: 'detailsEncrypted'
 } as const
 
 export type AgentScalarFieldEnum = (typeof AgentScalarFieldEnum)[keyof typeof AgentScalarFieldEnum]
@@ -209,6 +213,23 @@ export const ReferralScalarFieldEnum = {
 } as const
 
 export type ReferralScalarFieldEnum = (typeof ReferralScalarFieldEnum)[keyof typeof ReferralScalarFieldEnum]
+
+
+export const PartnerCommissionScalarFieldEnum = {
+  id: 'id',
+  partnerId: 'partnerId',
+  enquiries: 'enquiries',
+  perEnquiry: 'perEnquiry',
+  enquiryCommission: 'enquiryCommission',
+  amountSettled: 'amountSettled',
+  settledCommission: 'settledCommission',
+  total: 'total',
+  paid: 'paid',
+  pending: 'pending',
+  uploadedAt: 'uploadedAt'
+} as const
+
+export type PartnerCommissionScalarFieldEnum = (typeof PartnerCommissionScalarFieldEnum)[keyof typeof PartnerCommissionScalarFieldEnum]
 
 
 export const UserProfileScalarFieldEnum = {

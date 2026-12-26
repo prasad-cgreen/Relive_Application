@@ -1,25 +1,38 @@
 "use client";
 
-// Dialogs for the agents admin page (app/admin/agents): add agents or merchants (one, or many from a CSV), a QR card
-// and a merchant's pamphlet contact number (both also used on the merchant page), and the deactivate and delete
-// confirmations. Phones get bottom sheets, larger screens centred dialogs.
+// Dialogs for managing partners (partner-board.tsx): add partners (one, or many from a sheet), a QR card and a CSP's
+// pamphlet contact number (both also used on the CSP's own page), move, and the deactivate and delete confirmations.
+// Phones get bottom sheets, larger screens centred dialogs.
 
-import { AGENT_IMPORT_BATCH, adminPasswordSchema, agentCsvRows, agentSchema } from "@relive/shared";
+import {
+  AGENT_IMPORT_BATCH, adminPasswordSchema, checkSheetRow, findAbove, LEVEL_NAME, PARENT_KIND, PARTNER_KINDS, refersCustomers,
+  type CheckedRow, type Commission, type LevelKind, type ManagerKind, type PartnerKind, type SheetRow,
+} from "@relive/shared";
 import { AlertCircle, Check, CheckCircle2, Copy, Download, Eye, EyeOff, FileSpreadsheet, Loader2, QrCode, UploadCloud, UserPlus, X } from "lucide-react";
 import { Dialog, Tabs } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, apiErrorCode } from "../lib/api";
+import { readPartnerFile } from "../lib/partner-file";
 import { PAMPHLET_DESIGNS, renderPamphlet, type PamphletDesign } from "../lib/pamphlet";
+import type { CommissionFigures } from "./dashboard-ui";
 
-export type Kind = "AGENT" | "MERCHANT";
+export type Kind = PartnerKind;
+/** Who is looking: the Super Admin (everyone), or a super distributor or distributor (their own network). */
+export type Viewer = "ADMIN" | ManagerKind;
+// parentId: who they work under; null = directly under the Super Admin. locked: switched off above the viewer's level.
+// commission: their own latest figures (dashboard-ui.tsx).
 export type Agent = {
-  id: string; name: string; kind: Kind; mobile: string; publicPhone: string | null; active: boolean; status: "ACTIVE" | "INACTIVE" | "ARCHIVED";
+  id: string; name: string; kind: Kind; parentId: string | null; locked: boolean; mobile: string; publicPhone: string | null; active: boolean; status: "ACTIVE" | "INACTIVE" | "ARCHIVED";
   scans: number; uniqueScans: number; referrals: number; viaQr: number; onboarded: number; createdAt: string; archivedAt: string | null;
+  commission: CommissionFigures | null;
 };
 /** A QR code to show: a partner's default one, or (label) a merchant's pamphlet. contact: printed on a merchant's pamphlets. */
 export type AgentQr = { agent: Pick<Agent, "name" | "kind" | "mobile" | "active">; link: string; image: string; label?: string; contact?: string | null };
-export const KIND_LABEL: Record<Kind, string> = { AGENT: "Agent", MERCHANT: "Merchant" };
+// A merchant is called a CSP everywhere on screen.
+export const KIND_LABEL: Record<Kind, string> = { SUPER_DISTRIBUTOR: "Super distributor", DISTRIBUTOR: "Distributor", MERCHANT: "CSP", AGENT: "Agent" };
+/** The same inside a sentence. */
+export const kindNoun = (kind: Kind) => LEVEL_NAME[kind];
 type ImportResult = { added: number; updated: number; errors: { row: number; message: string }[] };
 
 export const ui = {
@@ -35,8 +48,23 @@ export const ui = {
 };
 
 export const formatMobile = (mobile: string) => `+91 ${mobile.slice(0, 5)} ${mobile.slice(5)}`;
+export const rupees = (amount: number) => `${amount < 0 ? "−" : ""}₹${Math.abs(amount).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 export const plural = (n: number, word: string) => `${n.toLocaleString("en-IN")} ${word}${n === 1 ? "" : "s"}`;
-const TEMPLATE = `data:text/csv;charset=utf-8,${encodeURIComponent("name,mobile\nPriya Nair,9876500001\nRavi Kumar,9876500002\n")}`;
+
+// Templates to download. The Super Admin's has the columns of the company's own sheet ("Relive Import Format"), plus who they
+// work under, with one example per level. The example numbers are not real numbers, so a row someone forgets to delete is
+// refused instead of added.
+const asCsv = (rows: string[][]) => `data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${rows.map((row) => row.join(",")).join("\r\n")}\r\n`)}`;
+const TEMPLATE = asCsv([["Name", "Mobile"], ["Sharma Medical (example)", "98765xxxxx"]]);
+const ONBOARDING_TEMPLATE = asCsv([
+  [
+    "Sr No", "User Type", "User Name", "User Mobile No", "User Whats App No", "Email ID", "No of Enquiry", "Commission of Per Enquiry", "Enquiry Commission Generated", "Amount Settled",
+    "Settled Amount Commission", "Total Commission", "Commission Paid", "Commission Pending", "Works Under",
+  ],
+  ["1", "Super Distributor", "Mehta Enterprises (example)", "98765xxxxx"],
+  ["2", "Distributor", "Joshi Agencies (example)", "98765xxxxx", "", "", "", "", "", "", "", "", "", "", "Mehta Enterprises"],
+  ["3", "CSP", "Sharma Medical (example)", "98765xxxxx", "98765xxxxx", "shop@example.com", "5", "40", "200", "50000", "2000", "2200", "1000", "1200", "Joshi Agencies"],
+]);
 
 /** Each dialog reports failures through this: it handles an expired admin sign-in and returns the message to show. */
 export type Fail = (error: unknown) => string;
@@ -76,28 +104,109 @@ function ErrorText({ children }: { children: React.ReactNode }) {
 
 // ─── Add agents ──────────────────────────────────────────────────────────────
 
-type PreviewRow = { row: number; name: string; mobile: string; error?: string };
+/** A row of the sheet as it will be saved. cells: as typed, sent to the server, which checks it again. */
+type PreviewRow = { cells: SheetRow; checked?: CheckedRow; known?: boolean; above?: string; note?: string; error?: string };
+type Sheet = { name: string; rows: SheetRow[]; kept: string[]; tab?: string };
 
-export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
-  tab: "one" | "csv"; onClose: () => void; onAdded: (agentId: string) => void; onImported: () => void; fail: Fail;
+/** The figures that matter most, in words. Nothing while they are all zero, as in the sheet's empty formulas. */
+const commissionLine = (commission: Commission | undefined) => (commission && Object.values(commission).some(Boolean)
+  ? [
+    commission.enquiries !== undefined && `${commission.enquiries.toLocaleString("en-IN")} ${commission.enquiries === 1 ? "enquiry" : "enquiries"}`,
+    commission.total !== undefined && `commission ${rupees(commission.total)}`, commission.paid !== undefined && `paid ${rupees(commission.paid)}`,
+    commission.pending !== undefined && `pending ${rupees(commission.pending)}`,
+  ].filter(Boolean).join(" · ")
+  : "");
+
+/**
+ * The sheet's rows as they will be saved, from the top level down, as a row can name someone else in the sheet.
+ * `kind` and `parentId`: picked on the page, for the rows that don't say.
+ */
+function previewRows(rows: SheetRow[], kind: Kind, parentId: string, agents: Agent[]): PreviewRow[] {
+  const byId = new Map(agents.map((agent) => [agent.id, agent]));
+  const byMobile = new Map(agents.map((agent) => [agent.mobile, agent]));
+  const rowOf = new Map<string, number>(); // by number, to find one listed twice
+  const people = agents.filter((agent) => agent.status !== "ARCHIVED").map(({ name, mobile, kind: level }) => ({ name, mobile, kind: level }));
+  const read = rows.map((cells) => ({ cells, checked: checkSheetRow(cells, kind) }));
+  const done = new Map<number, PreviewRow>();
+  for (const level of PARTNER_KINDS) {
+    const above = PARENT_KIND[level];
+    for (const { cells, checked } of read) {
+      if ("error" in checked) { done.set(cells.row, { cells, error: checked.error }); continue; }
+      if (checked.kind !== level) continue;
+      const found = checked.under && above ? findAbove(checked.under, above, people.filter((one) => one.kind === above)) : undefined;
+      if (typeof found === "string") { done.set(cells.row, { cells, error: found }); continue; }
+      const first = rowOf.get(checked.mobile);
+      if (first !== undefined) { done.set(cells.row, { cells, error: `Same mobile number as row ${first}. Keep only one of them` }); continue; }
+      rowOf.set(checked.mobile, cells.row);
+      const existing = byMobile.get(checked.mobile);
+      const picked = level === kind ? byId.get(parentId) : undefined;
+      const stays = existing?.kind === level && existing.parentId ? byId.get(existing.parentId) : undefined;
+      const over = found?.name ?? picked?.name ?? stays?.name;
+      const already = people.findIndex((one) => one.mobile === checked.mobile);
+      if (already >= 0) people[already] = { name: checked.name, mobile: checked.mobile, kind: level };
+      else people.push({ name: checked.name, mobile: checked.mobile, kind: level });
+      done.set(cells.row, {
+        cells, checked, known: Boolean(existing), above: above && (over ? `under ${over}` : "not under anyone yet"),
+        note: existing?.status === "ARCHIVED" ? "Deleted earlier: this brings them back" : existing?.status === "INACTIVE" ? "Switched off: stays off" : undefined,
+      });
+    }
+  }
+  return rows.map(({ row }) => done.get(row)!);
+}
+
+/** Rows in the order and size the server takes them: top level first, and small enough for one request. */
+function batches(rows: PreviewRow[]) {
+  const sorted = rows.filter((row) => row.checked).sort((a, b) => PARTNER_KINDS.indexOf(a.checked!.kind!) - PARTNER_KINDS.indexOf(b.checked!.kind!));
+  const all: SheetRow[][] = [[]];
+  let size = 0;
+  for (const { cells, checked } of sorted) {
+    const row = { ...cells, ...(checked!.details.length && { details: checked!.details }) }; // details without full Aadhaar numbers
+    const bytes = new Blob([JSON.stringify(row)]).size;
+    if (size + bytes > 24_000 || all.at(-1)!.length === AGENT_IMPORT_BATCH) { all.push([]); size = 0; }
+    all.at(-1)!.push(row);
+    size += bytes;
+  }
+  return all.filter((batch) => batch.length);
+}
+
+const KIND_CHOICE: Record<LevelKind, string> = { SUPER_DISTRIBUTOR: "Super distributor", DISTRIBUTOR: "Distributor", MERCHANT: "CSP (shop)" };
+const NAME_HINT: Record<LevelKind, string> = { SUPER_DISTRIBUTOR: "e.g. Mehta Enterprises, Mumbai", DISTRIBUTOR: "e.g. Joshi Agencies, Thane", MERCHANT: "e.g. Sharma Medical, Andheri" };
+
+/**
+ * `base`: the API these partners live at. `kinds`: the levels this viewer may add. `start`: what the page was showing,
+ * so "Add" on a distributor's page adds a CSP under them. The Super Admin's sheet can also give each partner's level, who
+ * they work under, their commission figures and any other details, all kept as they are; a distributor's gives names and numbers.
+ */
+export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClose, onAdded, onImported, fail }: {
+  tab: "one" | "csv"; base: string; viewer: Viewer; kinds: readonly LevelKind[]; agents: Agent[]; start: { kind: LevelKind; parentId?: string };
+  onClose: () => void; onAdded: (agentId: string) => void; onImported: () => void; fail: Fail;
 }) {
+  const [mode, setMode] = useState(tab);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [file, setFile] = useState<{ name: string; rows: PreviewRow[] } | null>(null);
+  const [file, setFile] = useState<Sheet | null>(null);
   const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
-  const [kind, setKind] = useState<Kind>("AGENT"); // for one, or for every row of a CSV
-  const noun = kind === "MERCHANT" ? "merchant" : "agent";
+  const [kind, setKind] = useState<LevelKind>(start.kind); // for one, or for every row of a CSV
+  const [parentId, setParentId] = useState(start.parentId ?? "");
+  const noun = kindNoun(kind);
+  const parentKind = PARENT_KIND[kind];
+  // Someone one level below the viewer works under the viewer: nothing to choose.
+  const choosesParent = parentKind !== undefined && parentKind !== viewer;
+  const parents = choosesParent ? parentsFor(kind, agents) : [];
+  const parentMissing = choosesParent && viewer !== "ADMIN" && !parentId;
+  const place = { kind, parentId: choosesParent && parentId ? parentId : undefined };
 
   const addOne = async (form: HTMLFormElement) => {
     const values = new FormData(form);
     setBusy(true);
     setError("");
     try {
-      const { data } = await api.post<{ id: string }>("/admin/agents", {
-        name: values.get("name"), mobile: values.get("mobile"), kind, publicPhone: values.get("publicPhone") || undefined,
+      const { data } = await api.post<{ id: string }>(base, {
+        name: values.get("name"), mobile: values.get("mobile"), ...place, publicPhone: values.get("publicPhone") || undefined,
       });
-      toast.success(`${String(values.get("name")).trim()} is ready. Here's their QR code.`);
+      const name = String(values.get("name")).trim();
+      toast.success(refersCustomers(kind) ? `${name} is ready. Here's their QR code.` : `${name} is ready. They can sign in at ${signInAddress()}`);
       onAdded(data.id);
     } catch (requestError) {
       setError(fail(requestError));
@@ -106,49 +215,44 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
     }
   };
 
-  // The rows are checked in the browser first (same rules as the server), so problems show before anything is saved.
+  const full = viewer === "ADMIN";
   const readFile = async (picked: File | undefined) => {
     if (!picked) return;
     setError("");
     setResult(null);
-    if (!/\.csv$/i.test(picked.name) && picked.type !== "text/csv") {
-      setFile(null);
-      setError("Choose a .csv file. In Excel or Google Sheets: File › Save as / Download › CSV.");
-      return;
-    }
-    const rows = agentCsvRows(await picked.text()).map((row) => {
-      const checked = agentSchema.safeParse(row);
-      return checked.success ? row : { ...row, error: checked.error.issues[0]?.message ?? "Check this row" };
-    });
-    if (rows.length === 0) {
-      setFile(null);
-      setError(`No ${noun}s found in this file. It needs a name column and a mobile number column.`);
-      return;
-    }
-    setFile({ name: picked.name, rows });
+    setFile(null);
+    const read = await readPartnerFile(picked);
+    if ("problem" in read) { setError(read.problem); return; }
+    setFile({ name: picked.name, ...read, ...(!full && { rows: read.rows.map(({ row, name, mobile }) => ({ row, name, mobile })), kept: [] }) });
   };
 
-  const valid = file?.rows.filter((row) => !row.error) ?? [];
-  const invalid = file?.rows.filter((row) => row.error) ?? [];
+  // The rows are checked in the browser first (same rules as the server), so problems show before anything is saved.
+  const rows = file ? previewRows(file.rows, kind, place.parentId ?? "", agents) : [];
+  const valid = rows.filter((row) => row.checked);
+  const invalid = rows.filter((row) => row.error);
+  const saves = valid.every((row) => !row.known) ? "Add" : valid.every((row) => row.known) ? "Update" : "Save";
+  // With a full sheet, the level and "works under" picked here are only for the rows that don't name a level themselves.
+  const fromSheet = mode === "csv" && full;
+  const asksLevel = !fromSheet || (!result && (!file || file.rows.some((row) => !row.level)));
+  // "3 distributors" when the whole sheet is one level, else "3 partners".
+  const sheetNoun = valid.every((row) => row.checked!.kind === valid[0]!.checked!.kind) ? kindNoun(valid[0]?.checked!.kind ?? kind) : "partner";
 
   const importRows = async () => {
     setBusy(true);
     setError("");
     try {
       const total: ImportResult = { added: 0, updated: 0, errors: [] };
-      for (let start = 0; start < valid.length; start += AGENT_IMPORT_BATCH) {
-        const { data } = await api.post<ImportResult>("/admin/agents/import", {
-          kind, rows: valid.slice(start, start + AGENT_IMPORT_BATCH).map(({ row, name, mobile }) => ({ row, name, mobile })),
-        });
+      for (const batch of batches(rows)) {
+        const { data } = await api.post<ImportResult>(`${base}/import`, { ...place, rows: batch });
         total.added += data.added;
         total.updated += data.updated;
         total.errors.push(...data.errors);
       }
-      total.errors.push(...invalid.map(({ row, error }) => ({ row, message: error! })));
+      total.errors.push(...invalid.map(({ cells, error }) => ({ row: cells.row, message: error! })));
       total.errors.sort((a, b) => a.row - b.row);
       setResult(total);
       onImported();
-      toast.success(total.added ? `${plural(total.added, noun)} added` : `${KIND_LABEL[kind]}s updated`);
+      if (total.added || total.updated) toast.success(total.added ? `${plural(total.added, sheetNoun)} added` : `${plural(total.updated, sheetNoun)} updated`);
     } catch (requestError) {
       setError(fail(requestError));
     } finally {
@@ -162,35 +266,47 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
 
   return (
     <Modal
-      open onOpenChange={(open) => !open && onClose()} title="Add agents or merchants"
-      description={`An agent's mobile number is their referral code. Merchants sign in with theirs at ${window.location.host}/merchant, and it stays private. Adding a number that's already here updates it (and brings back a deleted one with its history).`}
+      open onOpenChange={(open) => !open && onClose()} title={kinds.length > 1 ? "Add partners" : `Add ${kindNoun(kinds[0]!)}s`}
+      description={`They sign in at ${signInAddress()} with their mobile number.${
+        viewer === "ADMIN" ? " Adding a number that's already here updates it (and brings back a deleted one with its history)." : ""}`}
     >
-      <fieldset className="mb-4">
-        <legend className="text-sm font-medium">Adding</legend>
-        <div role="radiogroup" className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-[#eef3f0] p-1 dark:bg-[#08150f]">
-          {(["AGENT", "MERCHANT"] as const).map((value) => (
-            <button
-              key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)}
-              className={`rounded-lg px-3 py-2 text-sm font-medium transition ${kind === value ? "bg-white text-[#0c1a13] shadow-sm dark:bg-[#16291e] dark:text-white" : "text-[#5d7367] dark:text-[#8ba295]"}`}
-            >
-              {value === "AGENT" ? "Company agents" : "Merchants (shops)"}
-            </button>
-          ))}
+      {asksLevel && kinds.length > 1 && (
+        <fieldset className="mb-4">
+          <legend className="text-sm font-medium">{fromSheet ? "Rows in the sheet without a level are" : "Adding"}</legend>
+          <div role="radiogroup" className="mt-1.5 flex gap-1 rounded-xl bg-[#eef3f0] p-1 dark:bg-[#08150f]">
+            {kinds.map((value) => (
+              <button
+                key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => { setKind(value); setParentId(""); setError(""); }}
+                className={`flex-auto rounded-lg px-2 py-2 text-sm font-medium transition sm:px-3 ${kind === value ? "bg-white text-[#0c1a13] shadow-sm dark:bg-[#16291e] dark:text-white" : "text-[#5d7367] dark:text-[#8ba295]"}`}
+              >
+                {KIND_CHOICE[value]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {asksLevel && choosesParent && (
+        <div className="mb-4">
+          <ParentSelect
+            id="agent-parent" value={parentId} onChange={setParentId} parents={parents} agents={agents}
+            none={viewer === "ADMIN" ? "No one yet: directly under Relive" : `Choose a ${kindNoun(parentKind)}`}
+          />
+          {viewer !== "ADMIN" && parents.length === 0 && <p className={`mt-1.5 text-xs ${ui.muted}`}>You have no {kindNoun(parentKind)}s yet. Add one first.</p>}
         </div>
-      </fieldset>
-      <Tabs.Root defaultValue={tab} onValueChange={() => setError("")}>
+      )}
+      <Tabs.Root value={mode} onValueChange={(value) => { setMode(value as typeof tab); setError(""); }}>
         <Tabs.List aria-label={`How to add ${noun}s`} className="flex gap-6 border-b border-[#e1e9e4] dark:border-[#1a3526]">
           <Tabs.Trigger value="one" className={tabClass}><UserPlus className="size-4" aria-hidden="true" />One {noun}</Tabs.Trigger>
-          <Tabs.Trigger value="csv" className={tabClass}><FileSpreadsheet className="size-4" aria-hidden="true" />Many from a CSV file</Tabs.Trigger>
+          <Tabs.Trigger value="csv" className={tabClass}><FileSpreadsheet className="size-4" aria-hidden="true" />Many from a sheet</Tabs.Trigger>
         </Tabs.List>
 
         <Tabs.Content value="one" className="mt-5 outline-none">
           <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void addOne(event.currentTarget); }}>
             <div>
-              <label htmlFor="agent-name" className="text-sm font-medium">{kind === "MERCHANT" ? "Shop name" : "Full name"}</label>
+              <label htmlFor="agent-name" className="text-sm font-medium">{kind === "MERCHANT" ? "Shop name" : "Name or business name"}</label>
               <input
                 id="agent-name" name="name" required minLength={2} maxLength={80} autoComplete="off" autoFocus
-                placeholder={kind === "MERCHANT" ? "e.g. Sharma Medical, Andheri" : "e.g. Priya Nair"} className={`${ui.input} mt-1.5`}
+                placeholder={NAME_HINT[kind]} className={`${ui.input} mt-1.5`}
               />
             </div>
             <div>
@@ -203,16 +319,16 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
                 />
               </div>
               <p className={`mt-1.5 text-xs ${ui.muted}`}>
-                {kind === "MERCHANT" ? "The number they sign in with. Private: customers never see it, and it's never printed." : "This becomes their referral code."}
+                The number they sign in with. Private: customers never see it, and it&apos;s never printed.
               </p>
             </div>
             {kind === "MERCHANT" && <PhoneField id="agent-contact" name="publicPhone" label="Contact number on pamphlets (optional)" hint={CONTACT_HINT} />}
             {error && <ErrorText>{error}</ErrorText>}
             <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
               <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
-              <button type="submit" disabled={busy} className={ui.primary}>
-                {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <QrCode className="size-4" aria-hidden="true" />}
-                {busy ? "Adding…" : "Add and create QR code"}
+              <button type="submit" disabled={busy || parentMissing} className={ui.primary}>
+                {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : refersCustomers(kind) ? <QrCode className="size-4" aria-hidden="true" /> : <UserPlus className="size-4" aria-hidden="true" />}
+                {busy ? "Adding…" : refersCustomers(kind) ? "Add and create QR code" : `Add ${noun}`}
               </button>
             </div>
           </form>
@@ -225,9 +341,9 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
                 <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-hidden="true" />
                 <div className="text-sm">
                   <p className="font-semibold text-emerald-900 dark:text-emerald-200">
-                    {plural(result.added, noun)} added{result.updated ? `, ${plural(result.updated, noun)} updated` : ""}
+                    {[result.added > 0 && `${plural(result.added, sheetNoun)} added`, result.updated > 0 && `${plural(result.updated, sheetNoun)} updated`].filter(Boolean).join(", ") || "Nothing added"}
                   </p>
-                  <p className="mt-0.5 text-emerald-800/80 dark:text-emerald-300/80">Their QR codes are ready in the list.</p>
+                  <p className="mt-0.5 text-emerald-800/80 dark:text-emerald-300/80">Their profiles are in the list. They can sign in at {signInAddress()}</p>
                 </div>
               </div>
               {result.errors.length > 0 && (
@@ -252,8 +368,9 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{file.name}</p>
                   <p className={`text-xs ${ui.muted}`}>
-                    <span className="font-medium text-emerald-700 dark:text-emerald-400">{plural(valid.length, noun)} ready</span>
+                    <span className="font-medium text-emerald-700 dark:text-emerald-400">{plural(valid.length, sheetNoun)} ready</span>
                     {invalid.length > 0 && <span className="text-red-700 dark:text-red-400"> · {plural(invalid.length, "row")} to fix</span>}
+                    {file.tab && <span> · only the tab “{file.tab}” is read</span>}
                   </p>
                 </div>
                 <button type="button" onClick={() => setFile(null)} className="rounded-lg px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40">Change</button>
@@ -265,16 +382,24 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
                     <tr><th className="px-3 py-2 font-medium">Row</th><th className="px-3 py-2 font-medium">Name</th><th className="px-3 py-2 font-medium">Mobile</th></tr>
                   </thead>
                   <tbody className="divide-y divide-[#eef3f0] dark:divide-[#16291e]">
-                    {file.rows.map((row) => (
-                      <tr key={row.row} className={row.error ? "bg-red-50/60 dark:bg-red-950/20" : ""}>
-                        <td className={`px-3 py-2 tabular-nums ${ui.muted}`}>{row.row}</td>
-                        <td className="max-w-[10rem] px-3 py-2">
-                          <span className="block truncate">{row.name || <span className={ui.muted}>—</span>}</span>
-                          {row.error && <span className="mt-0.5 flex items-center gap-1 text-xs text-red-700 dark:text-red-400"><AlertCircle className="size-3" aria-hidden="true" />{row.error}</span>}
+                    {rows.map(({ cells, checked, above, note, error: problem }) => (
+                      <tr key={cells.row} className={problem ? "bg-red-50/60 dark:bg-red-950/20" : ""}>
+                        <td className={`px-3 py-2 align-top tabular-nums ${ui.muted}`}>{cells.row}</td>
+                        <td className="px-3 py-2 align-top">
+                          <span className="block break-words">{cells.name || <span className={ui.muted}>—</span>}</span>
+                          {problem && <span className="mt-0.5 flex items-start gap-1 text-xs text-red-700 dark:text-red-400"><AlertCircle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />{problem}</span>}
+                          {full && checked && (
+                            <span className={`mt-0.5 block text-xs ${ui.muted}`}>
+                              {KIND_LABEL[checked.kind!]}{above && `, ${above}`}
+                              {note && <span className="block font-medium text-amber-800 dark:text-amber-300">{note}</span>}
+                              {commissionLine(checked.commission) && <span className="block tabular-nums">{commissionLine(checked.commission)}</span>}
+                              {checked.details.length > 0 && <span className="block break-words">{checked.details.map(({ label, value }) => `${label}: ${value}`).join(" · ")}</span>}
+                            </span>
+                          )}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-                          {row.error ? row.mobile || <span className={ui.muted}>—</span> : (
-                            <span className="inline-flex items-center gap-1.5">{formatMobile(row.mobile)}<Check className="size-3.5 text-emerald-600" aria-label="OK" /></span>
+                        <td className="whitespace-nowrap px-3 py-2 align-top tabular-nums">
+                          {!checked ? cells.mobile || <span className={ui.muted}>—</span> : (
+                            <span className="inline-flex items-center gap-1.5">{formatMobile(checked.mobile)}<Check className="size-3.5 text-emerald-600" aria-label="OK" /></span>
                           )}
                         </td>
                       </tr>
@@ -282,13 +407,14 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
                   </tbody>
                 </table>
               </div>
-              {invalid.length > 0 && valid.length > 0 && <p className={`text-xs ${ui.muted}`}>Rows marked in red are skipped. The rest are added now.</p>}
+              {file.kept.length > 0 && <p className={`text-xs ${ui.muted}`}>Also kept on their profiles, for the Super Admin only: {file.kept.join(", ")}.</p>}
+              {invalid.length > 0 && valid.length > 0 && <p className={`text-xs ${ui.muted}`}>Rows marked in red are skipped. The rest are saved now.</p>}
               {error && <ErrorText>{error}</ErrorText>}
               <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
-                <button type="button" disabled={busy || valid.length === 0} onClick={() => void importRows()} className={ui.primary}>
+                <button type="button" disabled={busy || valid.length === 0 || parentMissing} onClick={() => void importRows()} className={ui.primary}>
                   {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-                  {busy ? "Adding…" : valid.length ? `Add ${plural(valid.length, noun)}` : "No rows to add"}
+                  {busy ? "Saving…" : valid.length ? `${saves} ${plural(valid.length, sheetNoun)}` : "No rows to add"}
                 </button>
               </div>
             </>
@@ -305,14 +431,16 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
                 <span className="grid size-12 place-items-center rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
                   <UploadCloud className="size-6" aria-hidden="true" />
                 </span>
-                <span className="mt-3 text-sm font-semibold">Drop a CSV file here, or <span className="text-emerald-700 underline underline-offset-2 dark:text-emerald-400">choose one</span></span>
-                <span className={`mt-1 text-xs ${ui.muted}`}>Two columns: name and mobile number. You&apos;ll see every row before anything is saved.</span>
-                <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(event) => { void readFile(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
+                <span className="mt-3 text-sm font-semibold">Drop an Excel or CSV file here, or <span className="text-emerald-700 underline underline-offset-2 dark:text-emerald-400">choose one</span></span>
+                <span className={`mt-1 text-xs ${ui.muted}`}>
+                  {full ? "The Relive import format: user type, name, mobile number and commission figures. Other columns are kept too." : "Two columns: name and mobile number."} You&apos;ll see every row before anything is saved.
+                </span>
+                <input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={(event) => { void readFile(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
               </label>
               {error && <ErrorText>{error}</ErrorText>}
               <div className="flex items-center justify-between gap-3 rounded-xl bg-[#f6f8f7] px-3.5 py-3 text-sm dark:bg-[#08150f]">
                 <span className={ui.muted}>Not sure of the format?</span>
-                <a href={TEMPLATE} download={`relive-${noun}s-template.csv`} className="inline-flex items-center gap-1.5 font-medium text-emerald-700 hover:underline dark:text-emerald-400">
+                <a href={full ? ONBOARDING_TEMPLATE : TEMPLATE} download={full ? "relive-onboarding-template.csv" : `relive-${noun.replace(" ", "-")}s-template.csv`} className="inline-flex items-center gap-1.5 font-medium text-emerald-700 hover:underline dark:text-emerald-400">
                   <Download className="size-4" aria-hidden="true" /> Download template
                 </a>
               </div>
@@ -320,6 +448,67 @@ export function AddAgentsDialog({ tab, onClose, onAdded, onImported, fail }: {
           )}
         </Tabs.Content>
       </Tabs.Root>
+    </Modal>
+  );
+}
+
+/** Where partners sign in, on the address this page is open at. */
+const signInAddress = () => `${window.location.host}/merchant/login`;
+
+// ─── Who they work under ─────────────────────────────────────────────────────
+
+/** The partners someone of this level can work under. */
+const parentsFor = (kind: Kind, agents: Agent[]) =>
+  agents.filter((agent) => agent.kind === PARENT_KIND[kind] && agent.status !== "ARCHIVED").sort((a, b) => a.name.localeCompare(b.name));
+
+function ParentSelect({ id, value, onChange, parents, agents, none }: {
+  id: string; value: string; onChange: (id: string) => void; parents: Agent[]; agents: Agent[]; none: string; // none: what choosing nobody means
+}) {
+  const above = (parent: Agent) => agents.find((agent) => agent.id === parent.parentId)?.name;
+  return (
+    <>
+      <label htmlFor={id} className="text-sm font-medium">Works under</label>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)} className={`${ui.input} mt-1.5`}>
+        <option value="">{none}</option>
+        {parents.map((parent) => (
+          <option key={parent.id} value={parent.id}>{parent.name}{above(parent) ? ` (under ${above(parent)})` : ""}{parent.active ? "" : " (inactive)"}</option>
+        ))}
+      </select>
+    </>
+  );
+}
+
+/** Super Admin only: puts a distributor or CSP under someone else. `save` returns the message to show if it fails. */
+export function MoveDialog({ agent, agents, onClose, save }: { agent: Agent; agents: Agent[]; onClose: () => void; save: (parentId: string | null) => Promise<string | null> }) {
+  const [parentId, setParentId] = useState(agent.parentId ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const parents = parentsFor(agent.kind, agents);
+  const submit = async () => {
+    setBusy(true);
+    setError("");
+    const failed = await save(parentId || null);
+    setBusy(false);
+    if (failed) setError(failed);
+  };
+  return (
+    <Modal
+      open onOpenChange={(open) => !open && onClose()} title={`Move ${agent.name}`}
+      description={`Whoever they work under manages them and sees all their numbers, past ones too.${agent.kind === "DISTRIBUTOR" ? " Their CSPs move with them." : ""}`}
+    >
+      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        <div>
+          <ParentSelect id="move-parent" value={parentId} onChange={setParentId} parents={parents} agents={agents} none="No one: directly under Relive" />
+          {parents.length === 0 && <p className={`mt-1.5 text-xs ${ui.muted}`}>There are no {kindNoun(PARENT_KIND[agent.kind]!)}s yet. Add one first.</p>}
+        </div>
+        {error && <ErrorText>{error}</ErrorText>}
+        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+          <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
+          <button type="submit" disabled={busy || parentId === (agent.parentId ?? "")} className={ui.primary}>
+            {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {busy ? "Moving…" : "Move"}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -372,7 +561,7 @@ export function QrDialog({ qr, onClose }: { qr: AgentQr; onClose: () => void }) 
         {contact && <p className="text-sm font-medium tabular-nums text-emerald-700 dark:text-emerald-400">Contact {contact}</p>}
         {!agent.active && (
           <p className="mx-auto mt-3 max-w-xs rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-            This {KIND_LABEL[agent.kind].toLowerCase()} is inactive. Reactivate them before sharing this code.
+            This {kindNoun(agent.kind)} is inactive. Reactivate them before sharing this code.
           </p>
         )}
       </div>
@@ -539,16 +728,32 @@ export function ChangePasswordDialog({ onClose, fail }: { onClose: () => void; f
 
 // ─── Delete ──────────────────────────────────────────────────────────────────
 
-export function DeleteDialog({ agent, onClose, onConfirm, onDeactivate }: {
-  agent: Agent; onClose: () => void; onConfirm: () => Promise<void>; onDeactivate: () => void;
+/** `team`: the partners working under them, who have to go elsewhere first. */
+export function DeleteDialog({ agent, team, onClose, onConfirm, onDeactivate }: {
+  agent: Agent; team: number; onClose: () => void; onConfirm: () => Promise<void>; onDeactivate: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const history = agent.referrals > 0 || agent.scans > 0;
-  const noun = KIND_LABEL[agent.kind].toLowerCase();
+  const noun = kindNoun(agent.kind);
+  if (team > 0) {
+    return (
+      <Modal
+        open onOpenChange={(open) => !open && onClose()} title={`${agent.name} can't be deleted yet`}
+        description={`${plural(team, "partner")} ${team === 1 ? "works" : "work"} under them. Move or delete ${team === 1 ? "that one" : "those"} first. To stop only this ${noun}, deactivate them instead.`}
+      >
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          {agent.active && <button type="button" onClick={onDeactivate} className={ui.secondary}>Deactivate instead</button>}
+          <button type="button" onClick={onClose} className={ui.primary}>Close</button>
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal
       open onOpenChange={(open) => !open && onClose()} title={`Delete ${agent.name}?`}
-      description={`Their QR codes and referral code stop working${agent.kind === "MERCHANT" ? " and they can't sign in" : ""}. The users they referred keep their accounts.`}
+      description={refersCustomers(agent.kind)
+        ? `Their QR codes and referral code stop working${agent.kind === "MERCHANT" ? " and they can't sign in" : ""}. The users they referred keep their accounts.`
+        : "They can't sign in any more."}
     >
       {history && (
         <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
@@ -580,7 +785,9 @@ export function DeactivateDialog({ agent, onClose, onConfirm }: { agent: Agent; 
   return (
     <Modal
       open onOpenChange={(open) => !open && onClose()} title={`Deactivate ${agent.name}?`}
-      description={`Their number and QR codes stop earning referrals${agent.kind === "MERCHANT" ? ", and they're signed out" : ""}. Their past referrals stay, and you can reactivate them at any time.`}
+      description={refersCustomers(agent.kind)
+        ? `Their number and QR codes stop earning referrals${agent.kind === "MERCHANT" ? ", and they're signed out" : ""}. Their past referrals stay, and you can reactivate them at any time.`
+        : "They're signed out and can't manage anyone. The partners under them keep working. You can reactivate them at any time."}
     >
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" onClick={onClose} className={ui.secondary}>Keep active</button>

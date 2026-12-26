@@ -1,3 +1,4 @@
+import { LEVEL_NAME } from "@relive/shared";
 import { env } from "../config/env.js";
 import { production } from "../database/clients.js";
 import { decrypt } from "../lib/crypto.js";
@@ -60,7 +61,7 @@ export async function emailOnboarded(userId: string) {
   const referral = user.referredBy;
   if (referral) {
     const who = referral.partner
-      ? `${referral.partner.name} (${referral.partner.kind === "MERCHANT" ? "merchant" : "agent"})`
+      ? `${referral.partner.name} (${LEVEL_NAME[referral.partner.kind]})`
       : [referral.agentUser?.profile?.firstName, referral.agentUser?.profile?.lastName].filter(Boolean).join(" ") || `Mobile ending ${referral.agentMobileLast4}`;
     const how = referral.source === "QR" ? "QR code" : "typed referral code";
     details.push(["Referred by", `${who}, ${how}${referral.scanPlaceLabel ? ` · ${referral.scanPlaceLabel}` : ""}`]);

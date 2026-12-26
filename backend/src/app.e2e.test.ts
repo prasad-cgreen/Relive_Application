@@ -357,7 +357,7 @@ describe("Relive end-to-end member workflow", () => {
         { row: 6, name: "Bulk Three", mobile: "9123456794" },
       ];
       const imported = await staff.post("/api/v1/admin/agents/import").send({ rows }).expect(200);
-      expect(imported.body).toEqual({ added: 2, updated: 0, errors: [{ row: 3, message: "Enter the agent's name" }, { row: 4, message: "Enter a valid mobile number" }] });
+      expect(imported.body).toEqual({ added: 2, updated: 0, errors: [{ row: 3, message: "Enter a name" }, { row: 4, message: "Enter a valid mobile number" }] });
       expect(await production.agent.findUnique({ where: { mobileHash: hashMobile("9123456792") } })).toMatchObject({ name: "Bulk One Renamed" });
       const reimported = await staff.post("/api/v1/admin/agents/import").send({ rows }).expect(200);
       expect(reimported.body).toMatchObject({ added: 0, updated: 2 });

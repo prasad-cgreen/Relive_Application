@@ -39,12 +39,12 @@ if (missing.length) {
 
 // ---- Layout ----
 // Copied as they are, same columns on both sides.
-const SAME_IN_APP = ["agents", "qr_codes", "referral_visits", "referrals", "user_consents", "kyc_verifications", "api_transactions", "support_requests"];
+const SAME_IN_APP = ["agents", "qr_codes", "referral_visits", "referrals", "user_consents", "kyc_verifications", "api_transactions", "support_requests", "partner_commissions"];
 const SAME_IN_AUDIT = ["audit_logs", "error_logs", "onboarding_journeys"];
 // relivedb keeps these inside another table (see toRelivedb).
 const MERGED = ["users", "user_profiles", "user_concerns", "otp_transactions", "partner_otp_transactions", "user_sessions", "partner_sessions", "credit_reports", "credit_report_pdfs", "dashboard_insights", "admin_password"];
 // relivedb's tables, parents before the tables that refer to them.
-const TARGETS = ["users", "agents", "qr_codes", "referral_visits", "referrals", "otp_transactions", "sessions", "user_consents", "kyc_verifications", "credit_reports", "api_transactions", "support_requests", "audit_logs", "error_logs", "onboarding_journeys", "app_settings"];
+const TARGETS = ["users", "agents", "qr_codes", "referral_visits", "referrals", "otp_transactions", "sessions", "user_consents", "kyc_verifications", "credit_reports", "api_transactions", "support_requests", "partner_commissions", "audit_logs", "error_logs", "onboarding_journeys", "app_settings"];
 const keyOf = (table) => ({ onboarding_journeys: "user_ref", app_settings: "key" })[table] ?? "id";
 const byKey = (rows, key) => new Map(rows.map((row) => [row[key], row]));
 

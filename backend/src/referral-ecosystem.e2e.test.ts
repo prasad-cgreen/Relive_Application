@@ -93,7 +93,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     await production.partnerOtpTransaction.updateMany({ where: { partnerId: partner.id }, data: { resendAfter: new Date(0) } });
     const third = await client.post("/api/v1/merchant/auth/request-otp").send({ mobile: mLock }).expect(201);
     const ok = await client.post("/api/v1/merchant/auth/verify-otp").send({ transactionId: third.body.transactionId, otp: "123456" }).expect(200);
-    expect(ok.body).toEqual({ name: "Lock Merchant", mobileLast4: mLock!.slice(-4) });
+    expect(ok.body).toEqual({ name: "Lock Merchant", mobileLast4: mLock!.slice(-4), kind: "MERCHANT" });
     const cookie = String(ok.headers["set-cookie"]);
     expect(cookie).toMatch(/relive_merchant=/);
     expect(cookie).toMatch(/Path=\/api\/v1\/merchant/);
@@ -164,7 +164,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     expect(await referralOf(user.id)).toMatchObject({ partnerId: a.id, qrCodeId: counter.body.id, visitId, source: "QR" });
 
     const before = (await shopA.get("/api/v1/merchant/performance").expect(200)).body;
-    expect(before.totals).toEqual({ scans: 1, uniqueScans: 1, mobileVerified: 1, returningCustomers: 0, registrations: 1, onboarded: 0, onboardedBy: noneOnboarded });
+    expect(before.totals).toEqual({ scans: 1, uniqueScans: 1, mobileVerified: 1, returningCustomers: 0, registrations: 1, viaQr: 1, onboarded: 0, onboardedBy: noneOnboarded });
     expect(before.qrCodes.map((q: { label: string; scans: number; registrations: number }) => [q.label, q.scans, q.registrations]))
       .toEqual([["Default", 0, 0], ["Counter", 1, 1]]);
     expect(before.recent).toEqual([expect.objectContaining({ initial: "N", mobileLast4: customerNumbers[0]!.slice(-4), qrLabel: "Counter", status: "REGISTERED" })]);
@@ -201,7 +201,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     expect(after.recent[0]).not.toHaveProperty("category"); // merchants get the counts, never a customer's category
     // B sees none of it.
     expect((await shopB.get("/api/v1/merchant/performance").expect(200)).body.totals)
-      .toEqual({ scans: 0, uniqueScans: 0, mobileVerified: 0, returningCustomers: 0, registrations: 0, onboarded: 0, onboardedBy: noneOnboarded });
+      .toEqual({ scans: 0, uniqueScans: 0, mobileVerified: 0, returningCustomers: 0, registrations: 0, viaQr: 0, onboarded: 0, onboardedBy: noneOnboarded });
     expect(b.kind).toBe("MERCHANT");
 
     // A customer already registered with Relive scans B's QR code while signed in, then on a second tab: counted apart,
@@ -214,7 +214,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     await existing.client.post("/api/v1/profile/manual").send({ ...details, referral: { agentId: b.id } }).expect(200);
     expect(await referralOf(existing.user.id)).toBeNull();
     expect((await shopB.get("/api/v1/merchant/performance").expect(200)).body.totals)
-      .toEqual({ scans: 2, uniqueScans: 1, mobileVerified: 0, returningCustomers: 1, registrations: 0, onboarded: 0, onboardedBy: noneOnboarded });
+      .toEqual({ scans: 2, uniqueScans: 1, mobileVerified: 0, returningCustomers: 1, registrations: 0, viaQr: 0, onboarded: 0, onboardedBy: noneOnboarded });
   }, 60_000);
 
   it("merchant privacy: customers never get a merchant's number; the pamphlet contact number is optional", async () => {

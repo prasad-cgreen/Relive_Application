@@ -114,36 +114,53 @@ model AdminPassword {
   @@map("admin_password")
 }
 
-/// The two kinds of referral partner. Another kind later is one new value (docs/referral-database-design.md, section 11).
+/// Partner levels: SUPER_DISTRIBUTOR > DISTRIBUTOR > MERCHANT (called CSP on every screen). The Super Admin is the admin
+/// page, not a row here. AGENT is a company agent, outside the hierarchy.
 enum PartnerKind {
   AGENT
   MERCHANT
+  SUPER_DISTRIBUTOR
+  DISTRIBUTOR
 }
 
-// Referral partners: company agents and merchants (shopkeepers). The table keeps its name from when there were only
-// agents. Referrals are credited by referrals.partner_id. A partner with any scans or referrals can't be deleted (the
-// database refuses): it is archived instead. Only active, unarchived merchants can sign in (/merchant/login).
-// Design: docs/referral-database-design.md.
+// Partners: company agents, and the hierarchy of super distributors, distributors and CSPs (merchants, shopkeepers). The
+// table keeps its name from when there were only agents. Agents and CSPs bring in customers (referrals.partner_id);
+// distributors only manage the partners under them (services/hierarchy.ts) and have no QR code. A partner with any
+// scans, referrals or partners under them can't be deleted (the database refuses): it is archived instead. Everyone but
+// agents can sign in while active and unarchived (/merchant/login).
+// Design: docs/referral-database-design.md, docs/partner-hierarchy.md.
 model Agent {
-  id              String                  @id @default(uuid()) @db.Uuid
-  name            String
-  kind            PartnerKind             @default(AGENT)
-  mobileHash      String                  @unique @map("mobile_hash")
-  mobileLast4     String                  @map("mobile_last4")
-  mobileEncrypted String                  @map("mobile_encrypted") // AES-256-GCM
-  active          Boolean                 @default(true) // inactive: QR code and number stop earning referrals; a merchant can't sign in
-  archivedAt      DateTime?               @map("archived_at") @db.Timestamptz(3) // instead of deleting a partner with history; a DB check keeps it inactive
-  otpFailedCount  Int                     @default(0) @map("otp_failed_count") // merchant login: 3 wrong OTPs lock it
-  otpBlockedUntil DateTime?               @map("otp_blocked_until") @db.Timestamptz(3)
-  publicPhone     String?                 @map("public_phone") // optional, printed on a merchant's pamphlets; never the sign-in number
-  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
-  qrCodes         QrCode[]
-  visits          ReferralVisit[]
-  referrals       Referral[]
-  otps            PartnerOtpTransaction[]
-  sessions        PartnerSession[]
+  id               String                  @id @default(uuid()) @db.Uuid
+  name             String
+  kind             PartnerKind             @default(AGENT)
+  mobileHash       String                  @unique @map("mobile_hash")
+  mobileLast4      String                  @map("mobile_last4")
+  mobileEncrypted  String                  @map("mobile_encrypted") // AES-256-GCM
+  active           Boolean                 @default(true) // inactive: QR code and number stop earning referrals; a merchant can't sign in
+  archivedAt       DateTime?               @map("archived_at") @db.Timestamptz(3) // instead of deleting a partner with history; a DB check keeps it inactive
+  otpFailedCount   Int                     @default(0) @map("otp_failed_count") // merchant login: 3 wrong OTPs lock it
+  otpBlockedUntil  DateTime?               @map("otp_blocked_until") @db.Timestamptz(3)
+  publicPhone      String?                 @map("public_phone") // optional, printed on a merchant's pamphlets; never the sign-in number
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  // Who they work under; null: directly under the Super Admin. A trigger allows only the levels above (see the migration).
+  parentId         String?                 @map("parent_id") @db.Uuid
+  // Who switched an inactive partner off: a distributor above them; null: the Super Admin. Decides who may switch them on.
+  deactivatedById  String?                 @map("deactivated_by_id") @db.Uuid
+  // The rest of their onboarding sheet row, as encrypted JSON [{ label, value }] (services/hierarchy.ts). Super Admin only.
+  detailsEncrypted String?                 @map("details_encrypted")
+  parent           Agent?                  @relation("PartnerParent", fields: [parentId], references: [id], onDelete: Restrict, map: "agents_parent_id_fkey")
+  children         Agent[]                 @relation("PartnerParent")
+  deactivatedBy    Agent?                  @relation("PartnerDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull, map: "agents_deactivated_by_id_fkey")
+  deactivated      Agent[]                 @relation("PartnerDeactivatedBy")
+  qrCodes          QrCode[]
+  visits           ReferralVisit[]
+  referrals        Referral[]
+  otps             PartnerOtpTransaction[]
+  sessions         PartnerSession[]
+  commissions      PartnerCommission[]
 
   @@index([kind, active], map: "agents_kind_active_idx")
+  @@index([parentId], map: "agents_parent_idx")
   @@map("agents")
 }
 
@@ -269,23 +286,43 @@ model Referral {
   @@map("referrals")
 }
 
+/// A partner's commission figures as the Super Admin's sheet had them, one row each time they change (services/hierarchy.ts).
+/// Relive doesn't calculate them. Rupees; null: blank in the sheet.
+model PartnerCommission {
+  id                String   @id @default(uuid()) @db.Uuid
+  partnerId         String   @map("partner_id") @db.Uuid
+  enquiries         Int?
+  perEnquiry        Decimal? @map("per_enquiry") @db.Decimal(14, 2)
+  enquiryCommission Decimal? @map("enquiry_commission") @db.Decimal(14, 2)
+  amountSettled     Decimal? @map("amount_settled") @db.Decimal(14, 2)
+  settledCommission Decimal? @map("settled_commission") @db.Decimal(14, 2)
+  total             Decimal? @db.Decimal(14, 2)
+  paid              Decimal? @db.Decimal(14, 2)
+  pending           Decimal? @db.Decimal(14, 2)
+  uploadedAt        DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  partner           Agent    @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, uploadedAt], map: "partner_commissions_partner_idx")
+  @@map("partner_commissions")
+}
+
 model UserProfile {
-  id          String        @id @default(uuid()) @db.Uuid
-  userId      String        @unique @map("user_id") @db.Uuid
-  firstName   String        @map("first_name")
-  lastName    String        @map("last_name")
-  email       String
-  dateOfBirth DateTime?     @map("date_of_birth") @db.Date
-  source      ProfileSource
-  verified    Boolean       @default(false)
-  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String        @unique @map("user_id") @db.Uuid
+  firstName    String        @map("first_name")
+  lastName     String        @map("last_name")
+  email        String
+  dateOfBirth  DateTime?     @map("date_of_birth") @db.Date
+  source       ProfileSource
+  verified     Boolean       @default(false)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
   // The name in Hindi (Devanagari) for the Hindi dashboard, written once by AI. nameHiSource is the English
   // "first|last" it was written from: when the name is edited they no longer match and it is written again.
-  firstNameHi  String?      @map("first_name_hi")
-  lastNameHi   String?      @map("last_name_hi")
-  nameHiSource String?      @map("name_hi_source")
-  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  firstNameHi  String?       @map("first_name_hi")
+  lastNameHi   String?       @map("last_name_hi")
+  nameHiSource String?       @map("name_hi_source")
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_profiles")
 }
