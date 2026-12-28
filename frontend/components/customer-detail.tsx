@@ -1,9 +1,10 @@
 "use client";
 
-// One customer's page (partner-board.tsx, ?partner=<id>&customer=<id>), for the Super Admin only: their credit score and
-// loans, where they opened the QR link, and what happened until their report was ready (backend: services/customer.ts).
+// One customer's page, for the Super Admin only, opened from the list of customers (customer-board.tsx) or from their partner's
+// page (partner-board.tsx): their credit score and loans, what they need, where they opened the QR link, and what happened
+// until their report was ready (backend: services/customer.ts).
 
-import { ArrowLeft, Download, ExternalLink, Loader2, MapPin, RotateCw } from "lucide-react";
+import { AlertCircle, ArrowLeft, Download, ExternalLink, Loader2, MapPin, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, downloadFile } from "../lib/api";
@@ -15,16 +16,19 @@ import { CATEGORY, NO_REPORT, type LoanCategory, type NoReportReason } from "./p
 type Spot = { lat: number; lng: number };
 type Loan = {
   type: string; lender: string; accountNumber: string; open: boolean; openDate: string | null; amount: number | null; balance: number; overdue: number; daysLate: number;
+  mark: { category: Exclude<LoanCategory, "OTHER">; settled: boolean } | null; // what this loan alone makes the loan status; null: a normal loan
 };
 type Customer = {
   id: string; name: string | null; mobile: string | null; mobileLast4: string; signedUpAt: string; registeredAt: string | null;
   pan: { last4: string; verified: boolean; removed: boolean } | null;
   referral: { source: "QR" | "MANUAL"; partner: { id: string; name: string } | null; qrLabel: string | null; place: (Spot & { accuracyM: number | null; address: string | null }) | null } | null;
+  needs: { answers: string[]; words: string | null } | null; // what they said at signup
+  helpRequests: { id: string; at: string; topic: string; account: string | null; question: string; time: string; language: string }[]; // newest first
   visits: { id: string; at: string; partner: string; place: Spot | null }[]; // newest first
   fetches: { at: string; outcome: "READY" | NoReportReason }[]; // newest first
-  // noHistory: both bureaus know nothing about them. bureau, score and band are null then. pdf: the bureau's own PDF was saved.
+  // noHistory: both bureaus know nothing about them. bureau, score and band are null then. pdf: the bureau's own PDF was saved. old: over 30 days.
   report: {
-    noHistory: boolean; pdf: boolean; category: LoanCategory | null; retrievedAt: string; bureau: string | null; score: number | null; band: string | null; totalBalance: number; loans: Loan[];
+    noHistory: boolean; pdf: boolean; old: boolean; category: LoanCategory | null; retrievedAt: string; bureau: string | null; score: number | null; band: string | null; totalBalance: number; loans: Loan[];
   } | null;
 };
 
@@ -57,7 +61,7 @@ export function CustomerDetail({ id, backTo, onBack, fail }: { id: string; backT
         below={(
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-emerald-200">Customer</span>
-            {customer && <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${report ? "bg-emerald-50 text-emerald-800" : "bg-[#eef3f0] text-[#5d7367]"}`}>{report ? "Onboarded" : "Registered"}</span>}
+            {customer && <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${report ? "bg-emerald-50 text-emerald-800" : "bg-[#eef3f0] text-[#5d7367]"}`}>{report ? "Onboarded" : customer.registeredAt ? "Registered" : "Only signed in"}</span>}
           </div>
         )}
       >
@@ -79,6 +83,7 @@ export function CustomerDetail({ id, backTo, onBack, fail }: { id: string; backT
               <SignUpPlace referral={customer.referral} />
             </div>
             <div className="grid min-w-0 gap-5 lg:col-span-2">
+              <Needs customer={customer} />
               <Loans loans={report?.loans ?? []} hasReport={Boolean(report)} />
               <History customer={customer} />
             </div>
@@ -98,16 +103,54 @@ export function CustomerDetail({ id, backTo, onBack, fail }: { id: string; backT
 function CameFrom({ referral }: { referral: Customer["referral"] }) {
   if (!referral) return "Relive directly";
   const how = referral.source === "QR" ? referral.qrLabel ?? "main QR code" : "typed the referral code";
-  return referral.partner ? `${referral.partner.name}, ${how}` : `Another customer, ${how}`;
+  if (!referral.partner) return `Another customer, ${how}`;
+  return <><a href={`?partner=${referral.partner.id}`} className="text-emerald-300 underline-offset-2 hover:underline">{referral.partner.name}</a>, {how}</>;
+}
+
+// ─── What they need ──────────────────────────────────────────────────────────
+
+/** Their answers at signup, and their "Get help" requests, which are also emailed to the team. */
+function Needs({ customer: { needs, helpRequests } }: { customer: Customer }) {
+  if (!needs && !helpRequests.length) {
+    return <Section title="What they need"><p className={`mt-2 text-sm ${ui.muted}`}>They haven&apos;t told us yet, and haven&apos;t asked for help.</p></Section>;
+  }
+  return (
+    <Section title="What they need">
+      {needs && (
+        <div className="mt-4 text-sm">
+          <h3 className={`text-xs ${ui.muted}`}>They said at signup</h3>
+          {needs.answers.map((answer) => <p key={answer} className="mt-1 font-medium">{answer}</p>)}
+          {needs.words && <p className="mt-1 break-words whitespace-pre-line">“{needs.words}”</p>}
+        </div>
+      )}
+      {helpRequests.length > 0 && (
+        <div className={`mt-4 text-sm ${needs ? `border-t pt-4 ${LINE}` : ""}`}>
+          <h3 className={`text-xs ${ui.muted}`}>They asked for help {helpRequests.length > 1 && `${num(helpRequests.length)} times, newest first`}</h3>
+          <ul className="mt-2 space-y-4">
+            {helpRequests.map((request) => (
+              <li key={request.id}>
+                <p className="font-medium">{request.topic} <span className={`ml-1 text-xs font-normal ${ui.muted}`}>{dayTime(request.at)}</span></p>
+                <p className="mt-1 break-words whitespace-pre-line">{request.question}</p>
+                <p className={`mt-1 text-xs ${ui.muted}`}>
+                  Call: {request.time === "No preference" ? "any time" : request.time.toLowerCase()} · Language: {request.language}{request.account && ` · About: ${request.account}`}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Section>
+  );
 }
 
 // ─── Score and loans ─────────────────────────────────────────────────────────
 
-function CreditReport({ customer: { id, name, mobileLast4, report, fetches }, fail }: { customer: Customer; fail: Fail }) {
+function CreditReport({ customer: { id, name, mobileLast4, registeredAt, report, fetches }, fail }: { customer: Customer; fail: Fail }) {
   const [busy, setBusy] = useState(false);
   if (!report || report.noHistory) {
     const [last] = fetches;
-    const why = NO_REPORT[last && last.outcome !== "READY" ? last.outcome : last ? "UNKNOWN" : "NOT_REQUESTED"];
+    const why = registeredAt ? NO_REPORT[last && last.outcome !== "READY" ? last.outcome : last ? "UNKNOWN" : "NOT_REQUESTED"]
+      : { label: "Stopped before giving their name", happened: "They only confirmed their mobile number.", todo: "They can sign in again and finish." };
     return (
       <Section title="Credit score">
         <p className="mt-4 text-sm font-semibold">{report ? "No credit history" : why.label}</p>
@@ -127,6 +170,8 @@ function CreditReport({ customer: { id, name, mobileLast4, report, fetches }, fa
   };
   const open = report.loans.filter((loan) => loan.open);
   const late = open.filter((loan) => loan.overdue > 0);
+  // The loans that make the loan status what it is.
+  const causes = report.loans.filter((loan) => loan.mark?.category === report.category);
   const figures = [
     { label: "Still to pay, all loans", value: rupees(report.totalBalance) },
     { label: "Overdue now", value: rupees(late.reduce((sum, loan) => sum + loan.overdue, 0)), note: late.length ? `on ${plural(late.length, "loan")}` : undefined },
@@ -141,6 +186,17 @@ function CreditReport({ customer: { id, name, mobileLast4, report, fetches }, fa
         <p className="mt-3 flex items-center gap-2 text-sm">
           <span className={ui.muted}>Loan status</span>
           <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${CATEGORY[report.category].tag}`}>{CATEGORY[report.category].label}</span>
+        </p>
+      )}
+      {causes.length > 0 && (
+        <p className={`mt-1.5 text-xs ${ui.muted}`}>
+          Because of {causes[0]!.lender} ({causes[0]!.type}{!causes[0]!.open && ", closed"}){causes.length > 1 && ` and ${plural(causes.length - 1, "more loan")}`}
+        </p>
+      )}
+      {report.old && (
+        <p className="mt-4 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+          <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+          This report is over 30 days old, so the score and loans may have changed. A new one comes when the customer refreshes it on their dashboard.
         </p>
       )}
       <dl className={`mt-5 space-y-3 border-t ${LINE} pt-4 text-sm`}>
@@ -184,7 +240,10 @@ function Loans({ loans, hasReport }: { loans: Loan[]; hasReport: boolean }) {
           {rows.map((loan, index) => (
             <li key={`${loan.lender}-${loan.accountNumber}-${index}`} className="flex items-start justify-between gap-4 py-3 pr-2 text-sm">
               <div className="min-w-0">
-                <p className="font-medium break-words">{loan.lender}</p>
+                <p className="font-medium break-words">
+                  {loan.lender}
+                  {loan.mark && <span className={`ml-2 inline-block rounded-full px-2 py-0.5 align-middle text-[11px] font-medium ${CATEGORY[loan.mark.category].tag}`}>{CATEGORY[loan.mark.category].label}{loan.mark.settled && ", settled"}</span>}
+                </p>
                 <p className={`text-xs ${ui.muted}`}>
                   {[loan.type, loan.openDate && `since ${day(loan.openDate)}`, loan.amount ? `${rupees(loan.amount)} ${/card/i.test(loan.type) ? "limit" : "loan"}` : null].filter(Boolean).join(" · ")}
                 </p>

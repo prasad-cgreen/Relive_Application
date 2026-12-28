@@ -26,7 +26,7 @@ import { getWorkflow, lastReportRefusal } from "./services/workflow.js";
 import { placeName, scansByCity } from "./services/geocode.js";
 import { cspReport, networkReport, type Report } from "./services/report.js";
 import { allTickets, closeTicket, emailTicket, markRead, openTicket, ticketsOf, writeMessage } from "./services/tickets.js";
-import { customerDetails, customerPlaces, customerReportPdf } from "./services/customer.js";
+import { allCustomers, customerDetails, customerPlaces, customerReportPdf } from "./services/customer.js";
 import { commissionOf, importPartners, movePartner, networkOf, placeUnder, savePartner, setPartnerActive, sheetDetails } from "./services/hierarchy.js";
 import {
   activeReferrer, agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, networkDays, partnerActivity, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
@@ -768,7 +768,7 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
           false);
       }
     }
-    const { loanCategory, dpdDays, ...report } = pull.report; // these have their own columns
+    const { loanCategory, dpdDays, loanMarks: _loanMarks, ...report } = pull.report; // these have their own columns, or are for staff only
     const firstDashboard = !(await production.creditReport.findFirst({ where: { userId }, select: { id: true } }));
     const saved = await production.creditReport.create({ data: {
       userId, bureau: pull.bureau, score: report.score, reportJson: report, loanCategory, dpdDays, rawResponse: pull.raw as object,
@@ -1068,6 +1068,9 @@ partners.get("/:id/places", superAdminOnly, async (req, res) => {
   const { top, located } = await scanAreas(req.params.id);
   res.json(scansByCity(await Promise.all(top.map(async (spot) => ({ ...spot, name: await placeName(spot.lat, spot.lng) }))), located));
 });
+
+// ---- Every customer, also those who came without a partner: the Super Admin only. ----
+app.get("/api/v1/admin/customers", requireAdmin, async (_req, res) => res.json({ customers: await allCustomers() }));
 
 // ---- One customer in full: the Super Admin only. Partners see theirs masked, in the performance above. Each look is
 // recorded, as it shows a credit report. ----

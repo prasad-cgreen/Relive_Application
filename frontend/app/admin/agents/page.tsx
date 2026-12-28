@@ -5,17 +5,35 @@ import { useCallback, useEffect, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { ChangePasswordDialog, ui, type Agent } from "../../../components/agent-admin-dialogs";
 import { barButton, Shell } from "../../../components/dashboard-ui";
+import { CustomerBoard } from "../../../components/customer-board";
 import { TicketsButton } from "../../../components/help-tickets";
 import { PartnerBoard } from "../../../components/partner-board";
 import { api, apiErrorCode, apiMessage } from "../../../lib/api";
 
 // The Super Admin: Relive staff, with one shared password, stored in the database and changed on this page. They manage
-// every super distributor, distributor and CSP (partner-board.tsx).
+// every super distributor, distributor and CSP (partner-board.tsx), and see every customer (customer-board.tsx, ?view=customers).
+
+const VIEWS = { partners: "Partners", customers: "Customers" } as const;
+type View = keyof typeof VIEWS;
 
 export default function SuperAdminPage() {
   const [phase, setPhase] = useState<"loading" | "login" | "ready" | "off">("loading");
   const [agents, setAgents] = useState<Agent[]>([]);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [view, setView] = useState<View>("partners");
+
+  // The view named in the URL (refresh, shared link), and Back/Forward.
+  useEffect(() => {
+    const sync = () => setView(new URLSearchParams(window.location.search).get("view") === "customers" ? "customers" : "partners");
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  const show = (next: View) => {
+    if (next === view) return;
+    window.history.pushState(null, "", next === "customers" ? "?view=customers" : window.location.pathname);
+    setView(next);
+  };
 
   /** Handles an expired admin sign-in (back to the password screen) and returns the message to show. */
   const fail = useCallback((error: unknown) => {
@@ -57,6 +75,19 @@ export default function SuperAdminPage() {
     );
   }
 
+  const switcher = (
+    <nav aria-label="Show" className="mb-6 inline-flex rounded-xl border border-white/10 bg-white/[0.06] p-1">
+      {(Object.keys(VIEWS) as View[]).map((value) => (
+        <button
+          key={value} type="button" onClick={() => show(value)} aria-current={view === value ? "page" : undefined}
+          className={`rounded-lg px-4 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-400/30 ${view === value ? "bg-emerald-400 text-[#04140b]" : "text-white/70 hover:text-white"}`}
+        >
+          {VIEWS[value]}
+        </button>
+      ))}
+    </nav>
+  );
+
   return (
     <Shell
       badge="Super Admin"
@@ -73,10 +104,12 @@ export default function SuperAdminPage() {
       )}
     >
       <Toaster position="top-center" richColors />
-      <PartnerBoard
-        viewer="ADMIN" base="/admin/agents" agents={agents} load={load} fail={fail} title="Partners"
-        intro="Everyone who brings customers to Relive. Each level looks after the next one."
-      />
+      {view === "customers" ? <CustomerBoard switcher={switcher} fail={fail} /> : (
+        <PartnerBoard
+          viewer="ADMIN" base="/admin/agents" agents={agents} load={load} fail={fail} title="Partners" switcher={switcher}
+          intro="Everyone who brings customers to Relive. Each level looks after the next one."
+        />
+      )}
       {changingPassword && <ChangePasswordDialog fail={fail} onClose={() => setChangingPassword(false)} />}
     </Shell>
   );

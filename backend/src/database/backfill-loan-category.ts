@@ -4,15 +4,13 @@
 // reports get both when they're saved.
 //   npm run backfill-loan-category -w backend
 import { production } from "./clients.js";
-import { normalizeCrif, normalizeExperian, type LoanCategory, type LoanDpd } from "../services/bureau.js";
+import { parseStored, type LoanCategory, type LoanDpd } from "../services/bureau.js";
 
 const reports = await production.creditReport.findMany({ select: { id: true, bureau: true, status: true, loanCategory: true, dpdDays: true, rawResponse: true } });
 const changes = new Map<string, number>(); // "NPA -> WRITE_OFF": count
 let dpdFilled = 0, unreadable = 0;
 for (const { id, bureau, status, loanCategory: before, dpdDays: dpdBefore, rawResponse } of reports) {
-  const raw = rawResponse as any;
-  const parsed: { loanCategory: LoanCategory; dpdDays: LoanDpd[] } | null | undefined = status === "NO_RECORD" ? { loanCategory: "OTHER", dpdDays: [] }
-    : bureau === "EXPERIAN" ? normalizeExperian(raw?.inprofileResponse) : bureau === "CRIF" ? normalizeCrif(raw?.bureauData?.credit_report) : null;
+  const parsed: { loanCategory: LoanCategory; dpdDays: LoanDpd[] } | null = status === "NO_RECORD" ? { loanCategory: "OTHER", dpdDays: [] } : parseStored(bureau, rawResponse);
   if (!parsed) { unreadable += 1; continue; }
   const dpdChanged = JSON.stringify(dpdBefore) !== JSON.stringify(parsed.dpdDays);
   if (parsed.loanCategory === before && !dpdChanged) continue;
