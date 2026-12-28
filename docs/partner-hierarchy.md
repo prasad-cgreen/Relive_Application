@@ -23,7 +23,7 @@ On screen a merchant is called a **CSP**. In the code and database it is still `
 | Add a number that is already registered | Updates that partner | Refused | Refused |
 | See scans, referrals and onboarded customers | Everyone | Their network | Their network |
 | See customers | Full name, full mobile number and loan status; also scan locations | First name, last 4 digits and loan status | First name, last 4 digits and loan status |
-| Open a customer's own page (below) | Yes | No | No |
+| See the list of all customers, and open a customer's own page (below) | Yes | No | No |
 | See why a registered customer isn't onboarded yet | The reason, what happened and when it was last tried | The reason and what the customer can do | The reason and what the customer can do |
 | Show QR codes, set a CSP's pamphlet number | Yes | Their network | Their network |
 | Switch off and on | Yes | Their network, but can't undo a switch-off by Relive | Their network, but can't undo a switch-off from above |
@@ -48,16 +48,28 @@ Made simpler on 28 December 2026, for a Super Admin who sees it for the first ti
 
 Words on screen: "switched off" is `active = false`, and "deleted" with past numbers kept is `archived_at`.
 
+## All customers
+
+Added 28 December 2026, for the Super Admin only. **Partners | Customers** at the top of the first page switches to a list of every customer, also those who came without a partner, newest first. Search by name or mobile number, or show only: Write-off, NPA, Asked for help, Not onboarded.
+
+- Someone is in the list once they have entered the OTP. A number that was only typed isn't: it may be someone else's.
+- "Only signed in": they confirmed their number and stopped before giving their name.
+
+Code: `allCustomers` in `backend/src/services/customer.ts`, `frontend/components/customer-board.tsx`.
+
 ## A customer's page
 
-Added 28 December 2026, for the Super Admin only. On a CSP's or agent's page, a click on a customer's name opens it.
+Added 28 December 2026, for the Super Admin only. A click on a customer opens it, in the list of all customers or on the page of the CSP or agent who brought them.
 
 - **Credit score:** the score of their latest report, what it means, their loan status, how much is still to pay and how much is overdue. **Download credit report** saves the bureau's own PDF, which has the customer's full PAN and addresses. Reports from before 18 November 2026, and some from that day, have no saved PDF; the page says so.
+- **Loan status:** which loan makes it Write-off or NPA. That loan has the same label in the list of loans.
+- **An old report:** the page says so when it is over 30 days old. Only the customer can get a new one, on their dashboard.
+- **What they need:** their answers at signup, and their requests for help with the best time to call and the language. The team gets those requests by email too. Whether someone has called isn't recorded.
 - **Where they signed up:** the address and GPS of their phone when they opened the QR link. It isn't always the shop, and a customer can refuse to share it.
 - **Loans and cards:** the open ones, most overdue first, and the closed ones.
 - **What happened:** every visit through a QR link with its city, when they signed up, and every try for a credit report with why it failed.
 
-It only shows what is already saved: opening it asks no bureau and costs nothing. Every look is recorded in the audit log (`CUSTOMER_VIEWED`), and every PDF downloaded (`REPORT_PDF_EXPORTED`). Customers who came without a QR code or referral code are in no partner's list, so their page can't be reached by a click yet.
+It only shows what is already saved: opening it asks no bureau and costs nothing. Every look is recorded in the audit log (`CUSTOMER_VIEWED`), and every PDF downloaded (`REPORT_PDF_EXPORTED`).
 
 Code: `backend/src/services/customer.ts`, `frontend/components/customer-detail.tsx`.
 

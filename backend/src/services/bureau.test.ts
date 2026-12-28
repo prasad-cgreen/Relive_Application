@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeCrif, normalizeExperian } from "./bureau.js";
+import { normalizeCrif, normalizeExperian, parseStored } from "./bureau.js";
 
 // Synthetic fixtures shaped like the IndiConnect samples (no real personal data).
 const NOW = new Date("2026-11-15T00:00:00Z");
@@ -130,5 +130,20 @@ describe("bureau normalization", () => {
     // Settled: by its worst month (the closed loan was 95 days late once), not by the waived amount.
     expect(crifWith({ ...crifClosed["LOAN-DETAILS"], "WRITTEN-OFF-SETTLED-STATUS": "Settled" })).toBe("WRITE_OFF");
     expect(crifWith({ ...crifClosed["LOAN-DETAILS"], "ACCOUNT-STATUS": "Settled", "WRITE-OFF-AMT": "5,000", "COMBINED-PAYMENT-HISTORY": "Sep:2024,030/SMA|" })).toBe("NPA");
+  });
+
+  it("marks which loan is written off or an NPA, one mark per account in the same order, also when read again from the stored answer", () => {
+    const [card, closed] = [0, 1].map((index): Record<string, unknown> => crif.RESPONSES.RESPONSE[index]!["LOAN-DETAILS"]);
+    const answer = { ...crif, RESPONSES: { RESPONSE: [
+      card, { ...closed, "WRITE-OFF-AMT": "12,000" }, { ...closed, "WRITTEN-OFF-SETTLED-STATUS": "Settled" }, { ...card, "COMBINED-PAYMENT-HISTORY": "Oct:2026,091/XXX|" },
+    ].map((loan) => ({ "LOAN-DETAILS": loan })) } };
+    const report = parseStored("CRIF", { bureauData: { credit_report: answer } })!;
+    expect(report.loanMarks).toEqual([
+      { category: "OTHER", settled: false }, { category: "WRITE_OFF", settled: false }, { category: "WRITE_OFF", settled: true }, { category: "NPA", settled: false },
+    ]);
+    expect(report.loanMarks).toHaveLength(report.accounts.length);
+    expect(parseStored("EXPERIAN", { inprofileResponse: experian })!.loanMarks).toEqual([{ category: "OTHER", settled: false }, { category: "OTHER", settled: false }]);
+    expect(parseStored("CRIF", null)).toBeNull();
+    expect(parseStored("NONE", {})).toBeNull();
   });
 });

@@ -324,6 +324,24 @@ describe("Partner hierarchy", () => {
     expect(await audit.auditLog.count({ where: { eventType: "CUSTOMER_VIEWED", userRef: userId } })).toBe(1);
     await staff.get(`/api/v1/admin/customers/${randomUUID()}`).expect(404);
     await staff.get("/api/v1/admin/customers/not-an-id").expect(400);
+    // What they need: nothing yet, then their answers at signup and a request for help.
+    expect(body).toMatchObject({ needs: null, helpRequests: [], report: { old: false } });
+    await customer.post("/api/v1/concern").send({ selected_concern: ["My monthly repayments are too high"], customer_text: "Call my brother" }).expect(204);
+    await customer.post("/api/v1/support-requests").send({ topic: "NOTICE", account: null, question: "What does this notice mean?", preferredTime: "Evening", preferredLanguage: "Hindi" }).expect(201);
+    await production.creditReport.updateMany({ where: { userId }, data: { expiresAt: new Date(0) } });
+    expect((await staff.get(page).expect(200)).body).toMatchObject({
+      needs: { answers: ["My monthly repayments are too high"], words: "Call my brother" },
+      helpRequests: [{ topic: "Review a notice or disputed detail", account: null, question: "What does this notice mean?", time: "Evening", language: "Hindi" }], report: { old: true },
+    });
+    // The list of all customers: the Super Admin only. Someone who never entered the OTP isn't in it.
+    const typedOnly = fresh();
+    await request(app).post("/api/v1/auth/request-otp").send({ mobile: typedOnly, consent: true }).expect(201);
+    for (const client of [request.agent(app), signedIn.sd1, signedIn.d1, signedIn.c1]) await client.get("/api/v1/admin/customers").expect(401);
+    const { customers } = (await staff.get("/api/v1/admin/customers").expect(200)).body as { customers: { id: string; mobile: string }[] };
+    expect(customers.find((one) => one.id === userId)).toEqual({
+      id: userId, name: "NEHA RAVI Kulkarni", mobile: customerNo, mobileLast4: customerNo.slice(-4), signedUpAt: expect.any(String), status: "COMPLETED", category: "OTHER", partner: "Partner c1", askedForHelp: true,
+    });
+    expect(customers.some((one) => one.mobile === typedOnly)).toBe(false);
   }, 60_000);
 
   it("each level downloads a report of its own people only, masked as on the page", async () => {

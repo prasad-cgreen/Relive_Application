@@ -8,7 +8,7 @@ export const transport = env.SMTP_URL ? nodemailer.createTransport(env.SMTP_URL)
 // won't let a member send as unless an admin allows it.
 export const sender = (env.SMTP_URL && decodeURIComponent(new URL(env.SMTP_URL).username)) || env.LEADS_EMAIL;
 
-const TOPIC_LABEL: Record<string, string> = {
+export const TOPIC_LABEL: Record<string, string> = {
   OPTIONS: "Understand my options",
   LENDER_DISCUSSION: "Prepare a lender discussion",
   NOTICE: "Review a notice or disputed detail",

@@ -21,7 +21,9 @@ export type NormalizedAccount = {
  * is never OTHER: WRITE_OFF if it was ever 90+ days past due, else NPA (its write-off amount doesn't decide).
  */
 export type LoanCategory = "WRITE_OFF" | "NPA" | "OTHER";
-type LoanFlags = { writtenOff: boolean; npa: boolean };
+type LoanFlags = { writtenOff: boolean; npa: boolean; settled?: boolean };
+/** What one loan alone would make the customer's category, so staff see which loan caused it. settled: it was settled since. */
+export type LoanMark = { category: LoanCategory; settled: boolean };
 /**
  * One loan's days past due, as saved in credit_reports.dpd_days: in its latest reported month, and the highest it ever
  * reported (null: the bureau reported no number). The category is worked out from these, among other things.
@@ -48,8 +50,12 @@ export type NormalizedReport = {
   paymentHistory: HistoryMonth[]; // newest first
   insights: string[];
 };
-/** A parsed report plus the customer's loan category, which is saved in its own column (credit_reports.loan_category). */
-export type ParsedReport = NormalizedReport & { loanCategory: LoanCategory; dpdDays: LoanDpd[] };
+/**
+ * A parsed report plus the customer's loan category and each loan's days past due, which are saved in their own columns
+ * (credit_reports.loan_category, dpd_days). loanMarks: one per account, in the same order; not saved, read again from the
+ * stored answer (parseStored) when staff look. None of the three belongs in report_json, which the customer's browser gets.
+ */
+export type ParsedReport = NormalizedReport & { loanCategory: LoanCategory; dpdDays: LoanDpd[]; loanMarks: LoanMark[] };
 
 type MonthEntry = { month: string; daysPastDue: number };
 
@@ -85,7 +91,7 @@ const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "
 const EXPERIAN_WRITTEN_OFF = new Set(["02", "04", "06", "08"]);
 const EXPERIAN_SETTLED = new Set(["03", "09"]);
 /** A settled loan: written off if it was ever 90+ days past due (after settling it reports 0), otherwise an NPA. */
-const settledLoan = (worstDays: number): LoanFlags => ({ writtenOff: worstDays >= 90, npa: worstDays < 90 });
+const settledLoan = (worstDays: number): LoanFlags => ({ writtenOff: worstDays >= 90, npa: worstDays < 90, settled: true });
 const loanDpd = (loan: string, closed: boolean, months: MonthEntry[], latest: { key: string; reported: number | null } | null): LoanDpd => ({
   loan, open: !closed, dpd_now: latest?.reported ?? null,
   dpd_highest: months.length ? Math.max(...months.map((month) => month.daysPastDue)) : null, month: latest?.key ?? null,
@@ -163,6 +169,7 @@ function finish(
     insights,
     loanCategory: worst(loans),
     dpdDays,
+    loanMarks: loans.map((loan) => ({ category: worst([loan]), settled: Boolean(loan.settled) })),
   };
 }
 
@@ -259,6 +266,11 @@ export function normalizeCrif(creditReport: any, now = new Date()): ParsedReport
   });
   const enquiries = count(creditReport?.["ACCOUNTS-SUMMARY"]?.["DERIVED-ATTRIBUTES"]?.["INQURIES-IN-LAST-SIX-MONTHS"]);
   return finish(score, accounts, history, enquiries, loans, dpdDays, now);
+}
+
+/** A report from the bureau answer stored with it (credit_reports.raw_response). Null: none, or not readable. */
+export function parseStored(bureau: string, raw: any): ParsedReport | null {
+  return bureau === "EXPERIAN" ? normalizeExperian(raw?.inprofileResponse) : bureau === "CRIF" ? normalizeCrif(raw?.bureauData?.credit_report) : null;
 }
 
 /** Demo report for mock mode and seeding: a synthetic Experian response run through the real parser (no personal data). */

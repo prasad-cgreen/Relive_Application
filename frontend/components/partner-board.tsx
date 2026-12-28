@@ -59,9 +59,9 @@ function withNetworks(agents: Agent[]): Partner[] {
 
 const fromUrl = (name: "partner" | "customer") => new URLSearchParams(window.location.search).get(name) ?? "";
 
-/** `base`: the API path these partners live at. `load`: fetches the list again and returns it. */
-export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }: {
-  viewer: Viewer; base: string; agents: Agent[]; load: () => Promise<Agent[]>; fail: Fail; title: string; intro: string;
+/** `base`: the API path these partners live at. `load`: fetches the list again and returns it. `switcher`: the Super Admin's way to the customers. */
+export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, switcher }: {
+  viewer: Viewer; base: string; agents: Agent[]; load: () => Promise<Agent[]>; fail: Fail; title: string; intro: string; switcher?: React.ReactNode;
 }) {
   const kinds: readonly LevelKind[] = viewer === "ADMIN" ? LEVEL_KINDS : MANAGED_KINDS[viewer]; // company agents show under Everyone
   const [overview, setOverview] = useState<{ days: Day[]; commission: CommissionFigures | null } | null>(null);
@@ -251,7 +251,7 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
       ) : (
         <>
           <Hero
-            title={title} below={<p className="mt-1.5 max-w-2xl text-sm text-white/65">{intro}</p>}
+            back={switcher} title={title} below={<p className="mt-1.5 max-w-2xl text-sm text-white/65">{intro}</p>}
             actions={(
               <>
                 <DownloadReport path={`${base}/report`} fail={fail} />
