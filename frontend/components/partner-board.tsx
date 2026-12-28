@@ -6,7 +6,8 @@
 // Kept plain on purpose (28 Dec 2026): it is for people who see it for the first time, so every number says what it counts.
 // The server decides who is in the list and what is allowed; `viewer` only decides which buttons show.
 // Clicking a partner opens their own page (partner-detail.tsx) at ?partner=<id>: a query, not a path, because the admin
-// address serves the Super Admin's page at "/" (proxy.ts). A distributor's page is the same overview, of their network.
+// address serves the Super Admin's page at "/" (proxy.ts). &customer=<id> on top of that opens one of their customers
+// (customer-detail.tsx), for the Super Admin only. A distributor's page is the same overview, of their network.
 // Deleting a partner with history archives it (shown in All and under Archived) so the numbers stay.
 
 import { isManager, LEVEL_KINDS, MANAGED_KINDS, PARENT_KIND, refersCustomers, type LevelKind } from "@relive/shared";
@@ -26,6 +27,7 @@ import {
   ActivityCard, addCommissions, CARD, Choice, CommissionCard, Content, day, Hero, initials, Kpis, LEVEL_LOOK, num, onDark, PaidBar, REGISTERED, Row, Section, share,
   type CommissionFigures, type Day,
 } from "./dashboard-ui";
+import { CustomerDetail } from "./customer-detail";
 import { DownloadReport } from "./download-report";
 import { PartnerDetail, Status, THEIR_COMMISSION } from "./partner-detail";
 import type { PerformanceQr } from "./partner-performance";
@@ -55,7 +57,7 @@ function withNetworks(agents: Agent[]): Partner[] {
   return agents.map(total);
 }
 
-const partnerFromUrl = () => new URLSearchParams(window.location.search).get("partner") ?? "";
+const fromUrl = (name: "partner" | "customer") => new URLSearchParams(window.location.search).get(name) ?? "";
 
 /** `base`: the API path these partners live at. `load`: fetches the list again and returns it. */
 export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }: {
@@ -67,7 +69,9 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
   const [adding, setAdding] = useState<{ tab: "one" | "csv"; start: { kind: LevelKind; parentId?: string } } | null>(null);
   const [qr, setQr] = useState<AgentQr | null>(null);
   const [openId, setOpenId] = useState(""); // the partner whose page is open; "" = the list
+  const [customerId, setCustomerId] = useState(""); // Super Admin: the open partner's customer whose page is open
   const listScroll = useRef(0);
+  const partnerScroll = useRef(0);
   const listTop = useRef<HTMLElement>(null);
   const [deactivating, setDeactivating] = useState<Partner | null>(null);
   const [deleting, setDeleting] = useState<Partner | null>(null);
@@ -77,13 +81,14 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
 
   // Open the partner named in the URL (refresh, shared link) and follow Back/Forward.
   useEffect(() => {
-    const sync = () => setOpenId(partnerFromUrl());
+    const sync = () => { setOpenId(fromUrl("partner")); setCustomerId(viewer === "ADMIN" ? fromUrl("customer") : ""); };
     sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, []);
-  // A partner's page opens at the top; going back returns to the same place in the list.
+  }, [viewer]);
+  // A partner's page opens at the top; going back returns to the same place in the list. The same for a customer's page.
   useLayoutEffect(() => { window.scrollTo({ top: openId ? 0 : listScroll.current, behavior: "instant" }); }, [openId]);
+  useLayoutEffect(() => { if (openId) window.scrollTo({ top: customerId ? 0 : partnerScroll.current, behavior: "instant" }); }, [openId, customerId]);
   // Again whenever the list was loaded again.
   useEffect(() => {
     api.get<{ days: Day[]; commission: CommissionFigures | null }>(`${base}/overview`).then(({ data }) => setOverview(data)).catch((error) => toast.error(fail(error)));
@@ -92,12 +97,23 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
   const openPartner = (agent: Agent) => {
     if (agent.id === openId) return;
     if (!openId) listScroll.current = window.scrollY;
+    partnerScroll.current = 0;
     window.history.pushState(null, "", `?partner=${agent.id}`);
     setOpenId(agent.id);
+  };
+  const openCustomer = (id: string) => {
+    partnerScroll.current = window.scrollY;
+    window.history.pushState(null, "", `?partner=${openId}&customer=${id}`);
+    setCustomerId(id);
+  };
+  const closeCustomer = () => {
+    window.history.pushState(null, "", `?partner=${openId}`);
+    setCustomerId("");
   };
   const closePartner = () => {
     window.history.pushState(null, "", window.location.pathname);
     setOpenId("");
+    setCustomerId("");
   };
 
   const fetchQr = async (agent: Agent) => (await api.get<{ link: string; image: string; contact: string | null }>(`${base}/${agent.id}/qr`)).data;
@@ -220,12 +236,18 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
   return (
     <>
       {open ? (
-        <PartnerDetail
-          key={open.id} base={base} agent={open} above={above(open)} busyQr={busyId} onBack={closePartner} onOpen={openPartner} fail={fail}
-          onContact={() => setContactFor(open)} onMove={viewer === "ADMIN" && PARENT_KIND[open.kind] ? () => setMoving(open) : undefined}
-          onQr={(pamphlet) => void showPamphletQr(open, pamphlet)} actions={actions(open, { own: true })}
-          team={(data) => teamOf(open, data.activity.days, data.commission)}
-        />
+        <>
+          {customerId && <CustomerDetail key={customerId} id={customerId} backTo={open.name} onBack={closeCustomer} fail={fail} />}
+          {/* Only hidden behind a customer's page, so going back is instant and in the same place. */}
+          <div hidden={Boolean(customerId)}>
+            <PartnerDetail
+              key={open.id} base={base} agent={open} above={above(open)} busyQr={busyId} onBack={closePartner} onOpen={openPartner} fail={fail}
+              onContact={() => setContactFor(open)} onMove={viewer === "ADMIN" && PARENT_KIND[open.kind] ? () => setMoving(open) : undefined}
+              onQr={(pamphlet) => void showPamphletQr(open, pamphlet)} actions={actions(open, { own: true })}
+              onCustomer={viewer === "ADMIN" ? openCustomer : undefined} team={(data) => teamOf(open, data.activity.days, data.commission)}
+            />
+          </div>
+        </>
       ) : (
         <>
           <Hero
