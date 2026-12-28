@@ -270,19 +270,20 @@ describe("Partner hierarchy", () => {
     const seen = { registeredAt: expect.any(String), initial: "N", name: "Neha ####", mobileLast4: customerNo.slice(-4), qrLabel: "Default", source: "QR" };
     for (const [status, category] of [["REGISTERED", null], ["COMPLETED", "OTHER"]]) {
       if (category) await customer.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(200);
-      for (const client of [signedIn.sd1, signedIn.d1]) {
-        expect((await list(client)).find((partner) => partner.id === ids.c1)).toMatchObject({ scans: 1, referrals: 1 });
-        const { body } = await client.get(`${NETWORK}/${ids.c1}/performance`).expect(200);
+      for (const client of [signedIn.sd1, signedIn.d1]) expect((await list(client)).find((partner) => partner.id === ids.c1)).toMatchObject({ scans: 1, referrals: 1 });
+      // The same for every level below the Super Admin, the CSP included.
+      for (const [client, path] of [[signedIn.sd1, `${NETWORK}/${ids.c1}/performance`], [signedIn.d1, `${NETWORK}/${ids.c1}/performance`], [signedIn.c1, "/api/v1/merchant/performance"]] as const) {
+        const { body } = await client.get(path).expect(200);
         // Until there is a report: why not. This customer stopped after the PAN step.
         expect(body.recent).toEqual([{ ...seen, status, category, noReport: category ? null : { reason: "NOT_REQUESTED", lastTriedAt: null } }]);
         expect(JSON.stringify(body)).not.toMatch(new RegExp(`Kulkarni|${customerNo}`)); // the rest of the name and number stay on the server
       }
     }
-    // A name saved in capitals, all of it in the first-name field, or with no last name.
+    // A name saved in capitals, all of it in the first-name field (also with a dot or hyphen), or with no last name.
     const { referredUserId: userId } = await production.referral.findFirstOrThrow({ where: { partnerId: ids.c1 }, select: { referredUserId: true } });
-    for (const [firstName, lastName, shown] of [[" NEHA  RAVI KULKARNI ", "", "Neha ####"], ["NEHA", " ", "Neha"]] as const) {
+    for (const [firstName, lastName, shown] of [[" NEHA  RAVI KULKARNI ", "", "Neha ####"], ["Neha.Kulkarni", "", "Neha ####"], ["Neha-Kulkarni", "", "Neha ####"], ["NEHA", " ", "Neha"]] as const) {
       await production.userProfile.update({ where: { userId }, data: { firstName, lastName } });
-      expect((await signedIn.d1.get(`${NETWORK}/${ids.c1}/performance`).expect(200)).body.recent[0].name).toBe(shown);
+      for (const [client, path] of [[signedIn.d1, `${NETWORK}/${ids.c1}/performance`], [signedIn.c1, "/api/v1/merchant/performance"]] as const) expect((await client.get(path).expect(200)).body.recent[0].name).toBe(shown);
     }
     expect((await list(signedIn.d2)).every((partner) => partner.referrals === 0)).toBe(true);
     // How many customers count for commission is only for the Super Admin, who uploads it: this one has no NPA or written-off loan...
@@ -334,7 +335,7 @@ describe("Partner hierarchy", () => {
     expect(partner(sd.Partners!, "Partner c1")).toMatchObject({ Type: "CSP", "Works under": "Partner d1", Registered: 1, Onboarded: 1, "Total commission": 2200, "Still to pay": 1200 });
     expect([figure(sd.Summary!, "Registered (gave their PAN)"), figure(sd.Summary!, "Your commission"), figure(sd.Summary!, "Your network's commission")]).toEqual([1, "No figures yet", 2200]); // not counted twice
     expect(sd.Customers![0]).toEqual(["Registered on", "Customer", "Mobile", "Loan status", "Progress", "Brought in by", "Distributor", "Came from", "Why not onboarded yet"]);
-    expect(sd.Customers![1]!.slice(1)).toEqual(["Neha ####", expect.stringMatching(/^•••• \d{4}$/), "Other", "Onboarded", "Partner c1", "Partner d1", "Main QR code", null]);
+    expect(sd.Customers![1]!.slice(1)).toEqual(["Neha ####", expect.stringMatching(/^###### \d{4}$/), "Other", "Onboarded", "Partner c1", "Partner d1", "Main QR code", null]);
     expect(sd["Last 30 days"]).toHaveLength(31);
     const d = await excel(signedIn.d1, `${NETWORK}/report`);
     expect([...column(d.Partners!, "Name")].sort()).toEqual(await namesIn(signedIn.d1));
@@ -347,12 +348,11 @@ describe("Partner hierarchy", () => {
     expect(all.Customers![0]).toEqual(expect.arrayContaining(["Super distributor", "Why not onboarded yet"]));
     expect(all.Customers!.find((cells) => cells[2] === spaced)).toEqual(expect.arrayContaining(["NEHA Kulkarni", "Partner c1", "Partner d1", "Partner sd1"]));
 
-    // A CSP: only the first letter of the name. Nobody gets another level's report.
+    // A CSP: masked the same way. Nobody gets another level's report.
     const csp = await excel(signedIn.c1, "/api/v1/merchant/report");
     expect(Object.keys(csp)).toEqual(["Summary", "Customers", "QR codes", "Last 30 days"]);
-    expect(csp.Customers).toEqual([["Registered on", "Customer", "Mobile", "Loan status", "Progress", "Came from", "Why not onboarded yet"], [expect.any(Date), "N ####", expect.stringMatching(/^•••• \d{4}$/), "Other", "Onboarded", "Main QR code", null]]);
+    expect(csp.Customers).toEqual([["Registered on", "Customer", "Mobile", "Loan status", "Progress", "Came from", "Why not onboarded yet"], [expect.any(Date), "Neha ####", expect.stringMatching(/^###### \d{4}$/), "Other", "Onboarded", "Main QR code", null]]);
     expect([figure(csp.Summary!, "Other"), figure(csp.Summary!, "Your commission"), figure(csp.Summary!, "Per enquiry")]).toEqual([1, 2200, 40]);
-    expect(JSON.stringify(csp)).not.toMatch(/Neha/i);
     await signedIn.c1.get("/api/v1/merchant/report?file=partners").expect(400);
     await signedIn.c1.get(`${NETWORK}/report?file=excel`).expect(403);
     await signedIn.d1.get("/api/v1/merchant/report?file=excel").expect(403);
@@ -363,7 +363,7 @@ describe("Partner hierarchy", () => {
     // One list as CSV. Every download is recorded.
     const csv = async (file: string) => (await signedIn.d1.get(`${NETWORK}/report?file=${file}`).expect(200).expect("Content-Type", /text\/csv/)).text.trim().split("\r\n");
     expect((await csv("partners")).filter((line) => line.startsWith('"Partner c1","CSP","Partner d1",'))).toHaveLength(1);
-    expect((await csv("customers"))[1]).toContain('"Neha ####","•••• ');
+    expect((await csv("customers"))[1]).toContain('"Neha ####","###### ');
     const [last] = await audit.auditLog.findMany({ where: { eventType: "REPORT_DOWNLOADED" }, orderBy: { createdAt: "desc" }, take: 1 });
     expect(last!.metadata).toEqual({ file: "customers", customers: 1, by: ids.d1 });
   }, 60_000);

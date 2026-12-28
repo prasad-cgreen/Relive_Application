@@ -167,9 +167,8 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     expect(before.totals).toEqual({ scans: 1, uniqueScans: 1, mobileVerified: 1, returningCustomers: 0, registrations: 1, viaQr: 1, onboarded: 0, onboardedBy: noneOnboarded });
     expect(before.qrCodes.map((q: { label: string; scans: number; registrations: number }) => [q.label, q.scans, q.registrations]))
       .toEqual([["Default", 0, 0], ["Counter", 1, 1]]);
-    expect(before.recent).toEqual([expect.objectContaining({ initial: "N", mobileLast4: customerNumbers[0]!.slice(-4), qrLabel: "Counter", status: "REGISTERED" })]);
-    // Masked: no name beyond its first letter, no full number.
-    expect(JSON.stringify(before)).not.toContain("Neha");
+    expect(before.recent).toEqual([expect.objectContaining({ initial: "N", name: "Neha ####", mobileLast4: customerNumbers[0]!.slice(-4), qrLabel: "Counter", status: "REGISTERED" })]);
+    // Masked: no name beyond the first name, no full number.
     expect(JSON.stringify(before)).not.toContain("Kulkarni");
     expect(JSON.stringify(before)).not.toContain(customerNumbers[0]);
 
@@ -198,7 +197,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     expect(after.totals.onboarded).toBe(1);
     expect(after.totals.onboardedBy).toEqual({ ...noneOnboarded, other: 1 }); // the mock bureau's report has no bad loans
     expect(after.recent[0].status).toBe("COMPLETED");
-    expect(after.recent[0]).not.toHaveProperty("name");
+    expect(after.recent[0].name).toBe("Neha ####"); // the full name and number are for the Super Admin only
     expect(after.recent[0]).not.toHaveProperty("mobile");
     expect(after.recent[0]).toMatchObject({ category: "OTHER", noReport: null }); // since 28 Dec 2026: the commission depends on it
     // B sees none of it.

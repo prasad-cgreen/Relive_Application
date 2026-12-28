@@ -23,6 +23,8 @@ const NO_REPORT: Record<NoReportReason, string> = {
 
 const levelTitle = (kind: Partner["kind"]) => LEVEL_NAME[kind].charAt(0).toUpperCase() + LEVEL_NAME[kind].slice(1);
 const mobile = (digits: string | null) => digits && `${digits.slice(0, 5)} ${digits.slice(5)}`; // with a space it stays text, not a number like 9E+09
+/** In full for the Super Admin, "###### 6009" for everyone else. */
+const customerMobile = (customer: Customer) => mobile(customer.mobile) ?? `###### ${customer.customer_mobile_last4}`;
 const rupees = (value: number | null | undefined): Cell => (value == null ? null : { rupees: value });
 const add = (values: (number | null)[]) => Math.round(values.reduce<number>((sum, value) => sum + (value ?? 0), 0) * 100) / 100;
 const madeOn = () => new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -47,7 +49,7 @@ export async function networkReport(manager: Manager): Promise<Report> {
   const agents = await listAgents(manager);
   const ids = manager ? agents.map(({ id }) => id) : null; // null: everyone
   const [customers, noReport, details, days, me, own] = await Promise.all([
-    customersOf(ids, manager ? "MANAGER" : "STAFF"), noReportReasons(ids), manager ? null : allSheetDetails(), networkDays(manager),
+    customersOf(ids, manager ? "PARTNER" : "STAFF"), noReportReasons(ids), manager ? null : allSheetDetails(), networkDays(manager),
     manager && production.agent.findUniqueOrThrow({ where: { id: manager.id }, select: { name: true } }), manager && commissionOf(manager.id),
   ]);
   const byId = new Map(agents.map((agent) => [agent.id, agent]));
@@ -96,7 +98,7 @@ export async function networkReport(manager: Manager): Promise<Report> {
       const csp = byId.get(customer.partner_id);
       const reason = noReport.get(customer.referral_id)?.reason;
       return [
-        customer.pan_completed_at, customer.name ?? "No name saved", mobile(customer.mobile) ?? `•••• ${customer.customer_mobile_last4}`, loanStatus(customer), onboarded(customer) ? "Onboarded" : "Registered", csp?.name ?? null,
+        customer.pan_completed_at, customer.name ?? "No name saved", customerMobile(customer), loanStatus(customer), onboarded(customer) ? "Onboarded" : "Registered", csp?.name ?? null,
         ...(hasLevel.distributor ? [above(csp)?.name ?? null] : []), ...(hasLevel.superDistributor ? [above(above(csp))?.name ?? null] : []), cameFrom(customer),
         reason ? NO_REPORT[reason] : null,
       ];
@@ -125,18 +127,18 @@ export async function networkReport(manager: Manager): Promise<Report> {
   return { tables, partners, customers: customerTable };
 }
 
-/** For a CSP: their own numbers. As on their page, only the first letter of a customer's name. */
+/** For a CSP: their own numbers. */
 export async function cspReport(id: string): Promise<Report> {
   const [{ name }, { totals, qrCodes }, customers, { days }, commission, noReport] = await Promise.all([
     production.agent.findUniqueOrThrow({ where: { id }, select: { name: true } }), partnerPerformance(id), customersOf([id], "PARTNER"), partnerActivity(id, "MERCHANT"), commissionOf(id), noReportReasons([id]),
   ]);
   const customerTable: Table = {
     name: "Customers", filter: true,
-    columns: [{ title: "Registered on", width: 15 }, { title: "Customer", width: 14 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Progress", width: 13 }, { title: "Came from", width: 26 }, { title: "Why not onboarded yet", width: 28 }],
+    columns: [{ title: "Registered on", width: 15 }, { title: "Customer", width: 22 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Progress", width: 13 }, { title: "Came from", width: 26 }, { title: "Why not onboarded yet", width: 28 }],
     rows: customers.map((customer) => {
       const reason = noReport.get(customer.referral_id)?.reason;
       return [
-        customer.pan_completed_at, customer.customer_initial ? `${customer.customer_initial} ####` : "No name saved", `•••• ${customer.customer_mobile_last4}`, loanStatus(customer),
+        customer.pan_completed_at, customer.name ?? "No name saved", customerMobile(customer), loanStatus(customer),
         onboarded(customer) ? "Onboarded" : "Registered", cameFrom(customer), reason ? NO_REPORT[reason] : null,
       ];
     }),
