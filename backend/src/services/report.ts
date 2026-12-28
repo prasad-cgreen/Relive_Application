@@ -1,19 +1,26 @@
 // The report each level downloads from their dashboard: what their pages show, for everyone under them, as Excel or CSV.
-// It adds nothing they can't already see: the partners come from listAgents (their own network only) and the customers
-// from customersOf (the Super Admin gets full names and numbers, everyone else masked ones).
+// It adds nothing they can't already see. The partners come from listAgents (their own network only). The customers: every
+// customer for the Super Admin, in full, also those who came without a partner (allCustomers); for everyone else the ones
+// their network brought in, masked (customersOf).
 import { LEVEL_KINDS, LEVEL_NAME, refersCustomers } from "@relive/shared";
 import { production } from "../database/clients.js";
-import type { Cell, Table } from "../lib/spreadsheet.js";
+import { indianDay, type Cell, type Table } from "../lib/spreadsheet.js";
 import type { LoanCategory } from "./bureau.js";
+import { allCustomers } from "./customer.js";
 import { allSheetDetails, commissionOf, type Manager } from "./hierarchy.js";
-import { customersOf, listAgents, networkDays, noReportReasons, partnerActivity, partnerPerformance, type NoReportReason } from "./referral.js";
+import { customersOf, everyNoReportReason, listAgents, networkDays, noReportReasons, partnerActivity, partnerPerformance, type NoReportReason } from "./referral.js";
 
 export type Report = { tables: Table[]; partners?: Table; customers: Table };
 type Partner = Awaited<ReturnType<typeof listAgents>>[number];
-type Customer = Awaited<ReturnType<typeof customersOf>>[number];
+/** One line of the Customers tab. partnerId null: they came without a partner. */
+type Customer = {
+  signedUpAt?: Date; registeredAt: Date | null; name: string | null; mobile: string; status: keyof typeof PROGRESS; category: LoanCategory | null;
+  partnerId: string | null; cameFrom: string | null; notOnboarded: string | null;
+};
 type Figures = Awaited<ReturnType<typeof commissionOf>>;
 
 const LOAN: Record<LoanCategory, string> = { WRITE_OFF: "Write-off", NPA: "NPA", OTHER: "Other" };
+const PROGRESS = { SIGNED_IN: "Only signed in", REGISTERED: "Registered", COMPLETED: "Onboarded" };
 const STATUS = { ACTIVE: "Active", INACTIVE: "Switched off", ARCHIVED: "Deleted" };
 // The same words as on the partner's page (frontend/components/partner-performance.tsx).
 const NO_REPORT: Record<NoReportReason, string> = {
@@ -23,14 +30,30 @@ const NO_REPORT: Record<NoReportReason, string> = {
 
 const levelTitle = (kind: Partner["kind"]) => LEVEL_NAME[kind].charAt(0).toUpperCase() + LEVEL_NAME[kind].slice(1);
 const mobile = (digits: string | null) => digits && `${digits.slice(0, 5)} ${digits.slice(5)}`; // with a space it stays text, not a number like 9E+09
-/** In full for the Super Admin, "###### 6009" for everyone else. */
-const customerMobile = (customer: Customer) => mobile(customer.mobile) ?? `###### ${customer.customer_mobile_last4}`;
 const rupees = (value: number | null | undefined): Cell => (value == null ? null : { rupees: value });
 const add = (values: (number | null)[]) => Math.round(values.reduce<number>((sum, value) => sum + (value ?? 0), 0) * 100) / 100;
 const madeOn = () => new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
-const onboarded = (customer: Customer) => customer.referral_status === "COMPLETED";
+const onboarded = (customer: Customer) => customer.status === "COMPLETED";
 const loanStatus = (customer: Customer) => (onboarded(customer) ? (customer.category ? LOAN[customer.category] : "Not classified yet") : null);
-const cameFrom = ({ source, qr_label: label }: Customer) => (source === "QR" ? (label && label !== "Default" ? label : "Main QR code") : "Typed the referral code");
+const cameFrom = (source: string, label: string | null) => (source === "QR" ? (label && label !== "Default" ? label : "Main QR code") : "Typed the referral code");
+const why = (reason: NoReportReason | undefined) => (reason ? NO_REPORT[reason] : null);
+
+/** The customers these partners brought in, newest first: "Neha ####" and "###### 6009". */
+async function customersFrom(partnerIds: string[]): Promise<Customer[]> {
+  const [customers, reasons] = await Promise.all([customersOf(partnerIds, "PARTNER"), noReportReasons(partnerIds)]);
+  return customers.map((row) => ({
+    registeredAt: row.pan_completed_at, name: row.name, mobile: `###### ${row.customer_mobile_last4}`, status: row.referral_status === "COMPLETED" ? "COMPLETED" : "REGISTERED", category: row.category,
+    partnerId: row.partner_id, cameFrom: cameFrom(row.source, row.qr_label), notOnboarded: why(reasons.get(row.referral_id)?.reason),
+  }));
+}
+/** Super Admin only: every customer, as on the Customers page, in full. */
+async function everyCustomer(): Promise<Customer[]> {
+  const [customers, reasons] = await Promise.all([allCustomers(), everyNoReportReason()]);
+  return customers.map((one) => ({
+    ...one, mobile: mobile(one.mobile) ?? `###### ${one.mobileLast4}`, cameFrom: one.partnerId && one.source ? cameFrom(one.source, one.qrLabel) : null,
+    notOnboarded: one.status === "SIGNED_IN" ? "Stopped before giving their name" : why(reasons.get(one.id)?.reason),
+  }));
+}
 
 const commissionRows = (title: string, figures: Pick<NonNullable<Figures>, "total" | "paid" | "pending"> | null): Cell[][] => (figures
   ? [[title, rupees(figures.total)], ["   Paid", rupees(figures.paid)], ["   Still to pay", rupees(figures.pending)]]
@@ -39,17 +62,20 @@ const loanRows = (by: { writeOff: number; npa: number; other: number; unclassifi
   ["   Write-off", by.writeOff], ["   NPA", by.npa], ["   Other", by.other], ...(by.unclassified ? [["   Not classified yet", by.unclassified]] : []),
 ];
 const summary = (who: string, rows: Cell[][]): Table => ({ name: "Summary", columns: [{ title: "Report for", width: 40 }, { title: who, width: 40 }], rows: [["Made on", madeOn()], ...rows] });
-const daily = (days: { day: string; scans: number; registrations: number }[]): Table => ({
-  name: "Last 30 days", columns: [{ title: "Day", width: 14 }, { title: "QR scans", width: 12 }, { title: "Registered", width: 12 }],
-  rows: days.map(({ day, scans, registrations }) => [new Date(`${day}T00:00:00+05:30`), scans, registrations]),
+/** `everyone`: the Super Admin's, with everyone who signed up each day beside those the partners brought in. */
+const daily = (days: { day: string; scans: number; registrations: number }[], everyone?: Customer[]): Table => ({
+  name: "Last 30 days",
+  columns: [{ title: "Day", width: 14 }, { title: "QR scans", width: 12 }, ...(everyone ? [{ title: "Registered through a partner", width: 28 }, { title: "Signed up (all customers)", width: 25 }] : [{ title: "Registered", width: 12 }])],
+  rows: days.map(({ day, scans, registrations }) => [
+    new Date(`${day}T00:00:00+05:30`), scans, registrations, ...(everyone ? [everyone.filter(({ signedUpAt }) => signedUpAt && indianDay(signedUpAt) === day).length] : []),
+  ]),
 });
 
 /** For the Super Admin (manager null), a super distributor or a distributor: everyone under them. */
 export async function networkReport(manager: Manager): Promise<Report> {
   const agents = await listAgents(manager);
-  const ids = manager ? agents.map(({ id }) => id) : null; // null: everyone
-  const [customers, noReport, details, days, me, own] = await Promise.all([
-    customersOf(ids, manager ? "PARTNER" : "STAFF"), noReportReasons(ids), manager ? null : allSheetDetails(), networkDays(manager),
+  const [customers, details, days, me, own] = await Promise.all([
+    manager ? customersFrom(agents.map(({ id }) => id)) : everyCustomer(), manager ? null : allSheetDetails(), networkDays(manager),
     manager && production.agent.findUniqueOrThrow({ where: { id: manager.id }, select: { name: true } }), manager && commissionOf(manager.id),
   ]);
   const byId = new Map(agents.map((agent) => [agent.id, agent]));
@@ -90,17 +116,16 @@ export async function networkReport(manager: Manager): Promise<Report> {
   const customerTable: Table = {
     name: "Customers", filter: true,
     columns: [
-      { title: "Registered on", width: 15 }, { title: "Customer", width: 26 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Progress", width: 13 }, { title: "Brought in by", width: 30 },
+      ...(manager ? [] : [{ title: "Signed up on", width: 15 }]), { title: "Registered on", width: 15 }, { title: "Customer", width: 26 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Progress", width: 15 }, { title: "Brought in by", width: 30 },
       ...(hasLevel.distributor ? [{ title: "Distributor", width: 28 }] : []), ...(hasLevel.superDistributor ? [{ title: "Super distributor", width: 28 }] : []), { title: "Came from", width: 24 },
       { title: "Why not onboarded yet", width: 28 },
     ],
     rows: customers.map((customer) => {
-      const csp = byId.get(customer.partner_id);
-      const reason = noReport.get(customer.referral_id)?.reason;
+      const csp = customer.partnerId ? byId.get(customer.partnerId) : undefined;
       return [
-        customer.pan_completed_at, customer.name ?? "No name saved", customerMobile(customer), loanStatus(customer), onboarded(customer) ? "Onboarded" : "Registered", csp?.name ?? null,
-        ...(hasLevel.distributor ? [above(csp)?.name ?? null] : []), ...(hasLevel.superDistributor ? [above(above(csp))?.name ?? null] : []), cameFrom(customer),
-        reason ? NO_REPORT[reason] : null,
+        ...(manager ? [] : [customer.signedUpAt ?? null]), customer.registeredAt, customer.name ?? "No name saved", customer.mobile, loanStatus(customer), PROGRESS[customer.status],
+        customer.partnerId ? csp?.name ?? null : "Relive directly",
+        ...(hasLevel.distributor ? [above(csp)?.name ?? null] : []), ...(hasLevel.superDistributor ? [above(above(csp))?.name ?? null] : []), customer.cameFrom, customer.notOnboarded,
       ];
     }),
   };
@@ -108,40 +133,46 @@ export async function networkReport(manager: Manager): Promise<Report> {
   const count = (kind: Partner["kind"]) => agents.filter((partner) => partner.kind === kind && partner.status !== "ARCHIVED").length;
   const referring = agents.filter(({ kind }) => refersCustomers(kind));
   const given = agents.flatMap(({ commission }) => commission ?? []);
-  const withLoan = (category: LoanCategory | null) => customers.filter((customer) => onboarded(customer) && customer.category === category).length;
+  const loansOf = (group: Customer[]) => {
+    const withLoan = (category: LoanCategory | null) => group.filter((customer) => onboarded(customer) && customer.category === category).length;
+    return loanRows({ writeOff: withLoan("WRITE_OFF"), npa: withLoan("NPA"), other: withLoan("OTHER"), unclassified: withLoan(null) });
+  };
+  const inStep = (status: Customer["status"]) => customers.filter((customer) => customer.status === status).length;
+  const viaPartner = customers.filter(({ partnerId }) => partnerId);
   const levelRows: Cell[][] = LEVEL_KINDS.slice(manager ? LEVEL_KINDS.indexOf(manager.kind) + 1 : 0).map((kind) => [`${levelTitle(kind)}s`, count(kind)]);
   const tables = [
     summary(me ? `${me.name} (${levelTitle(manager!.kind)})` : "Super Admin: everyone", [
       ...levelRows, ...(count("AGENT") ? [["Company agents", count("AGENT")]] : []),
       ["QR scans", add(referring.map(({ scans }) => scans))], ["   Different people", add(referring.map(({ uniqueScans }) => uniqueScans))],
-      ["Registered (gave their PAN)", add(referring.map(({ referrals }) => referrals))],
-      ["Onboarded (credit report ready)", add(referring.map((partner) => partner.onboarded))],
-      ...loanRows({ writeOff: withLoan("WRITE_OFF"), npa: withLoan("NPA"), other: withLoan("OTHER"), unclassified: withLoan(null) }),
+      ...(manager ? [] : [
+        ["All customers, with or without a partner", customers.length], ["   Came without a partner", customers.length - viaPartner.length],
+        ["   Only signed in", inStep("SIGNED_IN")], ["   Registered, no credit report yet", inStep("REGISTERED")], ["   Onboarded (credit report ready)", inStep("COMPLETED")],
+        ["Loan status of all onboarded customers"], ...loansOf(customers), ["Brought in by partners"],
+      ] as Cell[][]),
+      [manager ? "Registered (gave their PAN)" : "   Registered", add(referring.map(({ referrals }) => referrals))],
+      [manager ? "Onboarded (credit report ready)" : "   Onboarded", add(referring.map((partner) => partner.onboarded))],
+      ...(manager ? loansOf(viaPartner) : []),
       ...(manager ? commissionRows("Your commission", own) : []),
       ...commissionRows(manager ? "Your network's commission" : "Commission", given.length
         ? { total: add(given.map(({ total }) => total)), paid: add(given.map(({ paid }) => paid)), pending: add(given.map(({ pending }) => pending)) } : null),
       ...(manager?.kind === "DISTRIBUTOR" ? [] : [[null], ["In the Partners tab, a distributor's scans and customers include everyone under them. For totals, use the figures above."]]),
     ]),
-    partners, customerTable, daily(days),
+    partners, customerTable, daily(days, manager ? undefined : customers),
   ];
   return { tables, partners, customers: customerTable };
 }
 
 /** For a CSP: their own numbers. */
 export async function cspReport(id: string): Promise<Report> {
-  const [{ name }, { totals, qrCodes }, customers, { days }, commission, noReport] = await Promise.all([
-    production.agent.findUniqueOrThrow({ where: { id }, select: { name: true } }), partnerPerformance(id), customersOf([id], "PARTNER"), partnerActivity(id, "MERCHANT"), commissionOf(id), noReportReasons([id]),
+  const [{ name }, { totals, qrCodes }, customers, { days }, commission] = await Promise.all([
+    production.agent.findUniqueOrThrow({ where: { id }, select: { name: true } }), partnerPerformance(id), customersFrom([id]), partnerActivity(id, "MERCHANT"), commissionOf(id),
   ]);
   const customerTable: Table = {
     name: "Customers", filter: true,
     columns: [{ title: "Registered on", width: 15 }, { title: "Customer", width: 22 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Progress", width: 13 }, { title: "Came from", width: 26 }, { title: "Why not onboarded yet", width: 28 }],
-    rows: customers.map((customer) => {
-      const reason = noReport.get(customer.referral_id)?.reason;
-      return [
-        customer.pan_completed_at, customer.name ?? "No name saved", customerMobile(customer), loanStatus(customer),
-        onboarded(customer) ? "Onboarded" : "Registered", cameFrom(customer), reason ? NO_REPORT[reason] : null,
-      ];
-    }),
+    rows: customers.map((customer) => [
+      customer.registeredAt, customer.name ?? "No name saved", customer.mobile, loanStatus(customer), PROGRESS[customer.status], customer.cameFrom, customer.notOnboarded,
+    ]),
   };
   const tables = [
     summary(`${name} (CSP)`, [

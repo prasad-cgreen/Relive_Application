@@ -54,6 +54,7 @@ Added 28 December 2026, for the Super Admin only. **Partners | Customers** at th
 
 - Someone is in the list once they have entered the OTP. A number that was only typed isn't: it may be someone else's.
 - "Only signed in": they confirmed their number and stopped before giving their name.
+- **Download report** at the top has all of them too, as Excel or CSV (see "The report").
 
 Code: `allCustomers` in `backend/src/services/customer.ts`, `frontend/components/customer-board.tsx`.
 
@@ -83,8 +84,8 @@ Added 28 December 2026. Every level has **Download report** at the top of their 
 | CSV: partners | The Partners tab. Not for a CSP |
 | CSV: customers | The Customers tab: all of them, not only the latest 50 as on the page |
 
-- It shows nothing the person can't see on their pages. The Super Admin: everyone, with customers' full names and numbers, and the sheet's other columns. Distributors: only the people under them. For distributors and CSPs, customers show as "Neha ####" and "###### 6009".
-- In the Partners tab a distributor's numbers include everyone under them, as on the page, so adding up that column counts people twice. The Summary has the right totals.
+- It shows nothing the person can't see on their pages. The Super Admin: every partner and **every customer, also those who came without a partner** ("Relive directly"), with full names and numbers, and the sheet's other columns. The same file is on their Partners and Customers pages. Distributors: only the people under them. For distributors and CSPs, customers show as "Neha ####" and "###### 6009".
+- In the Partners tab a distributor's numbers include everyone under them, as on the page, so adding up that column counts people twice. The Summary has the right totals. The Super Admin's Summary counts all customers, and those brought in by partners apart.
 - Every download is recorded in the audit log (`REPORT_DOWNLOADED`: who, which file, how many customers).
 - Code: `backend/src/services/report.ts` (what is in it), `backend/src/lib/spreadsheet.ts` (writes the files), `frontend/components/download-report.tsx`.
 

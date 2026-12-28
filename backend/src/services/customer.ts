@@ -26,25 +26,29 @@ const fullName = (...parts: (string | null | undefined)[]) => parts.join(" ").tr
 export async function allCustomers() {
   const rows = await production.$queryRaw<{
     id: string; first_name: string | null; last_name: string | null; mobile: string | null; mobile_encrypted: string | null; mobile_last4: string; created_at: Date;
-    registered: boolean; onboarded: boolean; category: LoanCategory | null; partner: string | null; asked_for_help: boolean;
+    registered_at: Date | null; onboarded: boolean; category: LoanCategory | null; partner_id: string | null; partner: string | null; source: string | null; qr_label: string | null; asked_for_help: boolean;
   }[]>`
     SELECT u.id::text AS id, p.first_name, p.last_name, u.mobile, CASE WHEN u.mobile IS NULL THEN u.mobile_encrypted END AS mobile_encrypted, u.mobile_last4, u.created_at,
-           p.user_id IS NOT NULL AS registered, c.user_id IS NOT NULL AS onboarded, c.category, a.name AS partner,
+           -- A partner's customer: as on the partner's page, also when their name is no longer saved.
+           coalesce(CASE WHEN r.partner_id IS NOT NULL THEN r.created_at END, p.created_at) AS registered_at,
+           c.user_id IS NOT NULL AS onboarded, c.category, a.id::text AS partner_id, a.name AS partner, r.source::text AS source, q.label AS qr_label,
            EXISTS (SELECT 1 FROM support_requests s WHERE s.user_id = u.id) AS asked_for_help
     FROM users u
     LEFT JOIN user_profiles p ON p.user_id = u.id
     LEFT JOIN referrals r ON r.referred_user_id = u.id
     LEFT JOIN agents a ON a.id = r.partner_id
+    LEFT JOIN qr_codes q ON q.id = r.qr_code_id
     LEFT JOIN LATERAL (
       SELECT cr.user_id, cr.loan_category::text AS category FROM credit_reports cr WHERE cr.user_id = u.id ORDER BY cr.retrieved_at DESC LIMIT 1
     ) c ON true
-    WHERE p.user_id IS NOT NULL OR EXISTS (SELECT 1 FROM otp_transactions o WHERE o.user_id = u.id AND o.purpose = 'LOGIN' AND o.verified_at IS NOT NULL)
+    WHERE p.user_id IS NOT NULL OR r.partner_id IS NOT NULL OR EXISTS (SELECT 1 FROM otp_transactions o WHERE o.user_id = u.id AND o.purpose = 'LOGIN' AND o.verified_at IS NOT NULL)
     ORDER BY u.created_at DESC`;
   return rows.map((row) => ({
-    id: row.id, name: fullName(row.first_name, row.last_name), mobile: row.mobile ?? readable(row.mobile_encrypted), mobileLast4: row.mobile_last4, signedUpAt: row.created_at,
+    id: row.id, name: fullName(row.first_name, row.last_name), mobile: row.mobile ?? readable(row.mobile_encrypted), mobileLast4: row.mobile_last4,
+    signedUpAt: row.created_at, registeredAt: row.registered_at,
     // As on a partner's page. SIGNED_IN: confirmed their number, then stopped before giving their name.
-    status: row.onboarded ? "COMPLETED" : row.registered ? "REGISTERED" : "SIGNED_IN",
-    category: row.category, partner: row.partner, askedForHelp: row.asked_for_help,
+    status: row.onboarded ? "COMPLETED" as const : row.registered_at ? "REGISTERED" as const : "SIGNED_IN" as const,
+    category: row.category, partnerId: row.partner_id, partner: row.partner, source: row.source, qrLabel: row.qr_label, askedForHelp: row.asked_for_help,
   }));
 }
 
@@ -67,7 +71,7 @@ export async function customerDetails(userId: string) {
         kycs: { orderBy: { createdAt: "desc" }, take: 1, select: { panLast4: true, status: true, panEncrypted: true } },
         referredBy: {
           select: {
-            source: true, scanLat: true, scanLng: true, scanAccuracyM: true, scanAddress: true,
+            source: true, createdAt: true, scanLat: true, scanLng: true, scanAccuracyM: true, scanAddress: true,
             partner: { select: { id: true, name: true } }, qrCode: { select: { label: true, isDefault: true } },
           },
         },
@@ -100,7 +104,8 @@ export async function customerDetails(userId: string) {
     id: userId,
     name: fullName(profile?.firstName, profile?.lastName),
     mobile: user.mobile ?? readable(user.mobileEncrypted), mobileLast4: user.mobileLast4,
-    signedUpAt: user.createdAt, registeredAt: profile?.createdAt ?? null,
+    // As in the list: a partner's customer registered, also when their name is no longer saved.
+    signedUpAt: user.createdAt, registeredAt: profile?.createdAt ?? (referral?.partner ? referral.createdAt : null),
     // removed: they typed a PAN, then went on without one, so the bureaus no longer get it.
     pan: pan ? { last4: pan.panLast4, verified: pan.status === "VERIFIED", removed: pan.status === "UNVERIFIED" && !pan.panEncrypted } : null,
     referral: referral && {

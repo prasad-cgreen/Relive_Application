@@ -142,26 +142,29 @@ export const fetchOutcome = Prisma.sql`CASE
                 WHEN bool_or(c.status::text <> 'BUSINESS_FAILURE') OR count(DISTINCT c.operation) < 2 THEN 'TECHNICAL_ERROR'
                 ELSE 'NO_CREDIT_RECORD' END`;
 
-/** These partners, in a query. null: every partner. */
-const ofPartners = (partnerIds: string[] | null) => (partnerIds ? Prisma.sql`= ANY(${partnerIds}::uuid[])` : Prisma.sql`IS NOT NULL`);
-
 /** These partners' registered customers without a report, by referral id. */
-export async function noReportReasons(partnerIds: string[] | null) {
-  const rows = await production.$queryRaw<{ referral_id: string; reason: NoReportReason; last_tried_at: Date | null }[]>`
-    WITH pending AS (
-      SELECT r.id, r.referred_user_id AS user_id FROM referrals r
-      WHERE r.partner_id ${ofPartners(partnerIds)} AND NOT EXISTS (SELECT 1 FROM credit_reports cr WHERE cr.user_id = r.referred_user_id)
+export const noReportReasons = (partnerIds: string[]) =>
+  reasonsOf(Prisma.sql`SELECT r.id, r.referred_user_id AS user_id FROM referrals r WHERE r.partner_id = ANY(${partnerIds}::uuid[])`);
+
+/** Everyone without a report, also those who came without a partner, by user id. For the Super Admin's report. */
+export const everyNoReportReason = () => reasonsOf(Prisma.sql`SELECT u.id, u.id AS user_id FROM users u`);
+
+/** `customers`: a query for the user_id of each, and the id to list their reason under. */
+async function reasonsOf(customers: Prisma.Sql) {
+  const rows = await production.$queryRaw<{ id: string; reason: NoReportReason; last_tried_at: Date | null }[]>`
+    WITH customers AS (${customers}), pending AS (
+      SELECT * FROM customers WHERE NOT EXISTS (SELECT 1 FROM credit_reports cr WHERE cr.user_id = customers.user_id)
     ), calls AS (
       SELECT t.user_id, t.operation, t.status::text AS status, t.error_code, t.created_at, t.idempotency_key,
              first_value(t.idempotency_key) OVER (PARTITION BY t.user_id ORDER BY t.created_at DESC) AS last_key
       FROM api_transactions t JOIN pending ON pending.user_id = t.user_id
       WHERE t.operation IN ('CREDIT_REPORT_EXPERIAN', 'CREDIT_REPORT_CRIF')
     )
-    SELECT p.id::text AS referral_id, max(c.created_at) AS last_tried_at,
+    SELECT p.id::text AS id, max(c.created_at) AS last_tried_at,
            CASE WHEN count(c.status) = 0 THEN 'NOT_REQUESTED' ELSE ${fetchOutcome} END AS reason
     FROM pending p LEFT JOIN calls c ON c.user_id = p.user_id AND c.idempotency_key IS NOT DISTINCT FROM c.last_key
     GROUP BY p.id`;
-  return new Map(rows.map((row) => [row.referral_id, { reason: row.reason, lastTriedAt: row.last_tried_at?.toISOString() ?? null }]));
+  return new Map(rows.map((row) => [row.id, { reason: row.reason, lastTriedAt: row.last_tried_at?.toISOString() ?? null }]));
 }
 
 /**
@@ -175,7 +178,7 @@ export type Viewer = "PARTNER" | "STAFF";
  * first name, with "####" for the rest, and the last 4 digits of the mobile. STAFF: the full name and mobile, and the
  * customer's id, which opens their page (customer.ts).
  */
-export async function customersOf(partnerIds: string[] | null, viewer: Viewer, limit?: number) {
+export async function customersOf(partnerIds: string[], viewer: Viewer, limit?: number) {
   // For anyone but STAFF the number and the rest of the name stay in the database: only whether there is more comes out.
   // A dot or hyphen ends the first name too: "Neha.Kulkarni" can be typed in one field.
   const names = viewer === "STAFF" ? Prisma.sql`,
@@ -194,7 +197,7 @@ export async function customersOf(partnerIds: string[] | null, viewer: Viewer, l
     LEFT JOIN LATERAL (
       SELECT cr.loan_category::text AS category FROM credit_reports cr WHERE cr.user_id = r.referred_user_id ORDER BY cr.retrieved_at DESC LIMIT 1
     ) c ON true
-    WHERE m.partner_id ${ofPartners(partnerIds)}
+    WHERE m.partner_id = ANY(${partnerIds}::uuid[])
     ORDER BY m.pan_completed_at DESC ${limit ? Prisma.sql`LIMIT ${limit}` : Prisma.empty}`;
   return rows.map(({ first_name: first, more_name: more, full_name: full, mobile = null, ...row }) => ({
     ...row, mobile, name: viewer === "STAFF" ? full || null : maskedName(first, more),

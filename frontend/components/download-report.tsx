@@ -1,7 +1,7 @@
 "use client";
 
-// "Download report" on every partner dashboard: Excel with everything, or one list as CSV. The server decides whose data
-// it is and what they may see (backend/src/services/report.ts).
+// "Download report" on every partner dashboard and on the Super Admin's Customers page: Excel with everything, or one list
+// as CSV. The server decides whose data it is and what they may see (backend/src/services/report.ts).
 
 import { ChevronDown, Download, FileSpreadsheet, Loader2, Table2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
@@ -18,8 +18,8 @@ const CHOICES: Record<File, { title: string; hint: string }> = {
   customers: { title: "CSV: customers", hint: "Who registered and how far they are" },
 };
 
-/** `path`: the API path the report is at. `csp`: a CSP's own, who has no partners. */
-export function DownloadReport({ path, csp, fail }: { path: string; csp?: boolean; fail: Fail }) {
+/** `path`: the API path the report is at. `csp`: a CSP's own, who has no partners. `everyone`: the Super Admin's, with every customer. */
+export function DownloadReport({ path, csp, everyone, fail }: { path: string; csp?: boolean; everyone?: boolean; fail: Fail }) {
   const [busy, setBusy] = useState(false);
   const download = async (file: File) => {
     setBusy(true);
@@ -29,6 +29,10 @@ export function DownloadReport({ path, csp, fail }: { path: string; csp?: boolea
       toast.success("Your report is downloaded");
     } catch (error) { toast.error(fail(error)); }
     finally { setBusy(false); }
+  };
+  const hint = (file: File) => {
+    if (file === "excel") return `Summary, ${csp ? "customers, QR codes" : everyone ? "partners, all customers" : "partners, customers"} and the last 30 days`;
+    return file === "customers" && everyone ? "Everyone, with or without a partner" : CHOICES[file].hint;
   };
   return (
     <DropdownMenu.Root>
@@ -48,7 +52,7 @@ export function DownloadReport({ path, csp, fail }: { path: string; csp?: boolea
                 <Icon className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-hidden="true" />
                 <span>
                   <span className="block font-medium">{CHOICES[file].title}</span>
-                  <span className={`block text-xs ${ui.muted}`}>{CHOICES[file].hint || `Summary, ${csp ? "customers, QR codes" : "partners, customers"} and the last 30 days`}</span>
+                  <span className={`block text-xs ${ui.muted}`}>{hint(file)}</span>
                 </span>
               </DropdownMenu.Item>
             );

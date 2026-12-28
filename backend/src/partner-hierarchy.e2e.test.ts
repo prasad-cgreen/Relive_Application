@@ -339,7 +339,8 @@ describe("Partner hierarchy", () => {
     for (const client of [request.agent(app), signedIn.sd1, signedIn.d1, signedIn.c1]) await client.get("/api/v1/admin/customers").expect(401);
     const { customers } = (await staff.get("/api/v1/admin/customers").expect(200)).body as { customers: { id: string; mobile: string }[] };
     expect(customers.find((one) => one.id === userId)).toEqual({
-      id: userId, name: "NEHA RAVI Kulkarni", mobile: customerNo, mobileLast4: customerNo.slice(-4), signedUpAt: expect.any(String), status: "COMPLETED", category: "OTHER", partner: "Partner c1", askedForHelp: true,
+      id: userId, name: "NEHA RAVI Kulkarni", mobile: customerNo, mobileLast4: customerNo.slice(-4), signedUpAt: expect.any(String), registeredAt: expect.any(String),
+      status: "COMPLETED", category: "OTHER", partnerId: ids.c1, partner: "Partner c1", source: "QR", qrLabel: "Default", askedForHelp: true,
     });
     expect(customers.some((one) => one.mobile === typedOnly)).toBe(false);
   }, 60_000);
@@ -385,8 +386,13 @@ describe("Partner hierarchy", () => {
     // The Super Admin: everyone and everything, with full names and numbers.
     const all = await excel(staff, `${ADMIN}/report`);
     expect([...column(all.Partners!, "Name")].sort()).toEqual(await namesIn(staff, ADMIN));
-    expect(all.Customers![0]).toEqual(expect.arrayContaining(["Super distributor", "Why not onboarded yet"]));
-    expect(all.Customers!.find((cells) => cells[2] === spaced)).toEqual(expect.arrayContaining(["NEHA Kulkarni", "Partner c1", "Partner d1", "Partner sd1"]));
+    expect(all.Customers![0]).toEqual(expect.arrayContaining(["Signed up on", "Super distributor", "Why not onboarded yet"]));
+    expect(all.Customers!.find((cells) => cells[3] === spaced)).toEqual(expect.arrayContaining(["NEHA Kulkarni", "Partner c1", "Partner d1", "Partner sd1"]));
+    // Also those who came without a partner: the same people as on the Customers page.
+    const { customers } = (await staff.get("/api/v1/admin/customers").expect(200)).body as { customers: { mobile: string; partner: string | null }[] };
+    expect(column(all.Customers!, "Mobile")).toEqual(customers.map(({ mobile }) => `${mobile.slice(0, 5)} ${mobile.slice(5)}`));
+    expect(column(all.Customers!, "Brought in by")).toEqual(customers.map(({ partner }) => partner ?? "Relive directly"));
+    expect(figure(all.Summary!, "All customers, with or without a partner")).toBe(customers.length);
 
     // A CSP: masked the same way. Nobody gets another level's report.
     const csp = await excel(signedIn.c1, "/api/v1/merchant/report");
