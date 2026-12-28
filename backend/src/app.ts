@@ -7,7 +7,7 @@ import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import {
   agentImportSchema, agentSchema, bureauMobileSchema, changeAdminPasswordSchema, concernSchema, contactSchema, kycSchema, manualProfileSchema, merchantLoginSchema,
-  mobileSchema, pamphletSchema, panProfileSchema, parentSchema, refersCustomers, requestOtpSchema, reportRequestSchema, supportRequestSchema,
+  mobileSchema, pamphletSchema, panProfileSchema, parentSchema, refersCustomers, requestOtpSchema, reportRequestSchema, supportRequestSchema, ticketMessageSchema, ticketSchema,
   verifyOtpSchema,
 } from "@relive/shared";
 import { z, ZodError } from "zod";
@@ -15,16 +15,17 @@ import { env, turnstileOn } from "./config/env.js";
 import { audit, production } from "./database/clients.js";
 import {
   ADMIN_COOKIE, ADMIN_TTL_MS, adminPassword, adminToken, canSignIn, findPartnerSession, findSession, MERCHANT_COOKIE, requireAdmin, requireAuth, requireDistributor,
-  requireMerchant, SESSION_COOKIE, setAdminPassword,
+  requireMerchant, requirePartner, SESSION_COOKIE, setAdminPassword,
 } from "./middleware/auth.js";
 import { decrypt, encrypt, hashMobile, hashOtp, hashPan, hashToken, newToken, samePassword, secureEqual } from "./lib/crypto.js";
-import { HttpError, ProviderError, SUPPORT_PHONE } from "./lib/errors.js";
+import { HttpError, ProviderError, SUPPORT_EMAIL, SUPPORT_PHONE } from "./lib/errors.js";
 import { toCsv, toXlsx } from "./lib/spreadsheet.js";
 import { stepForStage, trackJourney, writeAudit } from "./services/audit.js";
 import { maskPanPhone, panPhoneMatches, providers, type BureauInput, type MockScenario } from "./services/providers.js";
 import { getWorkflow, lastReportRefusal } from "./services/workflow.js";
 import { placeName, scansByCity } from "./services/geocode.js";
 import { cspReport, networkReport, type Report } from "./services/report.js";
+import { allTickets, closeTicket, emailTicket, markRead, openTicket, ticketsOf, writeMessage } from "./services/tickets.js";
 import { commissionOf, importPartners, movePartner, networkOf, placeUnder, savePartner, setPartnerActive, sheetDetails } from "./services/hierarchy.js";
 import {
   activeReferrer, agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, networkDays, partnerActivity, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
@@ -934,7 +935,7 @@ app.post("/api/v1/admin/logout", (_req, res) => {
 // Levels and places: services/hierarchy.ts.
 const partners = express.Router();
 const superAdminOnly = (req: Request<{ id: string }>, _res: Response, next: NextFunction) =>
-  next(req.manager ? new HttpError(403, "SUPER_ADMIN_ONLY", `Only Relive can do this. Call ${SUPPORT_PHONE} for help`) : undefined);
+  next(req.manager ? new HttpError(403, "SUPER_ADMIN_ONLY", `Only Relive can do this. Email ${SUPPORT_EMAIL} for help`) : undefined);
 // Adding tells a distributor whether a number is already registered, so it is limited for them.
 const addLimiter = perIp(10 * 60_000, 60);
 const limitAdding = (req: Request, res: Response, next: NextFunction) => (req.manager ? addLimiter(req, res, next) : next());
@@ -1067,6 +1068,52 @@ partners.get("/:id/places", superAdminOnly, async (req, res) => {
   res.json(scansByCity(await Promise.all(top.map(async (spot) => ({ ...spot, name: await placeName(spot.lat, spot.lng) }))), located));
 });
 
+// ---- Help tickets: any signed-in partner asks, the Super Admin answers (services/tickets.ts). The text can hold personal
+// details, so the audit log only records who wrote on which ticket. ----
+const ticketAudit = (req: Request, eventType: string, ticketId: string, partnerId: string, by: string) =>
+  writeAudit({ eventType, status: "SUCCESS", requestId: req.requestId, metadata: { ticketId, partnerId, by } });
+/** After replying: a slow or failing mail server must not hold up or fail the partner's message. */
+const tellRelive = (req: Request, ticketId: string) => void emailTicket(ticketId).catch((error: unknown) =>
+  writeAudit({ eventType: "TICKET_EMAIL_FAILED", status: "FAILURE", requestId: req.requestId, metadata: { ticketId, reason: String(error instanceof Error ? error.message : error).slice(0, 300) } }).catch(() => undefined));
+
+app.get("/api/v1/merchant/tickets", requirePartner, async (req, res) => res.json({ tickets: await ticketsOf(req.partnerId!) }));
+
+app.post("/api/v1/merchant/tickets", requirePartner, sensitiveLimiter, async (req, res) => {
+  const { topic, message } = ticketSchema.parse(req.body);
+  const ticket = await openTicket(req.partnerId!, topic, message);
+  await ticketAudit(req, "TICKET_OPENED", ticket.id, req.partnerId!, req.partnerId!);
+  res.status(201).json(ticket);
+  tellRelive(req, ticket.id);
+});
+
+app.post("/api/v1/merchant/tickets/:id/messages", requirePartner, sensitiveLimiter, async (req, res) => {
+  const { message } = ticketMessageSchema.parse(req.body);
+  const { partnerId, ...ticket } = await writeMessage(uuid.parse(req.params.id), req.partnerId!, message);
+  await ticketAudit(req, "TICKET_REPLIED", ticket.id, partnerId, partnerId);
+  res.status(201).json(ticket);
+  tellRelive(req, ticket.id);
+});
+
+app.post("/api/v1/merchant/tickets/:id/read", requirePartner, async (req, res) => {
+  await markRead(uuid.parse(req.params.id), req.partnerId!);
+  res.status(204).end();
+});
+
+app.get("/api/v1/admin/tickets", requireAdmin, async (_req, res) => res.json({ tickets: await allTickets() }));
+
+app.post("/api/v1/admin/tickets/:id/messages", requireAdmin, async (req, res) => {
+  const { message } = ticketMessageSchema.parse(req.body);
+  const { partnerId, ...ticket } = await writeMessage(uuid.parse(req.params.id), null, message);
+  await ticketAudit(req, "TICKET_REPLIED", ticket.id, partnerId, "ADMIN");
+  res.status(201).json(ticket);
+});
+
+app.post("/api/v1/admin/tickets/:id/close", requireAdmin, async (req, res) => {
+  const id = uuid.parse(req.params.id);
+  await ticketAudit(req, "TICKET_CLOSED", id, (await closeTicket(id)).partnerId, "ADMIN");
+  res.status(204).end();
+});
+
 app.use("/api/v1/admin/agents", requireAdmin, partners);
 app.use("/api/v1/merchant/network", requireDistributor, partners);
 
@@ -1075,7 +1122,7 @@ app.use("/api/v1/merchant/network", requireDistributor, partners);
 // lock), but their own tables and a strict cookie sent only to /api/v1/merchant. ----
 
 const merchantCookie = () => ({ httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "strict" as const, path: "/api/v1/merchant" });
-const notAPartner = () => new HttpError(403, "MERCHANT_NOT_FOUND", `This number isn't registered as a Relive partner. Call ${SUPPORT_PHONE} to get access`);
+const notAPartner = () => new HttpError(403, "MERCHANT_NOT_FOUND", `This number isn't registered as a Relive partner. Email ${SUPPORT_EMAIL} to get access`);
 
 app.post("/api/v1/merchant/auth/request-otp", authLimiter, async (req, res) => {
   const { mobile, turnstileToken } = merchantLoginSchema.parse(req.body);

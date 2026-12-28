@@ -633,6 +633,40 @@ export type EnumTransactionStatusWithAggregatesFilter<$PrismaModel = never> = {
   _max?: Prisma.NestedEnumTransactionStatusFilter<$PrismaModel>
 }
 
+export type EnumTicketTopicFilter<$PrismaModel = never> = {
+  equals?: $Enums.TicketTopic | Prisma.EnumTicketTopicFieldRefInput<$PrismaModel>
+  in?: $Enums.TicketTopic[] | Prisma.ListEnumTicketTopicFieldRefInput<$PrismaModel>
+  notIn?: $Enums.TicketTopic[] | Prisma.ListEnumTicketTopicFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumTicketTopicFilter<$PrismaModel> | $Enums.TicketTopic
+}
+
+export type EnumTicketStatusFilter<$PrismaModel = never> = {
+  equals?: $Enums.TicketStatus | Prisma.EnumTicketStatusFieldRefInput<$PrismaModel>
+  in?: $Enums.TicketStatus[] | Prisma.ListEnumTicketStatusFieldRefInput<$PrismaModel>
+  notIn?: $Enums.TicketStatus[] | Prisma.ListEnumTicketStatusFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumTicketStatusFilter<$PrismaModel> | $Enums.TicketStatus
+}
+
+export type EnumTicketTopicWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.TicketTopic | Prisma.EnumTicketTopicFieldRefInput<$PrismaModel>
+  in?: $Enums.TicketTopic[] | Prisma.ListEnumTicketTopicFieldRefInput<$PrismaModel>
+  notIn?: $Enums.TicketTopic[] | Prisma.ListEnumTicketTopicFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumTicketTopicWithAggregatesFilter<$PrismaModel> | $Enums.TicketTopic
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumTicketTopicFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumTicketTopicFilter<$PrismaModel>
+}
+
+export type EnumTicketStatusWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.TicketStatus | Prisma.EnumTicketStatusFieldRefInput<$PrismaModel>
+  in?: $Enums.TicketStatus[] | Prisma.ListEnumTicketStatusFieldRefInput<$PrismaModel>
+  notIn?: $Enums.TicketStatus[] | Prisma.ListEnumTicketStatusFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumTicketStatusWithAggregatesFilter<$PrismaModel> | $Enums.TicketStatus
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumTicketStatusFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumTicketStatusFilter<$PrismaModel>
+}
+
 export type EnumSupportTopicFilter<$PrismaModel = never> = {
   equals?: $Enums.SupportTopic | Prisma.EnumSupportTopicFieldRefInput<$PrismaModel>
   in?: $Enums.SupportTopic[] | Prisma.ListEnumSupportTopicFieldRefInput<$PrismaModel>
@@ -1228,6 +1262,40 @@ export type NestedEnumTransactionStatusWithAggregatesFilter<$PrismaModel = never
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumTransactionStatusFilter<$PrismaModel>
   _max?: Prisma.NestedEnumTransactionStatusFilter<$PrismaModel>
+}
+
+export type NestedEnumTicketTopicFilter<$PrismaModel = never> = {
+  equals?: $Enums.TicketTopic | Prisma.EnumTicketTopicFieldRefInput<$PrismaModel>
+  in?: $Enums.TicketTopic[] | Prisma.ListEnumTicketTopicFieldRefInput<$PrismaModel>
+  notIn?: $Enums.TicketTopic[] | Prisma.ListEnumTicketTopicFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumTicketTopicFilter<$PrismaModel> | $Enums.TicketTopic
+}
+
+export type NestedEnumTicketStatusFilter<$PrismaModel = never> = {
+  equals?: $Enums.TicketStatus | Prisma.EnumTicketStatusFieldRefInput<$PrismaModel>
+  in?: $Enums.TicketStatus[] | Prisma.ListEnumTicketStatusFieldRefInput<$PrismaModel>
+  notIn?: $Enums.TicketStatus[] | Prisma.ListEnumTicketStatusFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumTicketStatusFilter<$PrismaModel> | $Enums.TicketStatus
+}
+
+export type NestedEnumTicketTopicWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.TicketTopic | Prisma.EnumTicketTopicFieldRefInput<$PrismaModel>
+  in?: $Enums.TicketTopic[] | Prisma.ListEnumTicketTopicFieldRefInput<$PrismaModel>
+  notIn?: $Enums.TicketTopic[] | Prisma.ListEnumTicketTopicFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumTicketTopicWithAggregatesFilter<$PrismaModel> | $Enums.TicketTopic
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumTicketTopicFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumTicketTopicFilter<$PrismaModel>
+}
+
+export type NestedEnumTicketStatusWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.TicketStatus | Prisma.EnumTicketStatusFieldRefInput<$PrismaModel>
+  in?: $Enums.TicketStatus[] | Prisma.ListEnumTicketStatusFieldRefInput<$PrismaModel>
+  notIn?: $Enums.TicketStatus[] | Prisma.ListEnumTicketStatusFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumTicketStatusWithAggregatesFilter<$PrismaModel> | $Enums.TicketStatus
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumTicketStatusFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumTicketStatusFilter<$PrismaModel>
 }
 
 export type NestedEnumSupportTopicFilter<$PrismaModel = never> = {

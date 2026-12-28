@@ -115,6 +115,27 @@ export const ReferralSource = {
 export type ReferralSource = (typeof ReferralSource)[keyof typeof ReferralSource]
 
 
+export const TicketTopic = {
+  COMMISSION: 'COMMISSION',
+  QR_CODE: 'QR_CODE',
+  CUSTOMER: 'CUSTOMER',
+  PARTNERS: 'PARTNERS',
+  ACCOUNT: 'ACCOUNT',
+  OTHER: 'OTHER'
+} as const
+
+export type TicketTopic = (typeof TicketTopic)[keyof typeof TicketTopic]
+
+
+export const TicketStatus = {
+  OPEN: 'OPEN',
+  ANSWERED: 'ANSWERED',
+  CLOSED: 'CLOSED'
+} as const
+
+export type TicketStatus = (typeof TicketStatus)[keyof typeof TicketStatus]
+
+
 export const SupportTopic = {
   OPTIONS: 'OPTIONS',
   LENDER_DISCUSSION: 'LENDER_DISCUSSION',

@@ -16,7 +16,7 @@ export const requestOtpSchema = z.object({
   mobile: mobileSchema,
   // One checkbox covers: terms/privacy + OTP, credit-bureau report fetch, and marketing communication.
   consent: z.literal(true, { error: "Consent is required" }),
-  consentVersion: z.string().min(1).default("relive-consent-v3"),
+  consentVersion: z.string().min(1).default("relive-consent-v4"),
   // Cloudflare Turnstile token; required by the backend when TURNSTILE_SECRET_KEY is set.
   turnstileToken: z.string().max(2048).optional(),
 });
@@ -232,6 +232,15 @@ export const supportRequestSchema = z.object({
   preferredLanguage: z.enum(CONTACT_LANGUAGES),
 });
 
+/** What a partner's help ticket is about. PARTNERS is for super distributors and distributors only. */
+export const TICKET_TOPICS = {
+  COMMISSION: "Commission or payment", QR_CODE: "QR code or pamphlets", CUSTOMER: "A customer's problem", PARTNERS: "Partners under me", ACCOUNT: "My account or sign-in", OTHER: "Something else",
+} as const;
+export type TicketTopic = keyof typeof TICKET_TOPICS;
+export const TICKET_MESSAGE_MAX = 2000;
+export const ticketMessageSchema = z.object({ message: z.string().trim().min(1, "Write your message first").max(TICKET_MESSAGE_MAX) });
+export const ticketSchema = z.object({ topic: z.enum(Object.keys(TICKET_TOPICS) as [TicketTopic, ...TicketTopic[]], "Choose what it is about"), ...ticketMessageSchema.shape });
+
 export type WorkflowStage = "PROFILE" | "REPORT" | "DASHBOARD";
 
 export type ApiErrorShape = {
@@ -247,5 +256,6 @@ export type WorkflowResponse = {
 };
 export { lenderNameFor, lenderNameHi } from "./lender-name.js";
 export { accountTypeFor, accountTypeHi } from "./lender-name.js";
+export { COMMISSION_OFFER, COMMISSION_POLICY, commissionMismatches, type CommissionMismatch, type EligibleCustomers } from "./commission-policy.js";
 export { COMMISSION_COLUMNS, COMMISSION_LABELS, csvCells, readPartnerSheet, type CommissionColumn, type SheetRow } from "./partner-sheet.js";
 export { isDevanagariName, nameToHindi } from "./name-hindi.js";

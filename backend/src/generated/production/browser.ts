@@ -116,6 +116,16 @@ export type DashboardInsight = Prisma.DashboardInsightModel
  */
 export type ApiTransaction = Prisma.ApiTransactionModel
 /**
+ * Model PartnerTicket
+ * A question from a partner who signs in (CSP, distributor, super distributor) to Relive (services/tickets.ts).
+ */
+export type PartnerTicket = Prisma.PartnerTicketModel
+/**
+ * Model PartnerTicketMessage
+ * 
+ */
+export type PartnerTicketMessage = Prisma.PartnerTicketMessageModel
+/**
  * Model SupportRequest
  * A "Get help" request from the dashboard: a lead for the Relive team to call back.
  * The contact number is the user's verified mobile (users.mobile_encrypted).

@@ -6,7 +6,7 @@ import type { z } from "zod";
 import { production } from "../database/clients.js";
 import type { Prisma } from "../generated/production/client.js";
 import { decrypt, encrypt, hashMobile } from "../lib/crypto.js";
-import { HttpError, SUPPORT_PHONE } from "../lib/errors.js";
+import { HttpError, SUPPORT_EMAIL } from "../lib/errors.js";
 
 // The partner hierarchy: Super Admin (the admin page) > super distributor > distributor > CSP (kind MERCHANT). Everyone
 // manages the partners under them; what only the Super Admin may do (move, delete) is decided by the routes in app.ts.
@@ -65,7 +65,7 @@ function refusal(manager: Manager, existing: Existing, kind: PartnerKind | undef
     // A distributor only adds new numbers: they can't rename or take over someone else's partner, or undo a deletion.
     return !existing.archivedAt && (existing.parentId === manager.id || existing.parent?.parentId === manager.id)
       ? "This number is already in your network"
-      : `This number is already registered with Relive, so it can't be added here. Call ${SUPPORT_PHONE} for help`;
+      : `This number is already registered with Relive, so it can't be added here. Email ${SUPPORT_EMAIL} for help`;
   }
   const changesLevel = kind && kind !== existing.kind && (isManager(kind) || isManager(existing.kind));
   if (!changesLevel) return null;
@@ -226,7 +226,7 @@ export async function setPartnerActive(manager: Manager, id: string, active: boo
   if (count) return;
   const partner = await production.agent.findFirst({ where: { id, archivedAt: null }, select: { active: true } });
   if (!partner) throw new HttpError(404, "AGENT_NOT_FOUND", "This partner no longer exists");
-  if (partner.active !== active) throw new HttpError(403, "DEACTIVATED_ABOVE", `They were switched off above your level, so you can't switch them back on. Call ${SUPPORT_PHONE} for help`);
+  if (partner.active !== active) throw new HttpError(403, "DEACTIVATED_ABOVE", `They were switched off above your level, so you can't switch them back on. Email ${SUPPORT_EMAIL} for help`);
 }
 
 /** Moves a partner under someone else, with everyone under them. null: directly under the Super Admin. */

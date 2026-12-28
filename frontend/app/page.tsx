@@ -21,7 +21,7 @@ type Problem = { key: "mobile.required" | "mobile.invalid" | "otp.invalid" | "ca
 
 // Bump when the consent text (locales/<language>/login.ts, consent) changes: the backend stores which version each user
 // agreed to. Hindi adds "-hi", so the record also shows the consent was given on the Hindi wording.
-const CONSENT_VERSION = "relive-consent-v3"; // v3: links to the full Terms and Privacy Policy, adds the AI summary
+const CONSENT_VERSION = "relive-consent-v4"; // v3: links to the full Terms and Privacy Policy, adds the AI summary; v4: the policy names the partner who referred you
 
 // The landing page's typefaces (app/landing.css). Loaded here, not in the layout, so the portal keeps its system font.
 const LANDING_FONTS = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap";

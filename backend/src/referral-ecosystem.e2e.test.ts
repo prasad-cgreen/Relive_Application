@@ -173,8 +173,8 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     expect(JSON.stringify(before)).not.toContain("Kulkarni");
     expect(JSON.stringify(before)).not.toContain(customerNumbers[0]);
 
-    // Staff also see why there's no report yet, from the latest fetch only; the merchant doesn't.
-    expect(before.recent[0]).not.toHaveProperty("noReport");
+    // Why there's no report yet, from the latest fetch only: the same for the merchant and those above.
+    expect(before.recent[0]).toMatchObject({ category: null, noReport: { reason: "NOT_REQUESTED" } });
     const reason = async () => (await partnerPerformance(a.id, "STAFF")).recent[0]!.noReport;
     expect(await reason()).toEqual({ reason: "NOT_REQUESTED", lastTriedAt: null });
     type Call = [bureau: "EXPERIAN" | "CRIF", status: "SUCCESS" | "BUSINESS_FAILURE" | "TECHNICAL_FAILURE" | "TIMEOUT", errorCode?: string];
@@ -199,7 +199,8 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     expect(after.totals.onboardedBy).toEqual({ ...noneOnboarded, other: 1 }); // the mock bureau's report has no bad loans
     expect(after.recent[0].status).toBe("COMPLETED");
     expect(after.recent[0]).not.toHaveProperty("name");
-    expect(after.recent[0]).not.toHaveProperty("category"); // merchants get the counts, never a customer's category
+    expect(after.recent[0]).not.toHaveProperty("mobile");
+    expect(after.recent[0]).toMatchObject({ category: "OTHER", noReport: null }); // since 28 Dec 2026: the commission depends on it
     // B sees none of it.
     expect((await shopB.get("/api/v1/merchant/performance").expect(200)).body.totals)
       .toEqual({ scans: 0, uniqueScans: 0, mobileVerified: 0, returningCustomers: 0, registrations: 0, viaQr: 0, onboarded: 0, onboardedBy: noneOnboarded });

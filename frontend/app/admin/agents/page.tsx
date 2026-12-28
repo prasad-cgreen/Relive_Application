@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { ChangePasswordDialog, ui, type Agent } from "../../../components/agent-admin-dialogs";
 import { barButton, Shell } from "../../../components/dashboard-ui";
+import { TicketsButton } from "../../../components/help-tickets";
 import { PartnerBoard } from "../../../components/partner-board";
 import { api, apiErrorCode, apiMessage } from "../../../lib/api";
 
@@ -61,6 +62,7 @@ export default function SuperAdminPage() {
       badge="Super Admin"
       bar={(
         <>
+          <TicketsButton fail={fail} />
           <button type="button" onClick={() => setChangingPassword(true)} className={barButton}>
             <KeyRound className="size-4" aria-hidden="true" /> <span className="max-sm:sr-only">Password</span>
           </button>

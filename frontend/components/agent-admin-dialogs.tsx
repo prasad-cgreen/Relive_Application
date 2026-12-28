@@ -5,8 +5,8 @@
 // Phones get bottom sheets, larger screens centred dialogs.
 
 import {
-  AGENT_IMPORT_BATCH, adminPasswordSchema, checkSheetRow, findAbove, LEVEL_NAME, PARENT_KIND, PARTNER_KINDS, refersCustomers,
-  type CheckedRow, type Commission, type LevelKind, type ManagerKind, type PartnerKind, type SheetRow,
+  AGENT_IMPORT_BATCH, adminPasswordSchema, checkSheetRow, COMMISSION_LABELS, commissionMismatches, findAbove, LEVEL_NAME, PARENT_KIND, PARTNER_KINDS, refersCustomers,
+  type CheckedRow, type Commission, type CommissionColumn, type CommissionMismatch, type EligibleCustomers, type LevelKind, type ManagerKind, type PartnerKind, type SheetRow,
 } from "@relive/shared";
 import { AlertCircle, Check, CheckCircle2, Copy, Download, Eye, EyeOff, FileSpreadsheet, Loader2, QrCode, UploadCloud, UserPlus, X } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -26,6 +26,7 @@ export type Agent = {
   id: string; name: string; kind: Kind; parentId: string | null; locked: boolean; mobile: string; publicPhone: string | null; active: boolean; status: "ACTIVE" | "INACTIVE" | "ARCHIVED";
   scans: number; uniqueScans: number; referrals: number; viaQr: number; onboarded: number; createdAt: string; archivedAt: string | null;
   commission: CommissionFigures | null;
+  eligible?: EligibleCustomers; // Super Admin only: their own customers who count for commission
 };
 /** A QR code to show: a partner's default one, or (label) a merchant's pamphlet. contact: printed on a merchant's pamphlets. */
 export type AgentQr = { agent: Pick<Agent, "name" | "kind" | "mobile" | "active">; link: string; image: string; label?: string; contact?: string | null };
@@ -105,7 +106,7 @@ function ErrorText({ children }: { children: React.ReactNode }) {
 // ─── Add agents ──────────────────────────────────────────────────────────────
 
 /** A row of the sheet as it will be saved. cells: as typed, sent to the server, which checks it again. */
-type PreviewRow = { cells: SheetRow; checked?: CheckedRow; known?: boolean; above?: string; note?: string; error?: string };
+type PreviewRow = { cells: SheetRow; checked?: CheckedRow; known?: boolean; above?: string; note?: string; error?: string; mismatches?: CommissionMismatch[] };
 type Sheet = { name: string; rows: SheetRow[]; kept: string[]; tab?: string };
 
 /** The figures that matter most, in words. Nothing while they are all zero, as in the sheet's empty formulas. */
@@ -128,6 +129,7 @@ function previewRows(rows: SheetRow[], kind: Kind, parentId: string, agents: Age
   const people = agents.filter((agent) => agent.status !== "ARCHIVED").map(({ name, mobile, kind: level }) => ({ name, mobile, kind: level }));
   const read = rows.map((cells) => ({ cells, checked: checkSheetRow(cells, kind) }));
   const done = new Map<number, PreviewRow>();
+  const managerOf = new Map(agents.map((agent) => [agent.mobile, byId.get(agent.parentId ?? "")?.mobile])); // by number, as it will be after saving
   for (const level of PARTNER_KINDS) {
     const above = PARENT_KIND[level];
     for (const { cells, checked } of read) {
@@ -142,6 +144,7 @@ function previewRows(rows: SheetRow[], kind: Kind, parentId: string, agents: Age
       const picked = level === kind ? byId.get(parentId) : undefined;
       const stays = existing?.kind === level && existing.parentId ? byId.get(existing.parentId) : undefined;
       const over = found?.name ?? picked?.name ?? stays?.name;
+      managerOf.set(checked.mobile, (found ?? picked ?? stays)?.mobile);
       const already = people.findIndex((one) => one.mobile === checked.mobile);
       if (already >= 0) people[already] = { name: checked.name, mobile: checked.mobile, kind: level };
       else people.push({ name: checked.name, mobile: checked.mobile, kind: level });
@@ -151,8 +154,23 @@ function previewRows(rows: SheetRow[], kind: Kind, parentId: string, agents: Age
       });
     }
   }
+  // The commission against the policy. A distributor's customers are those of the CSPs under them.
+  for (const row of done.values()) {
+    const { checked } = row;
+    if (!checked?.commission) continue;
+    const mine = checked.kind === "DISTRIBUTOR" ? agents.filter((agent) => agent.kind === "MERCHANT" && managerOf.get(agent.mobile) === checked.mobile) : agents.filter((agent) => agent.mobile === checked.mobile);
+    const count = (key: keyof EligibleCustomers) => mine.reduce((sum, agent) => sum + (agent.eligible?.[key] ?? 0), 0);
+    row.mismatches = commissionMismatches(checked.kind!, checked.commission, { offer: count("offer"), other: count("other") });
+  }
   return rows.map(({ row }) => done.get(row)!);
 }
+
+const sheetFigure = (column: CommissionColumn, value: number) => (column === "enquiries" ? value.toLocaleString("en-IN") : rupees(value));
+
+/** A row's cells with the policy's amounts in place of the sheet's, where the policy gives one amount. */
+const byPolicy = ({ cells, mismatches = [] }: PreviewRow): SheetRow => ({
+  ...cells, commission: { ...cells.commission, ...Object.fromEntries(mismatches.flatMap(({ column, policy }) => (policy === null ? [] : [[column, String(policy)]]))) },
+});
 
 /** Rows in the order and size the server takes them: top level first, and small enough for one request. */
 function batches(rows: PreviewRow[]) {
@@ -188,6 +206,7 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [file, setFile] = useState<Sheet | null>(null);
+  const [usePolicy, setUsePolicy] = useState(false); // save the policy's commission where the sheet's is different
   const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [kind, setKind] = useState<LevelKind>(start.kind); // for one, or for every row of a CSV
@@ -224,6 +243,7 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
     setError("");
     setResult(null);
     setFile(null);
+    setUsePolicy(false);
     const read = await readPartnerFile(picked);
     if ("problem" in read) { setError(read.problem); return; }
     setFile({ name: picked.name, ...read, ...(!full && { rows: read.rows.map(({ row, name, mobile }) => ({ row, name, mobile })), kept: [] }) });
@@ -233,6 +253,8 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
   const rows = file ? previewRows(file.rows, kind, place.parentId ?? "", agents) : [];
   const valid = rows.filter((row) => row.checked);
   const invalid = rows.filter((row) => row.error);
+  const mismatched = rows.filter((row) => row.mismatches?.length);
+  const correctable = mismatched.filter((row) => row.mismatches!.some(({ policy }) => policy !== null)).length;
   const saves = valid.every((row) => !row.known) ? "Add" : valid.every((row) => row.known) ? "Update" : "Save";
   // With a full sheet, the level and "works under" picked here are only for the rows that don't name a level themselves.
   const unnamed = file?.rows.filter((row) => !row.level).length ?? 0;
@@ -246,7 +268,7 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
     setError("");
     try {
       const total: ImportResult = { added: 0, updated: 0, errors: [] };
-      for (const batch of batches(rows)) {
+      for (const batch of batches(usePolicy ? rows.map((row) => (row.mismatches?.length ? { ...row, cells: byPolicy(row) } : row)) : rows)) {
         const { data } = await api.post<ImportResult>(`${base}/import`, { ...place, rows: batch });
         total.added += data.added;
         total.updated += data.updated;
@@ -381,7 +403,7 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
                     <tr><th className="px-3 py-2 font-medium">Row</th><th className="px-3 py-2 font-medium">Name</th><th className="px-3 py-2 font-medium">Mobile</th></tr>
                   </thead>
                   <tbody className="divide-y divide-[#eef3f0] dark:divide-[#16291e]">
-                    {rows.map(({ cells, checked, above, note, error: problem }) => (
+                    {rows.map(({ cells, checked, above, note, mismatches, error: problem }) => (
                       <tr key={cells.row} className={problem ? "bg-red-50/60 dark:bg-red-950/20" : ""}>
                         <td className={`px-3 py-2 align-top tabular-nums ${ui.muted}`}>{cells.row}</td>
                         <td className="px-3 py-2 align-top">
@@ -392,6 +414,18 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
                               {KIND_LABEL[checked.kind!]}{above && `, ${above}`}
                               {note && <span className="block font-medium text-amber-800 dark:text-amber-300">{note}</span>}
                               {commissionLine(checked.commission) && <span className="block tabular-nums">{commissionLine(checked.commission)}</span>}
+                              {mismatches && mismatches.length > 0 && (
+                                <span className="my-1.5 block rounded-lg bg-amber-50 px-2.5 py-2 text-amber-950">
+                                  <span className="block font-semibold">Not what the commission policy gives</span>
+                                  {mismatches.map(({ column, sheet, policy, why }) => (
+                                    <span key={column} className="mt-1 block tabular-nums">
+                                      {COMMISSION_LABELS[column]}: {policy === null ? <>{sheetFigure(column, sheet)}, should be {why}</> : (
+                                        <><s className="opacity-70"><span className="sr-only">in the sheet </span>{sheetFigure(column, sheet)}</s> <span className="sr-only">by the policy </span><strong>{sheetFigure(column, policy)}</strong> <span className="opacity-80">({why})</span></>
+                                      )}
+                                    </span>
+                                  ))}
+                                </span>
+                              )}
                               {checked.details.length > 0 && <span className="block break-words">{checked.details.map(({ label, value }) => `${label}: ${value}`).join(" · ")}</span>}
                             </span>
                           )}
@@ -407,6 +441,17 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
                 </table>
               </div>
               {file.kept.length > 0 && <p className={`text-xs ${ui.muted}`}>Also kept on their profiles, for the Super Admin only: {file.kept.join(", ")}.</p>}
+              {mismatched.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-950">
+                  <p><strong>{plural(mismatched.length, "row")}</strong> {mismatched.length === 1 ? "has" : "have"} a commission that isn&apos;t what the policy gives. See the yellow notes above.</p>
+                  {correctable > 0 && (
+                    <label className="mt-2 flex cursor-pointer items-start gap-2.5 font-medium">
+                      <input type="checkbox" checked={usePolicy} onChange={(event) => setUsePolicy(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-emerald-700" />
+                      Save the policy&apos;s amounts instead of the sheet&apos;s
+                    </label>
+                  )}
+                </div>
+              )}
               {invalid.length > 0 && valid.length > 0 && <p className={`text-xs ${ui.muted}`}>Rows marked in red are skipped. The rest are saved now.</p>}
               {error && <ErrorText>{error}</ErrorText>}
               <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

@@ -158,6 +158,7 @@ model Agent {
   otps             PartnerOtpTransaction[]
   sessions         PartnerSession[]
   commissions      PartnerCommission[]
+  tickets          PartnerTicket[]
 
   @@index([kind, active], map: "agents_kind_active_idx")
   @@index([parentId], map: "agents_parent_idx")
@@ -482,6 +483,52 @@ model ApiTransaction {
 
   @@index([provider, operation, createdAt])
   @@map("api_transactions")
+}
+
+enum TicketTopic {
+  COMMISSION
+  QR_CODE
+  CUSTOMER
+  PARTNERS
+  ACCOUNT
+  OTHER
+}
+
+/// OPEN: waiting for Relive. ANSWERED: Relive wrote last. In this order, the ones to answer sort first.
+enum TicketStatus {
+  OPEN
+  ANSWERED
+  CLOSED
+}
+
+/// A question from a partner who signs in (CSP, distributor, super distributor) to Relive (services/tickets.ts).
+model PartnerTicket {
+  id            String                 @id @default(uuid()) @db.Uuid
+  number        Int                    @unique @default(autoincrement()) // shown as "Ticket #12"
+  partnerId     String                 @map("partner_id") @db.Uuid
+  topic         TicketTopic
+  status        TicketStatus           @default(OPEN)
+  unread        Boolean                @default(false) // Relive answered and the partner hasn't opened it yet
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastMessageAt DateTime               @default(now()) @map("last_message_at") @db.Timestamptz(3)
+  partner       Agent                  @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  messages      PartnerTicketMessage[]
+
+  @@index([partnerId, lastMessageAt], map: "partner_tickets_partner_idx")
+  @@index([status, lastMessageAt], map: "partner_tickets_status_idx")
+  @@map("partner_tickets")
+}
+
+model PartnerTicketMessage {
+  id         String        @id @default(uuid()) @db.Uuid
+  ticketId   String        @map("ticket_id") @db.Uuid
+  fromRelive Boolean       @map("from_relive")
+  body       String
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  ticket     PartnerTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt], map: "partner_ticket_messages_ticket_idx")
+  @@map("partner_ticket_messages")
 }
 
 enum SupportTopic {

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { KIND_LABEL, type Agent } from "../../components/agent-admin-dialogs";
 import { barButton, Shell } from "../../components/dashboard-ui";
+import { HelpButton } from "../../components/help-tickets";
 import { PartnerBoard } from "../../components/partner-board";
 import { api, apiErrorCode, apiMessage } from "../../lib/api";
 import { partnerHome } from "../../lib/partner-home";
@@ -66,9 +67,12 @@ export default function NetworkDashboard() {
     <Shell
       badge={KIND_LABEL[me.kind]}
       bar={(
-        <button type="button" onClick={() => void logout()} className={barButton}>
-          <LogOut className="size-4" aria-hidden="true" /> <span className="max-sm:sr-only">Sign out</span>
-        </button>
+        <>
+          <HelpButton kind={me.kind} fail={fail} />
+          <button type="button" onClick={() => void logout()} className={barButton}>
+            <LogOut className="size-4" aria-hidden="true" /> <span className="max-sm:sr-only">Sign out</span>
+          </button>
+        </>
       )}
     >
       <Toaster position="top-center" richColors />

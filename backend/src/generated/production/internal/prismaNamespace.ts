@@ -416,6 +416,8 @@ export const ModelName = {
   UserConcern: 'UserConcern',
   DashboardInsight: 'DashboardInsight',
   ApiTransaction: 'ApiTransaction',
+  PartnerTicket: 'PartnerTicket',
+  PartnerTicketMessage: 'PartnerTicketMessage',
   SupportRequest: 'SupportRequest'
 } as const
 
@@ -432,7 +434,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "adminPassword" | "agent" | "qrCode" | "referralVisit" | "partnerOtpTransaction" | "partnerSession" | "referral" | "partnerCommission" | "userProfile" | "userConsent" | "otpTransaction" | "userSession" | "kycVerification" | "creditReport" | "creditReportPdf" | "userConcern" | "dashboardInsight" | "apiTransaction" | "supportRequest"
+    modelProps: "user" | "adminPassword" | "agent" | "qrCode" | "referralVisit" | "partnerOtpTransaction" | "partnerSession" | "referral" | "partnerCommission" | "userProfile" | "userConsent" | "otpTransaction" | "userSession" | "kycVerification" | "creditReport" | "creditReportPdf" | "userConcern" | "dashboardInsight" | "apiTransaction" | "partnerTicket" | "partnerTicketMessage" | "supportRequest"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1842,6 +1844,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    PartnerTicket: {
+      payload: Prisma.$PartnerTicketPayload<ExtArgs>
+      fields: Prisma.PartnerTicketFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PartnerTicketFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PartnerTicketFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload>
+        }
+        findFirst: {
+          args: Prisma.PartnerTicketFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PartnerTicketFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload>
+        }
+        findMany: {
+          args: Prisma.PartnerTicketFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload>[]
+        }
+        create: {
+          args: Prisma.PartnerTicketCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload>
+        }
+        createMany: {
+          args: Prisma.PartnerTicketCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PartnerTicketCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload>[]
+        }
+        delete: {
+          args: Prisma.PartnerTicketDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload>
+        }
+        update: {
+          args: Prisma.PartnerTicketUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload>
+        }
+        deleteMany: {
+          args: Prisma.PartnerTicketDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PartnerTicketUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PartnerTicketUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload>[]
+        }
+        upsert: {
+          args: Prisma.PartnerTicketUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketPayload>
+        }
+        aggregate: {
+          args: Prisma.PartnerTicketAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePartnerTicket>
+        }
+        groupBy: {
+          args: Prisma.PartnerTicketGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerTicketGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PartnerTicketCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerTicketCountAggregateOutputType> | number
+        }
+      }
+    }
+    PartnerTicketMessage: {
+      payload: Prisma.$PartnerTicketMessagePayload<ExtArgs>
+      fields: Prisma.PartnerTicketMessageFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PartnerTicketMessageFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PartnerTicketMessageFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload>
+        }
+        findFirst: {
+          args: Prisma.PartnerTicketMessageFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PartnerTicketMessageFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload>
+        }
+        findMany: {
+          args: Prisma.PartnerTicketMessageFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload>[]
+        }
+        create: {
+          args: Prisma.PartnerTicketMessageCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload>
+        }
+        createMany: {
+          args: Prisma.PartnerTicketMessageCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PartnerTicketMessageCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload>[]
+        }
+        delete: {
+          args: Prisma.PartnerTicketMessageDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload>
+        }
+        update: {
+          args: Prisma.PartnerTicketMessageUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload>
+        }
+        deleteMany: {
+          args: Prisma.PartnerTicketMessageDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PartnerTicketMessageUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PartnerTicketMessageUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload>[]
+        }
+        upsert: {
+          args: Prisma.PartnerTicketMessageUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerTicketMessagePayload>
+        }
+        aggregate: {
+          args: Prisma.PartnerTicketMessageAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePartnerTicketMessage>
+        }
+        groupBy: {
+          args: Prisma.PartnerTicketMessageGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerTicketMessageGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PartnerTicketMessageCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerTicketMessageCountAggregateOutputType> | number
+        }
+      }
+    }
     SupportRequest: {
       payload: Prisma.$SupportRequestPayload<ExtArgs>
       fields: Prisma.SupportRequestFieldRefs
@@ -2247,6 +2397,31 @@ export const ApiTransactionScalarFieldEnum = {
 export type ApiTransactionScalarFieldEnum = (typeof ApiTransactionScalarFieldEnum)[keyof typeof ApiTransactionScalarFieldEnum]
 
 
+export const PartnerTicketScalarFieldEnum = {
+  id: 'id',
+  number: 'number',
+  partnerId: 'partnerId',
+  topic: 'topic',
+  status: 'status',
+  unread: 'unread',
+  createdAt: 'createdAt',
+  lastMessageAt: 'lastMessageAt'
+} as const
+
+export type PartnerTicketScalarFieldEnum = (typeof PartnerTicketScalarFieldEnum)[keyof typeof PartnerTicketScalarFieldEnum]
+
+
+export const PartnerTicketMessageScalarFieldEnum = {
+  id: 'id',
+  ticketId: 'ticketId',
+  fromRelive: 'fromRelive',
+  body: 'body',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerTicketMessageScalarFieldEnum = (typeof PartnerTicketMessageScalarFieldEnum)[keyof typeof PartnerTicketMessageScalarFieldEnum]
+
+
 export const SupportRequestScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
@@ -2590,6 +2765,34 @@ export type ListEnumTransactionStatusFieldRefInput<$PrismaModel> = FieldRefInput
 
 
 /**
+ * Reference to a field of type 'TicketTopic'
+ */
+export type EnumTicketTopicFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TicketTopic'>
+    
+
+
+/**
+ * Reference to a field of type 'TicketTopic[]'
+ */
+export type ListEnumTicketTopicFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TicketTopic[]'>
+    
+
+
+/**
+ * Reference to a field of type 'TicketStatus'
+ */
+export type EnumTicketStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TicketStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'TicketStatus[]'
+ */
+export type ListEnumTicketStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TicketStatus[]'>
+    
+
+
+/**
  * Reference to a field of type 'SupportTopic'
  */
 export type EnumSupportTopicFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SupportTopic'>
@@ -2786,6 +2989,8 @@ export type GlobalOmitConfig = {
   userConcern?: Prisma.UserConcernOmit
   dashboardInsight?: Prisma.DashboardInsightOmit
   apiTransaction?: Prisma.ApiTransactionOmit
+  partnerTicket?: Prisma.PartnerTicketOmit
+  partnerTicketMessage?: Prisma.PartnerTicketMessageOmit
   supportRequest?: Prisma.SupportRequestOmit
 }
 

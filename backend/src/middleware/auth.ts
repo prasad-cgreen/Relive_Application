@@ -87,6 +87,14 @@ async function partnerSession(req: Request) {
 }
 const wrongLevel = () => new HttpError(403, "WRONG_PARTNER_LEVEL", "This isn't available for your account");
 
+/** Anyone signed in at /merchant/login: a CSP, distributor or super distributor. */
+export async function requirePartner(req: Request, _res: Response, next: NextFunction) {
+  try {
+    req.partnerId = (await partnerSession(req)).partnerId;
+    next();
+  } catch (error) { next(error); }
+}
+
 /** A signed-in CSP. */
 export async function requireMerchant(req: Request, _res: Response, next: NextFunction) {
   try {
