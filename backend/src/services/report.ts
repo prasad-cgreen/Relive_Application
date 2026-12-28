@@ -18,7 +18,7 @@ const STATUS = { ACTIVE: "Active", INACTIVE: "Switched off", ARCHIVED: "Deleted"
 // The same words as on the partner's page (frontend/components/partner-performance.tsx).
 const NO_REPORT: Record<NoReportReason, string> = {
   NO_CREDIT_RECORD: "No credit record found", REPORT_PAN_MISMATCH: "PAN didn't match", REPORT_MOBILE_NOT_LISTED: "Mobile number didn't match",
-  REPORT_IDENTITY_MISMATCH: "Details didn't match", TECHNICAL_ERROR: "Technical error", NOT_REQUESTED: "Report not requested", UNKNOWN: "Reason not recorded",
+  REPORT_IDENTITY_MISMATCH: "Details didn't match", TECHNICAL_ERROR: "Technical error", NOT_REQUESTED: "Stopped after the PAN step", UNKNOWN: "Reason not recorded",
 };
 
 const levelTitle = (kind: Partner["kind"]) => LEVEL_NAME[kind].charAt(0).toUpperCase() + LEVEL_NAME[kind].slice(1);
@@ -47,7 +47,7 @@ export async function networkReport(manager: Manager): Promise<Report> {
   const agents = await listAgents(manager);
   const ids = manager ? agents.map(({ id }) => id) : null; // null: everyone
   const [customers, noReport, details, days, me, own] = await Promise.all([
-    customersOf(ids, manager ? "MANAGER" : "STAFF"), manager ? null : noReportReasons(null), manager ? null : allSheetDetails(), networkDays(manager),
+    customersOf(ids, manager ? "MANAGER" : "STAFF"), noReportReasons(ids), manager ? null : allSheetDetails(), networkDays(manager),
     manager && production.agent.findUniqueOrThrow({ where: { id: manager.id }, select: { name: true } }), manager && commissionOf(manager.id),
   ]);
   const byId = new Map(agents.map((agent) => [agent.id, agent]));
@@ -90,15 +90,15 @@ export async function networkReport(manager: Manager): Promise<Report> {
     columns: [
       { title: "Registered on", width: 15 }, { title: "Customer", width: 26 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Progress", width: 13 }, { title: "Brought in by", width: 30 },
       ...(hasLevel.distributor ? [{ title: "Distributor", width: 28 }] : []), ...(hasLevel.superDistributor ? [{ title: "Super distributor", width: 28 }] : []), { title: "Came from", width: 24 },
-      ...(noReport ? [{ title: "Why no report yet", width: 28 }] : []),
+      { title: "Why not onboarded yet", width: 28 },
     ],
     rows: customers.map((customer) => {
       const csp = byId.get(customer.partner_id);
-      const reason = noReport?.get(customer.referral_id)?.reason;
+      const reason = noReport.get(customer.referral_id)?.reason;
       return [
         customer.pan_completed_at, customer.name ?? "No name saved", mobile(customer.mobile) ?? `•••• ${customer.customer_mobile_last4}`, loanStatus(customer), onboarded(customer) ? "Onboarded" : "Registered", csp?.name ?? null,
         ...(hasLevel.distributor ? [above(csp)?.name ?? null] : []), ...(hasLevel.superDistributor ? [above(above(csp))?.name ?? null] : []), cameFrom(customer),
-        ...(noReport ? [reason ? NO_REPORT[reason] : null] : []),
+        reason ? NO_REPORT[reason] : null,
       ];
     }),
   };
@@ -125,17 +125,21 @@ export async function networkReport(manager: Manager): Promise<Report> {
   return { tables, partners, customers: customerTable };
 }
 
-/** For a CSP: their own numbers. As on their page, no customer's first name or loan status, only the totals. */
+/** For a CSP: their own numbers. As on their page, only the first letter of a customer's name. */
 export async function cspReport(id: string): Promise<Report> {
-  const [{ name }, { totals, qrCodes }, customers, { days }, commission] = await Promise.all([
-    production.agent.findUniqueOrThrow({ where: { id }, select: { name: true } }), partnerPerformance(id), customersOf([id], "PARTNER"), partnerActivity(id, "MERCHANT"), commissionOf(id),
+  const [{ name }, { totals, qrCodes }, customers, { days }, commission, noReport] = await Promise.all([
+    production.agent.findUniqueOrThrow({ where: { id }, select: { name: true } }), partnerPerformance(id), customersOf([id], "PARTNER"), partnerActivity(id, "MERCHANT"), commissionOf(id), noReportReasons([id]),
   ]);
   const customerTable: Table = {
     name: "Customers", filter: true,
-    columns: [{ title: "Registered on", width: 15 }, { title: "Customer", width: 14 }, { title: "Mobile", width: 13 }, { title: "Progress", width: 13 }, { title: "Came from", width: 26 }],
-    rows: customers.map((customer) => [
-      customer.pan_completed_at, customer.customer_initial ? `${customer.customer_initial} ####` : "No name saved", `•••• ${customer.customer_mobile_last4}`, onboarded(customer) ? "Onboarded" : "Registered", cameFrom(customer),
-    ]),
+    columns: [{ title: "Registered on", width: 15 }, { title: "Customer", width: 14 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Progress", width: 13 }, { title: "Came from", width: 26 }, { title: "Why not onboarded yet", width: 28 }],
+    rows: customers.map((customer) => {
+      const reason = noReport.get(customer.referral_id)?.reason;
+      return [
+        customer.pan_completed_at, customer.customer_initial ? `${customer.customer_initial} ####` : "No name saved", `•••• ${customer.customer_mobile_last4}`, loanStatus(customer),
+        onboarded(customer) ? "Onboarded" : "Registered", cameFrom(customer), reason ? NO_REPORT[reason] : null,
+      ];
+    }),
   };
   const tables = [
     summary(`${name} (CSP)`, [

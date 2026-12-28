@@ -74,6 +74,7 @@ const sections: LegalSection[] = [
         "verification and messaging partners, to send OTPs and verify your PAN;",
         "service providers who host our systems, protect against bots, send emails and write your AI summary, under contracts that require them to protect your data;",
         "the Relive team, only as needed to help you;",
+        "if a Relive partner (CSP) referred you: that partner and the distributors they work under, who see part of your name, the last 4 digits of your number, your loan status, and whether your registration is complete or why not, so they can help you;",
         "government bodies, regulators, courts or law enforcement, where the law requires it;",
         "a buyer or successor if our business is merged or transferred, who must protect your data as this policy describes.",
       ],

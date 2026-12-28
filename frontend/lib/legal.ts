@@ -10,5 +10,5 @@ export const LEGAL = {
   email: SUPPORT_EMAIL,
   phone: SUPPORT_PHONE,
   jurisdiction: "Mumbai",
-  lastUpdated: "2026-11-17", // ISO date: shown in the page's language (components/legal-chrome.tsx)
+  lastUpdated: "2026-12-28", // ISO date: shown in the page's language (components/legal-chrome.tsx)
 };

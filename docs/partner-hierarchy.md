@@ -22,12 +22,14 @@ On screen a merchant is called a **CSP**. In the code and database it is still `
 | Add partners (one, or a sheet) | Any level | Distributors, and CSPs under one of their distributors | CSPs under themselves |
 | Add a number that is already registered | Updates that partner | Refused | Refused |
 | See scans, referrals and onboarded customers | Everyone | Their network | Their network |
-| See customers | Full name, full mobile number and loan status; also why there is no report, and scan locations | First name, last 4 digits and loan status | First name, last 4 digits and loan status |
+| See customers | Full name, full mobile number and loan status; also scan locations | First name, last 4 digits and loan status | First name, last 4 digits and loan status |
+| See why a registered customer isn't onboarded yet | The reason, what happened and when it was last tried | The reason and what the customer can do | The reason and what the customer can do |
 | Show QR codes, set a CSP's pamphlet number | Yes | Their network | Their network |
 | Switch off and on | Yes | Their network, but can't undo a switch-off by Relive | Their network, but can't undo a switch-off from above |
 | Move under someone else, delete | Yes | No | No |
 
-- The Super Admin sees customers in full, on the page and in the report (decided 28 December 2026). For distributors, names show as "Neha ####" with the last 4 digits; the rest never leaves the server. A CSP still sees the first letter and last 4 digits, and loan status as totals only.
+- The Super Admin sees customers in full, on the page and in the report (decided 28 December 2026). For distributors, names show as "Neha ####" with the last 4 digits; the rest never leaves the server. A CSP sees the first letter of the name and the last 4 digits and, since 28 December 2026, each customer's loan status or why they aren't onboarded yet, as their commission depends on it.
+- The privacy policy says that partners see this ("Who we share it with", added 28 December 2026). Customers who sign in from then on are recorded as agreeing to `relive-consent-v4`; older consents are for a policy without that line.
 - A super distributor's or distributor's numbers are the totals of everyone under them. They have no QR code, and their mobile number is not a referral code.
 - Switching off a distributor signs them out. The CSPs under them keep working.
 - Someone with partners under them can't be deleted until those are moved or deleted.
@@ -55,10 +57,22 @@ Added 28 December 2026. Every level has **Download report** at the top of their 
 | CSV: partners | The Partners tab. Not for a CSP |
 | CSV: customers | The Customers tab: all of them, not only the latest 50 as on the page |
 
-- It shows nothing the person can't see on their pages. The Super Admin: everyone, with customers' full names and numbers, and the sheet's other columns. Distributors: only the people under them, names as "Neha ####", the last 4 digits of the number. A CSP gets the first letter only, and loan status as totals.
+- It shows nothing the person can't see on their pages. The Super Admin: everyone, with customers' full names and numbers, and the sheet's other columns. Distributors: only the people under them, names as "Neha ####", the last 4 digits of the number. A CSP gets the first letter only.
 - In the Partners tab a distributor's numbers include everyone under them, as on the page, so adding up that column counts people twice. The Summary has the right totals.
 - Every download is recorded in the audit log (`REPORT_DOWNLOADED`: who, which file, how many customers).
 - Code: `backend/src/services/report.ts` (what is in it), `backend/src/lib/spreadsheet.ts` (writes the files), `frontend/components/download-report.tsx`.
+
+## Help tickets
+
+Added 28 December 2026. Super distributors, distributors and CSPs have a **Help** button at the top of their dashboard: raise a ticket and read the answer there, or email `relive@cgreen.in`. Partners are given the email address, not the customer care number. The Super Admin has **Tickets**, with a number for how many wait for an answer.
+
+- A ticket is read only by the partner who raised it and the Super Admin. The distributors above don't see it, because it may be about them.
+- "To answer": the partner wrote last. "Answered": Relive wrote last. "Closed": done; if the partner writes again, it opens again.
+- `LEADS_EMAIL` gets an email when a ticket is raised and for every later message from the partner, sent the same way as customers' help requests (needs `SMTP_URL`). Its button opens that ticket on the Super Admin's page. Answers are written there, not by replying to the email.
+- The partner sees a number on their Help button when there is an answer. No SMS or WhatsApp is sent.
+- The audit log records who wrote on which ticket (`TICKET_OPENED`, `TICKET_REPLIED`, `TICKET_CLOSED`), never the text. A failed email is `TICKET_EMAIL_FAILED`; the ticket itself is saved.
+- A partner with tickets is archived instead of deleted, so their tickets stay.
+- Code: `backend/src/services/tickets.ts`, `frontend/components/help-tickets.tsx`. Tables: `partner_tickets`, `partner_ticket_messages`.
 
 ## The onboarding sheet
 
@@ -74,7 +88,8 @@ The Super Admin uploads the company's sheet ("Relive Import Format.xlsx") at **P
 | Anything else (User Whats App No, Email ID, firm name, address, PAN...) | No | Kept on their profile, exactly as written |
 
 - Columns can be in any order, similar headers are understood ("Name", "Mobile", "Role", "Amount Settelled"), and a title may stand above them. The row of letters under the headings, "Sr No" and rows with only formulas are skipped. Only the first tab with partners in it is read.
-- **Commission is copied from the sheet, never worked out or checked by Relive.** A partner's figures are seen by that partner, the distributor and super distributor above them, and the Super Admin; nobody beside or below them. The dashboards show the latest figures; each upload that changes them is kept as a new row in `partner_commissions`, so earlier figures aren't lost. Blank cells in an upload that changes the figures count as blank, not as "same as before".
+- **Commission is copied from the sheet.** Relive only compares it with the policy, as below. A partner's figures are seen by that partner, the distributor and super distributor above them, and the Super Admin; nobody beside or below them. The dashboards show the latest figures; each upload that changes them is kept as a new row in `partner_commissions`, so earlier figures aren't lost. Blank cells in an upload that changes the figures count as blank, not as "same as before".
+- **The page checks the commission against the published policy before saving** (added 28 December 2026): CSP ₹40 and 2% of the settlement (4% for customers who registered 1 to 31 December 2026), distributor ₹10 and 0.5% (1%), for customers with an NPA or written-off loan. How many customers count comes from Relive; the amount settled and paid from the sheet. Each figure that is different shows next to the policy's, and a tick saves the policy's amounts instead. Without the tick the sheet's are saved as they are. Super distributors have no rate yet, so theirs aren't checked. When a partner has customers from both inside and outside the offer, the sheet doesn't say whose loan was settled, so the settlement commission is only checked to be between the two rates. The rates are in `shared/src/commission-policy.ts`.
 - Uploading the sheet again doesn't switch on someone who is switched off. Someone deleted earlier does come back; the page says so first.
 - A row with a problem is listed by its row number and left out; the others are saved. Fix it and upload the same sheet again: partners already added are updated, not doubled.
 - The "anything else" columns are stored encrypted and only the Super Admin sees them. Of an Aadhaar number only the last 4 digits are kept; the rest never leaves the browser.
@@ -90,16 +105,16 @@ Later, partners are meant to come from the company's own user table instead of a
 - `backend/src/app.ts`: one set of partner routes, at `/api/v1/admin/agents` for the Super Admin and `/api/v1/merchant/network` for distributors.
 - `frontend/components/partner-board.tsx`: the list and actions, used by both `/admin/agents` and `/network`.
 - `agents.parent_id`: who a partner works under (empty = directly under the Super Admin). `agents.deactivated_by_id`: the distributor who switched them off (empty = the Super Admin). A database trigger refuses any other order of levels.
-- `backend/src/partner-hierarchy.e2e.test.ts` and `partner-sheet.e2e.test.ts`: the tests.
+- `backend/src/partner-hierarchy.e2e.test.ts`, `partner-sheet.e2e.test.ts` and `partner-tickets.e2e.test.ts`: the tests.
 
 ## Release
 
 No new environment variables.
 
-1. Run the two migrations on the live database **before** deploying: `npm run db:migrate`. They only add to the database, and the code already running keeps working with it.
+1. Run the migrations on the live database **before** deploying: `npm run db:migrate`. They only add to the database, and the code already running keeps working with it. The two for the levels and the commission figures ran on 26 December 2026; the one for help tickets (`20261228120000_partner_tickets`) is separate.
 2. Deploy the API and the website together. Every existing merchant becomes a CSP directly under the Super Admin.
 3. Upload the onboarding sheet, or add the super distributors and then the distributors by hand. The existing CSPs can be in the sheet too (same mobile number, with "Works Under"), or use "Change who they work under".
-4. Before the next `sync-relivedb`, add the same columns and table to `relivedb` (MySQL). Until then the script stops without changing anything:
+4. Before the next `sync-relivedb`, add the same columns and tables to `relivedb` (MySQL). Until then the script stops without changing anything:
 
 ```sql
 ALTER TABLE agents
@@ -122,6 +137,27 @@ CREATE TABLE partner_commissions (
   pending DECIMAL(14,2) NULL,
   uploaded_at DATETIME(3) NOT NULL,
   KEY partner_commissions_partner_idx (partner_id, uploaded_at)
+);
+
+CREATE TABLE partner_tickets (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  number INT NOT NULL UNIQUE,
+  partner_id CHAR(36) NOT NULL,
+  topic ENUM('COMMISSION','QR_CODE','CUSTOMER','PARTNERS','ACCOUNT','OTHER') NOT NULL,
+  status ENUM('OPEN','ANSWERED','CLOSED') NOT NULL DEFAULT 'OPEN',
+  unread TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME(3) NOT NULL,
+  last_message_at DATETIME(3) NOT NULL,
+  KEY partner_tickets_partner_idx (partner_id, last_message_at)
+);
+
+CREATE TABLE partner_ticket_messages (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  ticket_id CHAR(36) NOT NULL,
+  from_relive TINYINT(1) NOT NULL,
+  body TEXT NOT NULL,
+  created_at DATETIME(3) NOT NULL,
+  KEY partner_ticket_messages_ticket_idx (ticket_id, created_at)
 );
 ```
 

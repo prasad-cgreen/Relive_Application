@@ -1,5 +1,5 @@
 import QRCode from "qrcode";
-import { isManager, PAMPHLET_LIMIT, REFERRING_KINDS, type referralSchema } from "@relive/shared";
+import { COMMISSION_OFFER, isManager, PAMPHLET_LIMIT, REFERRING_KINDS, type referralSchema } from "@relive/shared";
 import type { z } from "zod";
 import { production } from "../database/clients.js";
 import { Prisma, type PartnerKind } from "../generated/production/client.js";
@@ -76,6 +76,7 @@ const status = (agent: { active: boolean; archivedAt: Date | null }) => (agent.a
  * Their own numbers and commission only: the page adds up a distributor's network. locked: switched off above this manager's level.
  */
 export async function listAgents(manager: Manager = null) {
+  const eligible = manager ? undefined : await eligibleCustomers();
   const agents = await production.agent.findMany({ where: networkOf(manager), orderBy: { createdAt: "desc" } });
   const ids = new Set(agents.map((agent) => agent.id));
   const mine = manager ? Prisma.sql`AND partner_id = ANY(${[...ids]}::uuid[])` : Prisma.empty;
@@ -100,9 +101,28 @@ export async function listAgents(manager: Manager = null) {
       active: agent.active, status: status(agent),
       locked: Boolean(manager) && !agent.active && agent.deactivatedById !== manager!.id && !ids.has(agent.deactivatedById ?? ""),
       scans: row?.scans ?? 0, uniqueScans: row?.unique_scans ?? 0, referrals: row?.referrals ?? 0, viaQr: row?.via_qr ?? 0,
-      onboarded: row?.onboarded ?? 0, commission: commissions.get(agent.id) ?? null, createdAt: agent.createdAt.toISOString(), archivedAt: agent.archivedAt?.toISOString() ?? null,
+      onboarded: row?.onboarded ?? 0, commission: commissions.get(agent.id) ?? null,
+      // For checking a sheet against the commission policy: the Super Admin only, as only they upload commission.
+      ...(eligible && { eligible: eligible.get(agent.id) ?? { offer: 0, other: 0 } }),
+      createdAt: agent.createdAt.toISOString(), archivedAt: agent.archivedAt?.toISOString() ?? null,
     };
   });
+}
+
+/**
+ * Each partner's own customers who count for commission: at least one NPA or written-off loan in any of their reports, as a
+ * loan that has since been settled still counted. By whether they registered during the offer (shared/commission-policy.ts).
+ */
+async function eligibleCustomers() {
+  const rows = await production.$queryRaw<{ id: string; offer: number; other: number }[]>`
+    WITH eligible AS (
+      SELECT m.partner_id, m.pan_completed_at >= ${COMMISSION_OFFER.from}::timestamptz AND m.pan_completed_at < ${COMMISSION_OFFER.until}::timestamptz AS in_offer
+      FROM partner_referrals_masked m JOIN referrals r ON r.id = m.referral_id
+      WHERE EXISTS (SELECT 1 FROM credit_reports cr WHERE cr.user_id = r.referred_user_id AND cr.loan_category IN ('NPA', 'WRITE_OFF'))
+    )
+    SELECT partner_id::text AS id, (count(*) FILTER (WHERE in_offer))::int AS offer, (count(*) FILTER (WHERE NOT in_offer))::int AS other
+    FROM eligible WHERE partner_id IS NOT NULL GROUP BY partner_id`;
+  return new Map(rows.map(({ id, ...counts }) => [id, counts]));
 }
 
 /**
@@ -119,7 +139,7 @@ export type NoReportReason =
 /** These partners, in a query. null: every partner. */
 const ofPartners = (partnerIds: string[] | null) => (partnerIds ? Prisma.sql`= ANY(${partnerIds}::uuid[])` : Prisma.sql`IS NOT NULL`);
 
-/** Staff only: these partners' registered customers without a report, by referral id. */
+/** These partners' registered customers without a report, by referral id. */
 export async function noReportReasons(partnerIds: string[] | null) {
   const rows = await production.$queryRaw<{ referral_id: string; reason: NoReportReason; last_tried_at: Date | null }[]>`
     WITH pending AS (
@@ -148,9 +168,9 @@ export async function noReportReasons(partnerIds: string[] | null) {
 export type Viewer = "PARTNER" | "MANAGER" | "STAFF";
 
 /**
- * The customers credited to these partners, newest first. PARTNER: first letter of the name and last 4 digits of the
- * mobile. MANAGER: also the first name, with "####" for the rest. STAFF: the full name and mobile. The loan category is in
- * every row: a CSP must only ever get it as totals.
+ * The customers credited to these partners, newest first, each with their loan category once onboarded. PARTNER: first
+ * letter of the name and last 4 digits of the mobile. MANAGER: also the first name, with "####" for the rest. STAFF: the
+ * full name and mobile.
  */
 export async function customersOf(partnerIds: string[] | null, viewer: Viewer, limit?: number) {
   // For anyone but STAFF the number and the rest of the name stay in the database: only whether there is more comes out.
@@ -179,13 +199,13 @@ export async function customersOf(partnerIds: string[] | null, viewer: Viewer, l
 
 /**
  * One partner's numbers: totals, each QR code, and the latest 50 customers credited to them, masked (first letter of the
- * name, last 4 digits of the mobile): what a CSP may see of their own. Their distributors (MANAGER) also get the first name,
- * with "####" for the rest, and each customer's loan category; the Super Admin (STAFF) the full name and mobile.
+ * name, last 4 digits of the mobile), with their loan category, or why they have no report yet (CSPs since 28 Dec 2026: the
+ * commission depends on it). Their distributors (MANAGER) also get the first name, with "####" for the rest; the Super
+ * Admin (STAFF) the full name and mobile.
  * Signed in (mobileVerified) counts new customers only: people who weren't registered with Relive when they signed in
  * on one of this partner's scans. Customers who were (returningCustomers) are counted apart; they are never credited
  * (firstTouch), so they never show up in registrations either.
- * Onboarded customers are also counted by loan category (their latest credit report: services/bureau.ts); a CSP gets the
- * counts only, never which customer is which. STAFF also gets why someone has no report yet.
+ * Onboarded customers are also counted by loan category (their latest credit report: services/bureau.ts).
  */
 export async function partnerPerformance(partnerId: string, viewer: Viewer = "PARTNER") {
   const [[totals], qrCodes, recent, categories, noReport] = await Promise.all([
@@ -227,7 +247,7 @@ export async function partnerPerformance(partnerId: string, viewer: Viewer = "PA
       ) c ON true
       WHERE r.partner_id = ${partnerId}::uuid
       GROUP BY c.category`,
-    viewer === "STAFF" ? noReportReasons([partnerId]) : undefined,
+    noReportReasons([partnerId]),
   ]);
   const onboardedAs = (category: LoanCategory | null) => categories.find((row) => row.category === category)?.customers ?? 0;
   return {
@@ -244,8 +264,9 @@ export async function partnerPerformance(partnerId: string, viewer: Viewer = "PA
     recent: recent.map((r) => ({
       registeredAt: r.pan_completed_at.toISOString(), initial: r.customer_initial ?? "", mobileLast4: r.customer_mobile_last4,
       qrLabel: r.qr_label, source: r.source, status: r.referral_status,
-      ...(viewer !== "PARTNER" && { name: r.name, category: r.category }),
-      ...(viewer === "STAFF" && { mobile: r.mobile, noReport: noReport?.get(r.referral_id) ?? null }),
+      category: r.category, noReport: noReport.get(r.referral_id) ?? null,
+      ...(viewer !== "PARTNER" && { name: r.name }),
+      ...(viewer === "STAFF" && { mobile: r.mobile }),
     })),
   };
 }

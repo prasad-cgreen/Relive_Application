@@ -31,11 +31,11 @@ export type Performance = {
   qrCodes: PerformanceQr[];
   recent: {
     registeredAt: string; initial: string; mobileLast4: string; qrLabel: string | null; source: string; status: "REGISTERED" | "COMPLETED";
-    // Only for those above the partner, never on a CSP's own page. name: "Neha ####", or in full for the Super Admin.
-    // category: null until onboarded.
-    name?: string | null; category?: LoanCategory | null;
+    category: LoanCategory | null; // null until onboarded
+    noReport: { reason: NoReportReason; lastTriedAt: string | null } | null; // null once onboarded
+    // Only for those above the partner, never on a CSP's own page: "Neha ####", or in full for the Super Admin.
+    name?: string | null;
     mobile?: string | null; // staff only: the full number
-    noReport?: { reason: NoReportReason; lastTriedAt: string | null } | null; // staff only; null once onboarded
   }[];
   activity: Activity;
   commission: CommissionFigures | null;
@@ -202,14 +202,16 @@ function QrCodes({ data, busyQr, onQr, onDelete, action }: {
 type CustomerFilter = "ALL" | "REGISTERED" | "COMPLETED";
 const CUSTOMER_FILTERS: { value: CustomerFilter; label: string }[] = [{ value: "ALL", label: "All" }, { value: "REGISTERED", label: "Not onboarded" }, { value: "COMPLETED", label: "Onboarded" }];
 
-const NO_REPORT: Record<NoReportReason, { label: string; detail: string }> = {
-  NO_CREDIT_RECORD: { label: "No credit record found", detail: "Experian and CRIF have nothing for this name and mobile number. They can try the number their bank has." },
-  REPORT_PAN_MISMATCH: { label: "PAN didn't match", detail: "The report we got is for a different PAN. They should check their name and PAN." },
-  REPORT_MOBILE_NOT_LISTED: { label: "Mobile number didn't match", detail: "The report we got doesn't list their number. They can try the number their bank has." },
-  REPORT_IDENTITY_MISMATCH: { label: "Details didn't match", detail: "The report we got has a different PAN or date of birth. They should check their details." },
-  TECHNICAL_ERROR: { label: "Technical error", detail: "The credit bureaus didn't respond properly. They can try again." },
-  NOT_REQUESTED: { label: "Report not requested", detail: "No credit bureau has been asked since the PAN step." },
-  UNKNOWN: { label: "Reason not recorded", detail: "A report came back but wasn't saved." },
+// Partners get the reason and what the customer can do; the Super Admin also what happened. The report has the same
+// labels (backend: services/report.ts).
+const NO_REPORT: Record<NoReportReason, { label: string; happened: string; todo: string }> = {
+  NO_CREDIT_RECORD: { label: "No credit record found", happened: "Experian and CRIF have nothing for this name and mobile number.", todo: "They can try the number their bank has." },
+  REPORT_PAN_MISMATCH: { label: "PAN didn't match", happened: "The report we got is for a different PAN.", todo: "They should check their name and PAN." },
+  REPORT_MOBILE_NOT_LISTED: { label: "Mobile number didn't match", happened: "The report we got doesn't list their number.", todo: "They can try the number their bank has." },
+  REPORT_IDENTITY_MISMATCH: { label: "Details didn't match", happened: "The report we got has a different PAN or date of birth.", todo: "They should check their details." },
+  TECHNICAL_ERROR: { label: "Technical error", happened: "The credit bureaus didn't respond properly.", todo: "They can try again." },
+  NOT_REQUESTED: { label: "Stopped after the PAN step", happened: "No credit bureau has been asked yet.", todo: "They can sign in again and finish." },
+  UNKNOWN: { label: "Reason not recorded", happened: "A report came back but wasn't saved.", todo: "They can sign in and try again." },
 };
 
 // Column widths of the customer list.
@@ -234,11 +236,9 @@ function Customers({ data, wide }: { data: Performance; wide: boolean }) {
       ) : (
         // relative: keeps the rows' screen-reader text inside the scroll box, or it stretches the page
         <ul className="relative mt-3 max-h-[36rem] divide-y divide-[#eef3f0] overflow-y-auto">
-          {named && (
-            <li className={`sticky top-0 z-10 flex gap-3 bg-white py-2 pr-1 text-xs font-medium max-sm:hidden ${ui.muted}`} aria-hidden="true">
-              <span className="flex-1">Customer</span><span className={LOAN}>Loan status</span><span className={STEP}>Progress</span>
-            </li>
-          )}
+          <li className={`sticky top-0 z-10 flex gap-3 bg-white py-2 pr-1 text-xs font-medium max-sm:hidden ${ui.muted}`} aria-hidden="true">
+            <span className="flex-1">Customer</span><span className={LOAN}>Loan status</span><span className={STEP}>Progress</span>
+          </li>
           {shown.map((customer, index) => (
             <li key={`${customer.registeredAt}-${index}`} className="flex items-center gap-3 py-3 pr-1 text-sm">
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-semibold text-emerald-800" aria-hidden="true">{customer.initial || "?"}</span>
@@ -256,21 +256,20 @@ function Customers({ data, wide }: { data: Performance; wide: boolean }) {
                     <span>
                       <span className="font-semibold">{NO_REPORT[customer.noReport.reason].label}.</span>{" "}
                       <span className={ui.muted}>
-                        {NO_REPORT[customer.noReport.reason].detail}{customer.noReport.lastTriedAt && ` Last tried ${dayTime(customer.noReport.lastTriedAt)}.`}
+                        {full && `${NO_REPORT[customer.noReport.reason].happened} `}{NO_REPORT[customer.noReport.reason].todo}
+                        {full && customer.noReport.lastTriedAt && ` Last tried ${dayTime(customer.noReport.lastTriedAt)}.`}
                       </span>
                     </span>
                   </p>
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-3 max-sm:flex-col max-sm:items-end max-sm:gap-1.5">
-                {named && (
-                  <span className={LOAN}>
-                    {customer.category ? (
-                      <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${CATEGORY[customer.category].tag}`}><span className="sm:sr-only">Loan: </span>{CATEGORY[customer.category].label}</span>
-                    ) : <span className={`max-sm:hidden ${ui.muted}`}><span aria-hidden="true">—</span><span className="sr-only">No loan status yet</span></span>}
-                  </span>
-                )}
-                <span className={named ? STEP : ""}>
+                <span className={LOAN}>
+                  {customer.category ? (
+                    <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${CATEGORY[customer.category].tag}`}><span className="sm:sr-only">Loan: </span>{CATEGORY[customer.category].label}</span>
+                  ) : <span className={`max-sm:hidden ${ui.muted}`}><span aria-hidden="true">—</span><span className="sr-only">No loan status yet</span></span>}
+                </span>
+                <span className={STEP}>
                   <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${customer.status === "COMPLETED" ? "bg-emerald-50 text-emerald-800" : "bg-[#eef3f0] text-[#5d7367]"}`}>
                     {customer.status === "COMPLETED" ? "Onboarded" : "Registered"}
                   </span>

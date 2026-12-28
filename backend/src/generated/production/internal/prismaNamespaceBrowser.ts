@@ -70,6 +70,8 @@ export const ModelName = {
   UserConcern: 'UserConcern',
   DashboardInsight: 'DashboardInsight',
   ApiTransaction: 'ApiTransaction',
+  PartnerTicket: 'PartnerTicket',
+  PartnerTicketMessage: 'PartnerTicketMessage',
   SupportRequest: 'SupportRequest'
 } as const
 
@@ -379,6 +381,31 @@ export const ApiTransactionScalarFieldEnum = {
 } as const
 
 export type ApiTransactionScalarFieldEnum = (typeof ApiTransactionScalarFieldEnum)[keyof typeof ApiTransactionScalarFieldEnum]
+
+
+export const PartnerTicketScalarFieldEnum = {
+  id: 'id',
+  number: 'number',
+  partnerId: 'partnerId',
+  topic: 'topic',
+  status: 'status',
+  unread: 'unread',
+  createdAt: 'createdAt',
+  lastMessageAt: 'lastMessageAt'
+} as const
+
+export type PartnerTicketScalarFieldEnum = (typeof PartnerTicketScalarFieldEnum)[keyof typeof PartnerTicketScalarFieldEnum]
+
+
+export const PartnerTicketMessageScalarFieldEnum = {
+  id: 'id',
+  ticketId: 'ticketId',
+  fromRelive: 'fromRelive',
+  body: 'body',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerTicketMessageScalarFieldEnum = (typeof PartnerTicketMessageScalarFieldEnum)[keyof typeof PartnerTicketMessageScalarFieldEnum]
 
 
 export const SupportRequestScalarFieldEnum = {

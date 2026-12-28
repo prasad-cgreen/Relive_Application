@@ -8,6 +8,7 @@ import { ContactDialog, formatMobile, Modal, plural, QrDialog, ui, type AgentQr 
 import { barButton, Content, Hero, initials, onDark, Shell } from "../../components/dashboard-ui";
 import { DownloadReport } from "../../components/download-report";
 import { Fact } from "../../components/partner-detail";
+import { HelpButton } from "../../components/help-tickets";
 import { PerformanceView, type Performance, type PerformanceQr } from "../../components/partner-performance";
 import { api, apiErrorCode, apiMessage } from "../../lib/api";
 import { partnerHome } from "../../lib/partner-home";
@@ -118,9 +119,12 @@ export default function MerchantDashboard() {
     <Shell
       badge="CSP"
       bar={(
-        <button type="button" onClick={() => void logout()} className={barButton}>
-          <LogOut className="size-4" aria-hidden="true" /> <span className="max-sm:sr-only">Sign out</span>
-        </button>
+        <>
+          <HelpButton kind="MERCHANT" fail={fail} />
+          <button type="button" onClick={() => void logout()} className={barButton}>
+            <LogOut className="size-4" aria-hidden="true" /> <span className="max-sm:sr-only">Sign out</span>
+          </button>
+        </>
       )}
     >
       <Toaster position="top-center" richColors />

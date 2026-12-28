@@ -273,7 +273,8 @@ describe("Partner hierarchy", () => {
       for (const client of [signedIn.sd1, signedIn.d1]) {
         expect((await list(client)).find((partner) => partner.id === ids.c1)).toMatchObject({ scans: 1, referrals: 1 });
         const { body } = await client.get(`${NETWORK}/${ids.c1}/performance`).expect(200);
-        expect(body.recent).toEqual([{ ...seen, status, category }]);
+        // Until there is a report: why not. This customer stopped after the PAN step.
+        expect(body.recent).toEqual([{ ...seen, status, category, noReport: category ? null : { reason: "NOT_REQUESTED", lastTriedAt: null } }]);
         expect(JSON.stringify(body)).not.toMatch(new RegExp(`Kulkarni|${customerNo}`)); // the rest of the name and number stay on the server
       }
     }
@@ -284,6 +285,19 @@ describe("Partner hierarchy", () => {
       expect((await signedIn.d1.get(`${NETWORK}/${ids.c1}/performance`).expect(200)).body.recent[0].name).toBe(shown);
     }
     expect((await list(signedIn.d2)).every((partner) => partner.referrals === 0)).toBe(true);
+    // How many customers count for commission is only for the Super Admin, who uploads it: this one has no NPA or written-off loan...
+    const eligible = async () => ((await list(staff, ADMIN)).find((partner) => partner.id === ids.c1) as Row & { eligible: object }).eligible;
+    expect(await eligible()).toEqual({ offer: 0, other: 0 });
+    for (const client of [signedIn.sd1, signedIn.d1]) expect((await list(client)).some((partner) => "eligible" in partner)).toBe(false);
+    // ...and now has, by the day they registered in India: the offer ran until midnight on 31 December 2026.
+    await production.creditReport.updateMany({ where: { userId }, data: { loanCategory: "NPA" } });
+    const { createdAt } = await production.referral.findFirstOrThrow({ where: { referredUserId: userId }, select: { createdAt: true } });
+    for (const [at, counted] of [["2026-12-31T23:59:00+05:30", { offer: 1, other: 0 }], ["2027-01-01T00:00:00+05:30", { offer: 0, other: 1 }]] as const) {
+      await production.referral.updateMany({ where: { referredUserId: userId }, data: { createdAt: new Date(at) } });
+      expect(await eligible()).toEqual(counted);
+    }
+    await production.referral.updateMany({ where: { referredUserId: userId }, data: { createdAt } });
+    await production.creditReport.updateMany({ where: { userId }, data: { loanCategory: "OTHER" } });
     // The Super Admin sees them in full.
     await production.userProfile.update({ where: { userId }, data: { firstName: "NEHA  RAVI ", lastName: "Kulkarni" } });
     expect((await staff.get(`${ADMIN}/${ids.c1}/performance`).expect(200)).body.recent).toEqual([{ ...seen, name: "NEHA RAVI Kulkarni", mobile: customerNo, status: "COMPLETED", category: "OTHER", noReport: null }]);
@@ -319,24 +333,24 @@ describe("Partner hierarchy", () => {
     expect(partner(sd.Partners!, "Partner d1")).toMatchObject({ Type: "Distributor", "Works under": "Partner sd1", Registered: 1, "QR scans": 1, "Still to pay": null }); // their network's numbers
     expect(partner(sd.Partners!, "Partner c1")).toMatchObject({ Type: "CSP", "Works under": "Partner d1", Registered: 1, Onboarded: 1, "Total commission": 2200, "Still to pay": 1200 });
     expect([figure(sd.Summary!, "Registered (gave their PAN)"), figure(sd.Summary!, "Your commission"), figure(sd.Summary!, "Your network's commission")]).toEqual([1, "No figures yet", 2200]); // not counted twice
-    expect(sd.Customers![0]).toEqual(["Registered on", "Customer", "Mobile", "Loan status", "Progress", "Brought in by", "Distributor", "Came from"]);
-    expect(sd.Customers![1]!.slice(1)).toEqual(["Neha ####", expect.stringMatching(/^•••• \d{4}$/), "Other", "Onboarded", "Partner c1", "Partner d1", "Main QR code"]);
+    expect(sd.Customers![0]).toEqual(["Registered on", "Customer", "Mobile", "Loan status", "Progress", "Brought in by", "Distributor", "Came from", "Why not onboarded yet"]);
+    expect(sd.Customers![1]!.slice(1)).toEqual(["Neha ####", expect.stringMatching(/^•••• \d{4}$/), "Other", "Onboarded", "Partner c1", "Partner d1", "Main QR code", null]);
     expect(sd["Last 30 days"]).toHaveLength(31);
     const d = await excel(signedIn.d1, `${NETWORK}/report`);
     expect([...column(d.Partners!, "Name")].sort()).toEqual(await namesIn(signedIn.d1));
     expect(d.Customers![0]).not.toContain("Distributor");
     expect((await excel(signedIn.d2, `${NETWORK}/report`)).Customers).toHaveLength(1); // the headings: c1's customer isn't theirs
 
-    // The Super Admin: everyone and everything, with full names and numbers, and why a customer has no report yet.
+    // The Super Admin: everyone and everything, with full names and numbers.
     const all = await excel(staff, `${ADMIN}/report`);
     expect([...column(all.Partners!, "Name")].sort()).toEqual(await namesIn(staff, ADMIN));
-    expect(all.Customers![0]).toEqual(expect.arrayContaining(["Super distributor", "Why no report yet"]));
+    expect(all.Customers![0]).toEqual(expect.arrayContaining(["Super distributor", "Why not onboarded yet"]));
     expect(all.Customers!.find((cells) => cells[2] === spaced)).toEqual(expect.arrayContaining(["NEHA Kulkarni", "Partner c1", "Partner d1", "Partner sd1"]));
 
-    // A CSP: only the first letter, and loan status only as a total. Nobody gets another level's report.
+    // A CSP: only the first letter of the name. Nobody gets another level's report.
     const csp = await excel(signedIn.c1, "/api/v1/merchant/report");
     expect(Object.keys(csp)).toEqual(["Summary", "Customers", "QR codes", "Last 30 days"]);
-    expect(csp.Customers).toEqual([["Registered on", "Customer", "Mobile", "Progress", "Came from"], [expect.any(Date), "N ####", expect.any(String), "Onboarded", "Main QR code"]]);
+    expect(csp.Customers).toEqual([["Registered on", "Customer", "Mobile", "Loan status", "Progress", "Came from", "Why not onboarded yet"], [expect.any(Date), "N ####", expect.stringMatching(/^•••• \d{4}$/), "Other", "Onboarded", "Main QR code", null]]);
     expect([figure(csp.Summary!, "Other"), figure(csp.Summary!, "Your commission"), figure(csp.Summary!, "Per enquiry")]).toEqual([1, 2200, 40]);
     expect(JSON.stringify(csp)).not.toMatch(/Neha/i);
     await signedIn.c1.get("/api/v1/merchant/report?file=partners").expect(400);

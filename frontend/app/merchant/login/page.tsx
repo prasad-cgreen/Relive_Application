@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ui } from "../../../components/agent-admin-dialogs";
 import { preloadTurnstile, Turnstile, TURNSTILE_SITE_KEY, type CaptchaState } from "../../../components/turnstile";
 import { api, apiErrorCode, apiMessage, apiRetryAfter } from "../../../lib/api";
+import { SUPPORT_EMAIL } from "../../../lib/contact";
 import { partnerHome } from "../../../lib/partner-home";
 
 // Partner sign-in, for CSPs, distributors and super distributors: the mobile number they were added with, then an OTP,
@@ -146,6 +147,9 @@ export default function MerchantLogin() {
           )}
         </form>
         <p className="mt-6 text-center text-xs text-white/40">Not registered? Ask your distributor or your Relive contact.</p>
+        <p className="mt-2 text-center text-xs text-white/40">
+          Can&apos;t sign in? Email <a href={`mailto:${SUPPORT_EMAIL}`} className="whitespace-nowrap font-semibold text-white/70 underline-offset-2 hover:text-white hover:underline">{SUPPORT_EMAIL}</a>
+        </p>
         {/* On admin.relive.co.in this goes to "/" (frontend/proxy.ts); locally the page is at /admin/agents. */}
         <p className="mt-2 text-center text-xs text-white/40">
           Relive staff? <a href="/admin/agents" className="font-semibold text-white/70 underline-offset-2 hover:text-white hover:underline">Super Admin sign-in</a>

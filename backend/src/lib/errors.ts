@@ -1,5 +1,7 @@
 /** Customer care, named in error messages. */
 export const SUPPORT_PHONE = "+91 82912 11398";
+/** Partners (CSPs, distributors, super distributors) are given the email address, not the number. */
+export const SUPPORT_EMAIL = "relive@cgreen.in";
 
 export class HttpError extends Error {
   constructor(
