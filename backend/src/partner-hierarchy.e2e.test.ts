@@ -1,6 +1,7 @@
 // Super Admin > super distributor > distributor > CSP: levels, sign-in, and who may see and change what
 // (docs/partner-hierarchy.md). Like the other end-to-end files this writes to DATABASE_URL: staging only (npm test).
 import { randomUUID } from "node:crypto";
+import readXlsxFile from "read-excel-file/node";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { app } from "./app.js";
@@ -32,6 +33,7 @@ async function cleanUp() {
   await production.user.deleteMany({ where: { id: { in: users } } });
   await production.referral.deleteMany({ where: { partner: { mobileHash } } });
   await production.referralVisit.deleteMany({ where: { partner: { mobileHash } } });
+  await production.partnerCommission.deleteMany({ where: { partner: { mobileHash } } });
   for (const kind of ["MERCHANT", "AGENT", "DISTRIBUTOR", "SUPER_DISTRIBUTOR"] as const) await production.agent.deleteMany({ where: { mobileHash, kind } });
 }
 
@@ -252,7 +254,7 @@ describe("Partner hierarchy", () => {
     expect(await production.agent.findUnique({ where: { id: temporary.id } })).toBeNull();
   }, 60_000);
 
-  it("customers: a CSP's numbers reach their distributors, masked; a distributor's own number is no referral code", async () => {
+  it("customers: a CSP's numbers reach their distributors, with first name and loan status; a distributor's own number is no referral code", async () => {
     const customerNo = fresh();
     const customer = request.agent(app);
     const visitId = randomUUID();
@@ -265,13 +267,91 @@ describe("Partner hierarchy", () => {
     expect((await customer.post("/api/v1/profile/manual").send({ ...details, referral: { mobile: mobiles.d1 } }).expect(422)).body.error.code).toBe("REFERRAL_NOT_FOUND");
     await customer.post("/api/v1/profile/manual").send({ ...details, referral: { agentId: ids.c1, visitId } }).expect(200);
 
-    for (const client of [signedIn.sd1, signedIn.d1]) {
-      expect((await list(client)).find((partner) => partner.id === ids.c1)).toMatchObject({ scans: 1, referrals: 1 });
-      const { recent } = (await client.get(`${NETWORK}/${ids.c1}/performance`).expect(200)).body;
-      expect(recent).toEqual([{ registeredAt: expect.any(String), initial: "N", mobileLast4: customerNo.slice(-4), qrLabel: "Default", source: "QR", status: "REGISTERED" }]);
+    const seen = { registeredAt: expect.any(String), initial: "N", name: "Neha ####", mobileLast4: customerNo.slice(-4), qrLabel: "Default", source: "QR" };
+    for (const [status, category] of [["REGISTERED", null], ["COMPLETED", "OTHER"]]) {
+      if (category) await customer.post("/api/v1/credit/report").send({ idempotencyKey: randomUUID() }).expect(200);
+      for (const client of [signedIn.sd1, signedIn.d1]) {
+        expect((await list(client)).find((partner) => partner.id === ids.c1)).toMatchObject({ scans: 1, referrals: 1 });
+        const { body } = await client.get(`${NETWORK}/${ids.c1}/performance`).expect(200);
+        expect(body.recent).toEqual([{ ...seen, status, category }]);
+        expect(JSON.stringify(body)).not.toMatch(new RegExp(`Kulkarni|${customerNo}`)); // the rest of the name and number stay on the server
+      }
+    }
+    // A name saved in capitals, all of it in the first-name field, or with no last name.
+    const { referredUserId: userId } = await production.referral.findFirstOrThrow({ where: { partnerId: ids.c1 }, select: { referredUserId: true } });
+    for (const [firstName, lastName, shown] of [[" NEHA  RAVI KULKARNI ", "", "Neha ####"], ["NEHA", " ", "Neha"]] as const) {
+      await production.userProfile.update({ where: { userId }, data: { firstName, lastName } });
+      expect((await signedIn.d1.get(`${NETWORK}/${ids.c1}/performance`).expect(200)).body.recent[0].name).toBe(shown);
     }
     expect((await list(signedIn.d2)).every((partner) => partner.referrals === 0)).toBe(true);
-    expect((await staff.get(`${ADMIN}/${ids.c1}/performance`).expect(200)).body.recent[0]).toHaveProperty("noReport");
+    // The Super Admin sees them in full.
+    await production.userProfile.update({ where: { userId }, data: { firstName: "NEHA  RAVI ", lastName: "Kulkarni" } });
+    expect((await staff.get(`${ADMIN}/${ids.c1}/performance`).expect(200)).body.recent).toEqual([{ ...seen, name: "NEHA RAVI Kulkarni", mobile: customerNo, status: "COMPLETED", category: "OTHER", noReport: null }]);
+  }, 60_000);
+
+  it("each level downloads a report of its own people only, masked as on the page", async () => {
+    const { referredUserId: userId } = await production.referral.findFirstOrThrow({ where: { partnerId: ids.c1 }, select: { referredUserId: true } });
+    await production.userProfile.update({ where: { userId }, data: { firstName: "NEHA", lastName: "Kulkarni" } });
+    await production.partnerCommission.create({ data: { partnerId: ids.c1, enquiries: 5, perEnquiry: 40, total: 2200, paid: 1000, pending: 1200 } });
+    const { mobile: customerNo } = await production.user.findUniqueOrThrow({ where: { id: userId }, select: { mobile: true } });
+    const spaced = `${customerNo!.slice(0, 5)} ${customerNo!.slice(5)}`;
+    const excel = async (client: Client, path: string) => {
+      const { body } = await client.get(`${path}?file=excel`).buffer(true).parse((res, done) => {
+        const parts: Buffer[] = [];
+        res.on("data", (part: Buffer) => parts.push(part)).on("end", () => done(null, Buffer.concat(parts)));
+      }).expect(200).expect("Content-Disposition", /relive-report\.xlsx/);
+      const tabs = Object.fromEntries((await readXlsxFile(body as Buffer)).map(({ sheet, data }) => [sheet, data]));
+      if (client !== staff) expect(JSON.stringify(tabs)).not.toMatch(new RegExp(`Kulkarni|${customerNo}|${spaced}`, "i"));
+      return tabs;
+    };
+    const column = (rows: unknown[][], title: string) => rows.slice(1).map((cells) => cells[rows[0]!.indexOf(title)]);
+    const partner = (rows: unknown[][], name: string) => Object.fromEntries(rows[0]!.map((title, i) => [title, rows.find((cells) => cells[0] === name)?.[i]]));
+    const namesIn = async (client: Client, base = NETWORK) => (await list(client, base)).map((one) => (one as Row & { name: string }).name).sort();
+    const figure = (rows: unknown[][], label: string) => rows.find((cells) => String(cells[0]).trim() === label)?.[1];
+
+    // Exactly the people on their page, each right under their manager.
+    const sd = await excel(signedIn.sd1, `${NETWORK}/report`);
+    expect(Object.keys(sd)).toEqual(["Summary", "Partners", "Customers", "Last 30 days"]);
+    const names = column(sd.Partners!, "Name");
+    expect([...names].sort()).toEqual(await namesIn(signedIn.sd1));
+    expect(names.indexOf("Partner c1")).toBeGreaterThan(names.indexOf("Partner d1"));
+    expect(names.indexOf("Partner c1")).toBeLessThan(names.indexOf("Partner d2"));
+    expect(partner(sd.Partners!, "Partner d1")).toMatchObject({ Type: "Distributor", "Works under": "Partner sd1", Registered: 1, "QR scans": 1, "Still to pay": null }); // their network's numbers
+    expect(partner(sd.Partners!, "Partner c1")).toMatchObject({ Type: "CSP", "Works under": "Partner d1", Registered: 1, Onboarded: 1, "Total commission": 2200, "Still to pay": 1200 });
+    expect([figure(sd.Summary!, "Registered (gave their PAN)"), figure(sd.Summary!, "Your commission"), figure(sd.Summary!, "Your network's commission")]).toEqual([1, "No figures yet", 2200]); // not counted twice
+    expect(sd.Customers![0]).toEqual(["Registered on", "Customer", "Mobile", "Loan status", "Progress", "Brought in by", "Distributor", "Came from"]);
+    expect(sd.Customers![1]!.slice(1)).toEqual(["Neha ####", expect.stringMatching(/^•••• \d{4}$/), "Other", "Onboarded", "Partner c1", "Partner d1", "Main QR code"]);
+    expect(sd["Last 30 days"]).toHaveLength(31);
+    const d = await excel(signedIn.d1, `${NETWORK}/report`);
+    expect([...column(d.Partners!, "Name")].sort()).toEqual(await namesIn(signedIn.d1));
+    expect(d.Customers![0]).not.toContain("Distributor");
+    expect((await excel(signedIn.d2, `${NETWORK}/report`)).Customers).toHaveLength(1); // the headings: c1's customer isn't theirs
+
+    // The Super Admin: everyone and everything, with full names and numbers, and why a customer has no report yet.
+    const all = await excel(staff, `${ADMIN}/report`);
+    expect([...column(all.Partners!, "Name")].sort()).toEqual(await namesIn(staff, ADMIN));
+    expect(all.Customers![0]).toEqual(expect.arrayContaining(["Super distributor", "Why no report yet"]));
+    expect(all.Customers!.find((cells) => cells[2] === spaced)).toEqual(expect.arrayContaining(["NEHA Kulkarni", "Partner c1", "Partner d1", "Partner sd1"]));
+
+    // A CSP: only the first letter, and loan status only as a total. Nobody gets another level's report.
+    const csp = await excel(signedIn.c1, "/api/v1/merchant/report");
+    expect(Object.keys(csp)).toEqual(["Summary", "Customers", "QR codes", "Last 30 days"]);
+    expect(csp.Customers).toEqual([["Registered on", "Customer", "Mobile", "Progress", "Came from"], [expect.any(Date), "N ####", expect.any(String), "Onboarded", "Main QR code"]]);
+    expect([figure(csp.Summary!, "Other"), figure(csp.Summary!, "Your commission"), figure(csp.Summary!, "Per enquiry")]).toEqual([1, 2200, 40]);
+    expect(JSON.stringify(csp)).not.toMatch(/Neha/i);
+    await signedIn.c1.get("/api/v1/merchant/report?file=partners").expect(400);
+    await signedIn.c1.get(`${NETWORK}/report?file=excel`).expect(403);
+    await signedIn.d1.get("/api/v1/merchant/report?file=excel").expect(403);
+    await signedIn.sd1.get(`${ADMIN}/report?file=excel`).expect(401);
+    await request(app).get(`${NETWORK}/report?file=excel`).expect(401);
+    await request(app).get(`${ADMIN}/report?file=excel`).expect(401);
+
+    // One list as CSV. Every download is recorded.
+    const csv = async (file: string) => (await signedIn.d1.get(`${NETWORK}/report?file=${file}`).expect(200).expect("Content-Type", /text\/csv/)).text.trim().split("\r\n");
+    expect((await csv("partners")).filter((line) => line.startsWith('"Partner c1","CSP","Partner d1",'))).toHaveLength(1);
+    expect((await csv("customers"))[1]).toContain('"Neha ####","•••• ');
+    const [last] = await audit.auditLog.findMany({ where: { eventType: "REPORT_DOWNLOADED" }, orderBy: { createdAt: "desc" }, take: 1 });
+    expect(last!.metadata).toEqual({ file: "customers", customers: 1, by: ids.d1 });
   }, 60_000);
 
   it("changing someone's level takes two steps, and keeps their history", async () => {

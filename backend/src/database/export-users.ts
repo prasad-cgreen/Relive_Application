@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { audit, production } from "./clients.js";
 import { decrypt } from "../lib/crypto.js";
+import { csvCell } from "../lib/spreadsheet.js";
 
 const IST = "Asia/Kolkata";
 const istDay = (date: Date) => date.toLocaleDateString("en-CA", { timeZone: IST }); // YYYY-MM-DD
@@ -21,11 +22,6 @@ const mobileOf = (sealed: string | null) => {
   } catch {
     return "(cannot decrypt)"; // DATA_ENCRYPTION_KEY differs from the one it was saved with
   }
-};
-// Quoted, and a leading = + - @ is neutralised so Excel never runs a typed-in value as a formula.
-const cell = (value: unknown) => {
-  const text = value == null ? "" : String(value);
-  return `"${(/^[=+\-@]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
 };
 
 const arg = process.argv[2]?.trim();
@@ -67,7 +63,7 @@ if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
   const stamp = new Date().toLocaleString("sv-SE", { timeZone: IST }).replace(" ", "_").replace(/:/g, "").slice(0, 15);
   const file = join(folder, `users_${day ?? "all"}_exported-${stamp}.csv`);
   // The BOM makes Excel read the file as UTF-8.
-  writeFileSync(file, `﻿${[header, ...rows].map((row) => row.map(cell).join(",")).join("\r\n")}\r\n`, "utf8");
+  writeFileSync(file, `﻿${[header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`, "utf8");
 
   await audit.auditLog.create({ data: { eventType: "USERS_EXPORTED", status: "SUCCESS", metadata: { users: users.length, day: day ?? "all" } } });
   console.log(`${users.length} user${users.length === 1 ? "" : "s"} exported to:\n${file}`);

@@ -73,7 +73,7 @@ export default function SuperAdminPage() {
       <Toaster position="top-center" richColors />
       <PartnerBoard
         viewer="ADMIN" base="/admin/agents" agents={agents} load={load} fail={fail} title="Partners"
-        intro="Super distributors, the distributors under them and their CSPs. A scan only counts as a referral once the person completes the PAN step."
+        intro="Everyone who brings customers to Relive. Each level looks after the next one."
       />
       {changingPassword && <ChangePasswordDialog fail={fail} onClose={() => setChangingPassword(false)} />}
     </Shell>

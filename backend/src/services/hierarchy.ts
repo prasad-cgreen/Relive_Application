@@ -163,6 +163,12 @@ export async function commissionsOf(partnerIds: string[]) {
 }
 export const commissionOf = async (partnerId: string) => (await commissionsOf([partnerId])).get(partnerId) ?? null;
 
+/** The other columns of every partner's sheet, by partner id, for the Super Admin only. */
+export async function allSheetDetails() {
+  const partners = await production.agent.findMany({ where: { detailsEncrypted: { not: null } }, select: { id: true, detailsEncrypted: true } });
+  return new Map(partners.map(({ id, detailsEncrypted }) => [id, readDetails(detailsEncrypted)]));
+}
+
 /** The other columns of a partner's sheet, for the Super Admin only. */
 export async function sheetDetails(id: string) {
   const partner = await production.agent.findUnique({ where: { id }, select: { detailsEncrypted: true } });

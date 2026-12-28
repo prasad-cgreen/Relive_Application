@@ -135,7 +135,12 @@ describe("Onboarding sheet", () => {
     const own = await (await signIn(csp)).get("/api/v1/merchant/session").expect(200);
     const list = await distributor.get("/api/v1/merchant/network").expect(200);
     expect(seen.body.details).toBeUndefined();
-    for (const response of [seen, own, list]) expect(response.text).not.toMatch(/ABCDE1234F|detailsEncrypted|Sharma Stores/);
+    const theirs = await distributor.get("/api/v1/merchant/network/report?file=partners").expect(200);
+    for (const response of [seen, own, list, theirs]) expect(response.text).not.toMatch(/ABCDE1234F|detailsEncrypted|Sharma Stores/);
+    // The Super Admin's report has them, in the column of that heading.
+    const [headings, ...partners] = (await staff.get(`${ADMIN}/report?file=partners`).expect(200)).text.trim().split("\r\n").map((line) => line.slice(1, -1).split('","'));
+    expect(headings!.filter((title) => /^firm name$/i.test(title))).toHaveLength(1);
+    expect(partners.some((cells) => cells.includes("Sharma Stores"))).toBe(true);
   }, 60_000);
 
   it("commission is seen by the partner, everyone above them and the Super Admin, and nobody else", async () => {

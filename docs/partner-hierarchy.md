@@ -22,16 +22,43 @@ On screen a merchant is called a **CSP**. In the code and database it is still `
 | Add partners (one, or a sheet) | Any level | Distributors, and CSPs under one of their distributors | CSPs under themselves |
 | Add a number that is already registered | Updates that partner | Refused | Refused |
 | See scans, referrals and onboarded customers | Everyone | Their network | Their network |
-| See customers | Masked, with loan status or why there is no report, and scan locations | Masked | Masked |
+| See customers | Full name, full mobile number and loan status; also why there is no report, and scan locations | First name, last 4 digits and loan status | First name, last 4 digits and loan status |
 | Show QR codes, set a CSP's pamphlet number | Yes | Their network | Their network |
 | Switch off and on | Yes | Their network, but can't undo a switch-off by Relive | Their network, but can't undo a switch-off from above |
 | Move under someone else, delete | Yes | No | No |
 
+- The Super Admin sees customers in full, on the page and in the report (decided 28 December 2026). For distributors, names show as "Neha ####" with the last 4 digits; the rest never leaves the server. A CSP still sees the first letter and last 4 digits, and loan status as totals only.
 - A super distributor's or distributor's numbers are the totals of everyone under them. They have no QR code, and their mobile number is not a referral code.
 - Switching off a distributor signs them out. The CSPs under them keep working.
 - Someone with partners under them can't be deleted until those are moved or deleted.
 - To change someone's level, delete them, then add the number again at the new level. Their history stays.
 - Moving a CSP or distributor moves all their numbers, past ones too, to the new network.
+
+## The dashboard, top to bottom
+
+Made simpler on 28 December 2026, for a Super Admin who sees it for the first time.
+
+1. **Who manages whom:** how many super distributors, distributors and CSPs there are. A click shows them in the list.
+2. **Four numbers since the start:** QR scans, Registered (signed up and gave their PAN), Onboarded (their credit report is ready), and Commission (paid and still to pay, from the sheet).
+3. **The last 30 days** as a chart, and the CSPs who bring in most. A distributor sees their own commission there.
+4. **The list,** with everyone right under the person they work under. "View team" opens a distributor's page, "QR code" a CSP's code.
+
+Words on screen: "switched off" is `active = false`, and "deleted" with past numbers kept is `archived_at`.
+
+## The report
+
+Added 28 December 2026. Every level has **Download report** at the top of their dashboard:
+
+| Choice | What is in it |
+|---|---|
+| Excel: full report | Tabs: Summary, Partners, Customers, Last 30 days. A CSP has QR codes instead of Partners |
+| CSV: partners | The Partners tab. Not for a CSP |
+| CSV: customers | The Customers tab: all of them, not only the latest 50 as on the page |
+
+- It shows nothing the person can't see on their pages. The Super Admin: everyone, with customers' full names and numbers, and the sheet's other columns. Distributors: only the people under them, names as "Neha ####", the last 4 digits of the number. A CSP gets the first letter only, and loan status as totals.
+- In the Partners tab a distributor's numbers include everyone under them, as on the page, so adding up that column counts people twice. The Summary has the right totals.
+- Every download is recorded in the audit log (`REPORT_DOWNLOADED`: who, which file, how many customers).
+- Code: `backend/src/services/report.ts` (what is in it), `backend/src/lib/spreadsheet.ts` (writes the files), `frontend/components/download-report.tsx`.
 
 ## The onboarding sheet
 

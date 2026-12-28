@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 process.env.DATABASE_URL ??= "postgresql://test@localhost/test";
 process.env.DATABASE_URL_UNPOOLED ??= "postgresql://test@localhost/test";
 process.env.GEOCODE_ENABLED = "true";
-const { cityAndState, placeName } = await import("./geocode.js");
+const { cityAndState, placeName, scansByCity } = await import("./geocode.js");
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -18,6 +18,18 @@ describe("place names", () => {
     expect(cityAndState({ state: "Goa" })).toBe("Goa");
     expect(cityAndState({})).toBeNull();
     expect(cityAndState(undefined)).toBeNull();
+  });
+
+  it("adds up the scans of one city, and counts the unnamed and left-out ones as other", () => {
+    const spots = [
+      { lat: 25.42, lng: 86.13, scans: 4, name: "Begusarai, Bihar" }, { lat: 19.11, lng: 73.02, scans: 3, name: "Navi Mumbai, Maharashtra" },
+      { lat: 19.26, lng: 73.39, scans: 2, name: null }, { lat: 19.03, lng: 73.03, scans: 2, name: "Navi Mumbai, Maharashtra" },
+    ];
+    expect(scansByCity(spots, 14)).toEqual({
+      places: [{ name: "Navi Mumbai, Maharashtra", lat: 19.11, lng: 73.02, scans: 5 }, { name: "Begusarai, Bihar", lat: 25.42, lng: 86.13, scans: 4 }], other: 5,
+    });
+    expect(scansByCity(spots.map((spot) => ({ ...spot, name: null })), 11)).toEqual({ places: [], other: 11 });
+    expect(scansByCity([], 0)).toEqual({ places: [], other: 0 });
   });
 
   it("looks a spot up once, to about 1 km, and asks again after a failure", async () => {

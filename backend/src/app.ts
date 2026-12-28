@@ -19,10 +19,12 @@ import {
 } from "./middleware/auth.js";
 import { decrypt, encrypt, hashMobile, hashOtp, hashPan, hashToken, newToken, samePassword, secureEqual } from "./lib/crypto.js";
 import { HttpError, ProviderError, SUPPORT_PHONE } from "./lib/errors.js";
+import { toCsv, toXlsx } from "./lib/spreadsheet.js";
 import { stepForStage, trackJourney, writeAudit } from "./services/audit.js";
 import { maskPanPhone, panPhoneMatches, providers, type BureauInput, type MockScenario } from "./services/providers.js";
 import { getWorkflow, lastReportRefusal } from "./services/workflow.js";
-import { placeName } from "./services/geocode.js";
+import { placeName, scansByCity } from "./services/geocode.js";
+import { cspReport, networkReport, type Report } from "./services/report.js";
 import { commissionOf, importPartners, movePartner, networkOf, placeUnder, savePartner, setPartnerActive, sheetDetails } from "./services/hierarchy.js";
 import {
   activeReferrer, agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, networkDays, partnerActivity, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
@@ -954,6 +956,18 @@ partners.get("/overview", async (req, res) => {
   res.json({ days, commission });
 });
 
+// The report everyone downloads from their dashboard: Excel with everything, or one table as CSV (services/report.ts).
+const reportLimiter = perIp(10 * 60_000, 30);
+async function sendReport(req: Request, res: Response, file: "excel" | "partners" | "customers", report: Report, by: string) {
+  const body = file === "excel" ? toXlsx(report.tables) : toCsv(report[file]!);
+  await writeAudit({ eventType: "REPORT_DOWNLOADED", status: "SUCCESS", requestId: req.requestId, metadata: { file, customers: file === "partners" ? 0 : report.customers.rows.length, by } });
+  res.attachment(file === "excel" ? "relive-report.xlsx" : `relive-${file}.csv`).send(body);
+}
+partners.get("/report", reportLimiter, async (req, res) => {
+  const { file } = z.object({ file: z.enum(["excel", "partners", "customers"]) }).parse(req.query);
+  await sendReport(req, res, file, await networkReport(req.manager!), changedBy(req).by);
+});
+
 // Adds a partner. For the Super Admin an existing number is updated instead (and brought back if it was archived).
 partners.post("/", limitAdding, async (req, res) => {
   const { parentId, ...partner } = agentSchema.parse(req.body);
@@ -1034,23 +1048,23 @@ partners.get("/:id/qr", async (req, res) => {
   res.json({ link: referralLink(site, agent.id, qr), image: await agentQr(site, agent.id, qr), contact: agent.publicPhone });
 });
 
-// One partner's numbers: totals, each QR code, their latest customers (masked), as the CSP sees them, activity by day and
-// their commission: whoever is above them sees it. The Super Admin also gets each customer's loan category or why they
-// have no report, where scans happen, and the other details of the uploaded sheet.
+// One partner's numbers: totals, each QR code, activity by day, their commission and their latest customers (first name,
+// last 4 digits, loan category): whoever is above them sees it. The Super Admin also gets why a customer has no report,
+// where scans happen, and the other details of the uploaded sheet.
 partners.get("/:id/performance", async (req, res) => {
   const { id } = req.params;
   const staff = !req.manager;
   const { kind } = await production.agent.findUniqueOrThrow({ where: { id }, select: { kind: true } });
   const [performance, areas, activity, commission, details] = await Promise.all([
-    partnerPerformance(id, staff), staff ? scanAreas(id) : undefined, partnerActivity(id, kind), commissionOf(id), staff ? sheetDetails(id) : undefined,
+    partnerPerformance(id, staff ? "STAFF" : "MANAGER"), staff ? scanAreas(id) : undefined, partnerActivity(id, kind), commissionOf(id), staff ? sheetDetails(id) : undefined,
   ]);
   res.json({ ...performance, areas, activity, commission, details });
 });
 
-// City and state of the places in `areas` above. On its own, as new ones take about a second each (services/geocode.ts).
+// The `areas` above as scans per city. On its own, as a new area takes about a second to name (services/geocode.ts).
 partners.get("/:id/places", superAdminOnly, async (req, res) => {
-  const { top } = await scanAreas(req.params.id);
-  res.json({ places: await Promise.all(top.map(async ({ lat, lng }) => ({ lat, lng, name: await placeName(lat, lng) }))) });
+  const { top, located } = await scanAreas(req.params.id);
+  res.json(scansByCity(await Promise.all(top.map(async (spot) => ({ ...spot, name: await placeName(spot.lat, spot.lng) }))), located));
 });
 
 app.use("/api/v1/admin/agents", requireAdmin, partners);
@@ -1188,6 +1202,11 @@ app.get("/api/v1/merchant/performance", requireMerchant, async (req, res) => {
   const id = req.partnerId!;
   const [performance, activity, commission] = await Promise.all([partnerPerformance(id), partnerActivity(id, "MERCHANT"), commissionOf(id)]);
   res.json({ ...performance, activity, commission });
+});
+
+app.get("/api/v1/merchant/report", requireMerchant, reportLimiter, async (req, res) => {
+  const { file } = z.object({ file: z.enum(["excel", "customers"]) }).parse(req.query);
+  await sendReport(req, res, file, await cspReport(req.partnerId!), req.partnerId!);
 });
 
 app.post("/api/v1/merchant/pamphlets", requireMerchant, sensitiveLimiter, async (req, res) => {

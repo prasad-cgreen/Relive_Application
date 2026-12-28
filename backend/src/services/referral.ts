@@ -116,12 +116,15 @@ export type NoReportReason =
   | "NOT_REQUESTED" // no bureau was ever asked
   | "UNKNOWN"; // a report came and wasn't saved, without a code (from before refusals were recorded)
 
-/** Staff only: a partner's registered customers without a report, by referral id. */
-async function noReportReasons(partnerId: string) {
+/** These partners, in a query. null: every partner. */
+const ofPartners = (partnerIds: string[] | null) => (partnerIds ? Prisma.sql`= ANY(${partnerIds}::uuid[])` : Prisma.sql`IS NOT NULL`);
+
+/** Staff only: these partners' registered customers without a report, by referral id. */
+export async function noReportReasons(partnerIds: string[] | null) {
   const rows = await production.$queryRaw<{ referral_id: string; reason: NoReportReason; last_tried_at: Date | null }[]>`
     WITH pending AS (
       SELECT r.id, r.referred_user_id AS user_id FROM referrals r
-      WHERE r.partner_id = ${partnerId}::uuid AND NOT EXISTS (SELECT 1 FROM credit_reports cr WHERE cr.user_id = r.referred_user_id)
+      WHERE r.partner_id ${ofPartners(partnerIds)} AND NOT EXISTS (SELECT 1 FROM credit_reports cr WHERE cr.user_id = r.referred_user_id)
     ), calls AS (
       SELECT t.user_id, t.operation, t.status::text AS status, t.error_code, t.created_at, t.idempotency_key,
              first_value(t.idempotency_key) OVER (PARTITION BY t.user_id ORDER BY t.created_at DESC) AS last_key
@@ -139,15 +142,52 @@ async function noReportReasons(partnerId: string) {
 }
 
 /**
+ * Who is looking at customers. PARTNER: a CSP at their own; MANAGER: a distributor above the CSP; STAFF: the Super Admin,
+ * who sees everything (decided 28 Dec 2026).
+ */
+export type Viewer = "PARTNER" | "MANAGER" | "STAFF";
+
+/**
+ * The customers credited to these partners, newest first. PARTNER: first letter of the name and last 4 digits of the
+ * mobile. MANAGER: also the first name, with "####" for the rest. STAFF: the full name and mobile. The loan category is in
+ * every row: a CSP must only ever get it as totals.
+ */
+export async function customersOf(partnerIds: string[] | null, viewer: Viewer, limit?: number) {
+  // For anyone but STAFF the number and the rest of the name stay in the database: only whether there is more comes out.
+  const names = viewer === "PARTNER" ? Prisma.empty : viewer === "STAFF" ? Prisma.sql`,
+           regexp_replace(btrim(concat_ws(' ', p.first_name, p.last_name)), '[[:space:]]+', ' ', 'g') AS full_name, u.mobile` : Prisma.sql`,
+           (regexp_split_to_array(btrim(p.first_name), '[[:space:]]+'))[1] AS first_name,
+           btrim(p.first_name) ~ '[[:space:]]' OR btrim(p.last_name) <> '' AS more_name`;
+  const rows = await production.$queryRaw<{
+    partner_id: string; referral_id: string; pan_completed_at: Date; customer_initial: string | null; customer_mobile_last4: string; qr_label: string | null; source: string; referral_status: string;
+    category: LoanCategory | null; first_name?: string | null; more_name?: boolean | null; full_name?: string; mobile?: string | null;
+  }[]>`
+    SELECT m.partner_id::text AS partner_id, m.referral_id::text AS referral_id, m.pan_completed_at, m.customer_initial, m.customer_mobile_last4, m.qr_label, m.source::text, m.referral_status, c.category${names}
+    FROM partner_referrals_masked m
+    JOIN referrals r ON r.id = m.referral_id
+    JOIN users u ON u.id = r.referred_user_id
+    LEFT JOIN user_profiles p ON p.user_id = r.referred_user_id
+    LEFT JOIN LATERAL (
+      SELECT cr.loan_category::text AS category FROM credit_reports cr WHERE cr.user_id = r.referred_user_id ORDER BY cr.retrieved_at DESC LIMIT 1
+    ) c ON true
+    WHERE m.partner_id ${ofPartners(partnerIds)}
+    ORDER BY m.pan_completed_at DESC ${limit ? Prisma.sql`LIMIT ${limit}` : Prisma.empty}`;
+  return rows.map(({ first_name: first, more_name: more, full_name: full, mobile = null, ...row }) => ({
+    ...row, mobile, name: viewer === "STAFF" ? full || null : viewer === "MANAGER" ? maskedName(first, more) : null,
+  }));
+}
+
+/**
  * One partner's numbers: totals, each QR code, and the latest 50 customers credited to them, masked (first letter of the
- * name, last 4 digits of the mobile). Reads only scan counts and the masked view: what a merchant may see of their own.
+ * name, last 4 digits of the mobile): what a CSP may see of their own. Their distributors (MANAGER) also get the first name,
+ * with "####" for the rest, and each customer's loan category; the Super Admin (STAFF) the full name and mobile.
  * Signed in (mobileVerified) counts new customers only: people who weren't registered with Relive when they signed in
  * on one of this partner's scans. Customers who were (returningCustomers) are counted apart; they are never credited
  * (firstTouch), so they never show up in registrations either.
- * Onboarded customers are also counted by loan category (their latest credit report: services/bureau.ts); `staff` adds
- * each customer's category to the list, or why they have no report yet. Merchants get the counts only, never either.
+ * Onboarded customers are also counted by loan category (their latest credit report: services/bureau.ts); a CSP gets the
+ * counts only, never which customer is which. STAFF also gets why someone has no report yet.
  */
-export async function partnerPerformance(partnerId: string, staff = false) {
+export async function partnerPerformance(partnerId: string, viewer: Viewer = "PARTNER") {
   const [[totals], qrCodes, recent, categories, noReport] = await Promise.all([
     production.$queryRaw<{ scans: number; unique_scans: number; mobile_verified: number; returning_customers: number; registrations: number; via_qr: number; onboarded: number }[]>`
       WITH signed_in AS (
@@ -177,18 +217,7 @@ export async function partnerPerformance(partnerId: string, staff = false) {
       FROM qr_codes q LEFT JOIN v ON v.qr_code_id = q.id LEFT JOIN r ON r.qr_code_id = q.id
       WHERE q.partner_id = ${partnerId}::uuid AND q.archived_at IS NULL
       ORDER BY q.is_default DESC, q.created_at`,
-    production.$queryRaw<{
-      referral_id: string; pan_completed_at: Date; customer_initial: string | null; customer_mobile_last4: string; qr_label: string | null; source: string; referral_status: string;
-      category: LoanCategory | null;
-    }[]>`
-      SELECT m.referral_id::text AS referral_id, m.pan_completed_at, m.customer_initial, m.customer_mobile_last4, m.qr_label, m.source::text, m.referral_status, c.category
-      FROM partner_referrals_masked m
-      JOIN referrals r ON r.id = m.referral_id
-      LEFT JOIN LATERAL (
-        SELECT cr.loan_category::text AS category FROM credit_reports cr WHERE cr.user_id = r.referred_user_id ORDER BY cr.retrieved_at DESC LIMIT 1
-      ) c ON true
-      WHERE m.partner_id = ${partnerId}::uuid
-      ORDER BY m.pan_completed_at DESC LIMIT 50`,
+    customersOf([partnerId], viewer, 50),
     // Onboarded = has a credit report (as in partner_referrals_masked); the latest one decides.
     production.$queryRaw<{ category: LoanCategory | null; customers: number }[]>`
       SELECT c.category, count(*)::int AS customers
@@ -198,7 +227,7 @@ export async function partnerPerformance(partnerId: string, staff = false) {
       ) c ON true
       WHERE r.partner_id = ${partnerId}::uuid
       GROUP BY c.category`,
-    staff ? noReportReasons(partnerId) : undefined,
+    viewer === "STAFF" ? noReportReasons([partnerId]) : undefined,
   ]);
   const onboardedAs = (category: LoanCategory | null) => categories.find((row) => row.category === category)?.customers ?? 0;
   return {
@@ -215,10 +244,15 @@ export async function partnerPerformance(partnerId: string, staff = false) {
     recent: recent.map((r) => ({
       registeredAt: r.pan_completed_at.toISOString(), initial: r.customer_initial ?? "", mobileLast4: r.customer_mobile_last4,
       qrLabel: r.qr_label, source: r.source, status: r.referral_status,
-      ...(staff && { category: r.category, noReport: noReport?.get(r.referral_id) ?? null }),
+      ...(viewer !== "PARTNER" && { name: r.name, category: r.category }),
+      ...(viewer === "STAFF" && { mobile: r.mobile, noReport: noReport?.get(r.referral_id) ?? null }),
     })),
   };
 }
+
+/** "Neha ####": always four, so not even the length of the rest shows. Null: no name saved. */
+const maskedName = (first?: string | null, more?: boolean | null) =>
+  (first ? `${first[0]!.toUpperCase()}${first.slice(1).toLowerCase()}${more ? " ####" : ""}` : null);
 
 /** A merchant's new QR pamphlet. Labels are unique per partner among undeleted ones, ignoring case (the database checks). */
 export async function createPamphlet(partnerId: string, label: string) {
@@ -289,12 +323,12 @@ export async function setVisitLocation(visitId: string, lat: number, lng: number
   await production.referralVisit.updateMany({ where: { id: visitId, scanLat: null }, data: { scanLat: round(lat), scanLng: round(lng) } });
 }
 
-/** Staff only: where a partner's QR codes were scanned, as scans per ~100 m area (the top 10), and how many scans had one. */
+/** Staff only: where a partner's QR codes were scanned, as scans per ~1 km area (the top 10), and how many scans had a location. */
 export async function scanAreas(partnerId: string) {
   const rows = await production.$queryRaw<{ lat: number; lng: number; scans: number; located: number }[]>`
-    SELECT scan_lat AS lat, scan_lng AS lng, count(*)::int AS scans, (sum(count(*)) OVER ())::int AS located
+    SELECT round(scan_lat::numeric, 2)::float8 AS lat, round(scan_lng::numeric, 2)::float8 AS lng, count(*)::int AS scans, (sum(count(*)) OVER ())::int AS located
     FROM referral_visits WHERE partner_id = ${partnerId}::uuid AND scan_lat IS NOT NULL
-    GROUP BY scan_lat, scan_lng ORDER BY scans DESC, lat, lng LIMIT 10`;
+    GROUP BY 1, 2 ORDER BY scans DESC, lat, lng LIMIT 10`;
   return { located: rows[0]?.located ?? 0, top: rows.map(({ lat, lng, scans }) => ({ lat, lng, scans })) };
 }
 

@@ -1,8 +1,9 @@
 "use client";
 
 // The dashboard of whoever manages partners: the Super Admin (app/admin/agents, every partner) and super distributors and
-// distributors (app/network, the partners under them). An overview of everyone's numbers and commission, then the list:
+// distributors (app/network, the partners under them). Who manages whom, everyone's numbers and commission, then the list:
 // add partners one by one or from a sheet, share QR codes, switch them off, and (Super Admin only) move or delete.
+// Kept plain on purpose (28 Dec 2026): it is for people who see it for the first time, so every number says what it counts.
 // The server decides who is in the list and what is allowed; `viewer` only decides which buttons show.
 // Clicking a partner opens their own page (partner-detail.tsx) at ?partner=<id>: a query, not a path, because the admin
 // address serves the Super Admin's page at "/" (proxy.ts). A distributor's page is the same overview, of their network.
@@ -10,27 +11,28 @@
 
 import { isManager, LEVEL_KINDS, MANAGED_KINDS, PARENT_KIND, refersCustomers, type LevelKind } from "@relive/shared";
 import {
-  ArrowDownWideNarrow, ArrowRightLeft, BadgeCheck, BarChart3, FileCheck2, Link2, Loader2, MoreHorizontal, Phone, Plus, QrCode, ScanLine, Search, ShieldCheck, Trash2,
+  ArrowDownWideNarrow, ArrowRightLeft, BadgeCheck, BarChart3, ChevronRight, CornerDownRight, FileCheck2, IndianRupee, Link2, Loader2, MoreHorizontal, Phone, Plus, QrCode, ScanLine, Search, ShieldCheck, Trash2,
   Upload, UserCheck, Users, UserX, X,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import {
-  AddAgentsDialog, ContactDialog, DeactivateDialog, DeleteDialog, formatMobile, KIND_LABEL, kindNoun, MoveDialog, plural, QrDialog, rupees, ui, type Agent, type AgentQr,
+  AddAgentsDialog, ContactDialog, DeactivateDialog, DeleteDialog, formatMobile, KIND_LABEL, kindNoun, LEVEL_DOES, MoveDialog, plural, QrDialog, rupees, ui, type Agent, type AgentQr,
   type Fail, type Kind, type Viewer,
 } from "./agent-admin-dialogs";
 import {
-  ActivityCard, addCommissions, CARD, Choice, CommissionCard, Content, day, Funnel, Hero, initials, Kpi, Kpis, LEVEL_LOOK, num, onDark, PaidBar, pct, REGISTERED, Row,
-  Section, share, visitorsHint, type CommissionFigures, type Day,
+  ActivityCard, addCommissions, CARD, Choice, CommissionCard, Content, day, Hero, initials, Kpis, LEVEL_LOOK, num, onDark, PaidBar, REGISTERED, Row, Section, share,
+  type CommissionFigures, type Day,
 } from "./dashboard-ui";
+import { DownloadReport } from "./download-report";
 import { PartnerDetail, Status, THEIR_COMMISSION } from "./partner-detail";
 import type { PerformanceQr } from "./partner-performance";
 
 type Filter = "all" | "active" | "inactive" | "archived";
 type KindFilter = "all" | LevelKind;
-type Sort = "referrals" | "scans" | "commission" | "pending" | "newest" | "name";
+type Sort = "team" | "referrals" | "scans" | "commission" | "pending" | "newest" | "name";
 
 /** A partner with their whole network's numbers added to their own, and how many (not archived) work under them. Commission stays their own. */
 type Partner = Agent & { team: number; distributors: number; csps: number };
@@ -66,6 +68,7 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
   const [qr, setQr] = useState<AgentQr | null>(null);
   const [openId, setOpenId] = useState(""); // the partner whose page is open; "" = the list
   const listScroll = useRef(0);
+  const listTop = useRef<HTMLElement>(null);
   const [deactivating, setDeactivating] = useState<Partner | null>(null);
   const [deleting, setDeleting] = useState<Partner | null>(null);
   const [moving, setMoving] = useState<Partner | null>(null);
@@ -118,7 +121,7 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
       await api.post(`${base}/${agent.id}/active`, { active });
       await load(); // before the dialog closes, so the row never shows the old status
       setDeactivating(null);
-      toast.success(active ? `${agent.name} is active again` : `${agent.name} deactivated`);
+      toast.success(active ? `${agent.name} is switched on again` : `${agent.name} is switched off`);
     } catch (error) { toast.error(fail(error)); }
   };
 
@@ -128,7 +131,7 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
       const archived = (await load()).some((item) => item.id === agent.id); // a partner with history is kept, archived
       setDeleting(null);
       if (!archived && openId === agent.id) closePartner();
-      toast.success(archived ? `${agent.name} archived. Their numbers stay under Archived.` : `${agent.name} deleted`);
+      toast.success(archived ? `${agent.name} deleted. Their past numbers stay under Deleted.` : `${agent.name} deleted`);
     } catch (error) { toast.error(fail(error)); }
   };
 
@@ -181,9 +184,13 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
       onContact={setContactFor} onMove={setMoving} onDeactivate={setDeactivating} onReactivate={(a) => void setActive(a, true)} onDelete={setDeleting}
     />
   );
-  const list = (rows: Partner[], rowNoun: string, empty: React.ReactNode, onClear?: () => void) => (
-    <PartnerList rows={rows} noun={rowNoun} empty={empty} above={above} hideAbove={openId} actions={actions} onOpen={openPartner} onClear={onClear} />
+  const list = (rows: Partner[], rowNoun: string, empty: React.ReactNode, more: { teams?: boolean; onClear?: () => void } = {}) => (
+    <PartnerList rows={rows} noun={rowNoun} empty={empty} above={above} hideAbove={openId} actions={actions} onOpen={openPartner} {...more} />
   );
+  const showLevel = (kind: LevelKind) => {
+    setKindFilter(kind);
+    listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   // A distributor's own page: their network, then the partners right under them.
   const teamOf = (manager: Partner, days: Day[], commission: CommissionFigures | null) => {
@@ -196,7 +203,7 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
         <Overview people={networkOf(manager)} days={days} onOpen={openPartner} own={<CommissionCard {...THEIR_COMMISSION} commission={commission} />} networkTitle="Their network's commission" />
         <section className={CARD} aria-label={`${KIND_LABEL[kind]}s under ${manager.name}`}>
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-5">
-            <h2 className="font-semibold tracking-tight">{KIND_LABEL[kind]}s under {manager.name}</h2>
+            <h2 className="font-semibold tracking-tight">{KIND_LABEL[kind]}s under {manager.name} <Count value={team.length} /></h2>
             {manager.status !== "ARCHIVED" && (
               <div className="flex gap-2">
                 <button type="button" onClick={() => setAdding({ tab: "csv", start })} className={ui.secondary}><Upload className="size-4" aria-hidden="true" /> Upload sheet</button>
@@ -225,11 +232,14 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
             title={title} below={<p className="mt-1.5 max-w-2xl text-sm text-white/65">{intro}</p>}
             actions={(
               <>
+                <DownloadReport path={`${base}/report`} fail={fail} />
                 <button type="button" onClick={() => add("csv")} className={onDark.secondary}><Upload className="size-4" aria-hidden="true" /> Upload sheet</button>
-                <button type="button" onClick={() => add("one")} className={onDark.primary}><Plus className="size-4" aria-hidden="true" /> Add</button>
+                <button type="button" onClick={() => add("one")} className={onDark.primary}><Plus className="size-4" aria-hidden="true" /> Add {kinds.length > 1 ? "partner" : kindNoun(kinds[0]!)}</button>
               </>
             )}
-          />
+          >
+            {kinds.length > 1 && <Levels kinds={kinds} agents={agents} onPick={showLevel} />}
+          </Hero>
           <Content>
             <Overview
               people={partners} days={overview?.days} onOpen={openPartner}
@@ -243,9 +253,9 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
               onUpload={viewer === "ADMIN" ? () => add("csv") : undefined}
             />
 
-            <section className={CARD} aria-label="Partner list">
+            <section ref={listTop} className={`${CARD} scroll-mt-20`} aria-label="Partner list">
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-5">
-                <h2 className="font-semibold tracking-tight">{kinds.length > 1 ? "All partners" : `Your ${kindNoun(kinds[0]!)}s`}</h2>
+                <h2 className="font-semibold tracking-tight">{kinds.length > 1 ? "All partners" : <>Your {kindNoun(kinds[0]!)}s <Count value={agents.length} /></>}</h2>
                 {kinds.length > 1 && (
                   <Choice
                     label="Show which level" value={kindFilter} onChange={setKindFilter}
@@ -261,12 +271,12 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
                   <h3 className="mt-4 text-lg font-semibold">No {noun}s yet</h3>
                   <p className={`mt-1 max-w-sm text-sm ${ui.muted}`}>Add your first {noun}, or upload a sheet to add many at once.</p>
                 </div>
-              ), kindFilter === "all" ? undefined : () => setKindFilter("all"))}
+              ), { teams: kinds.length > 1 && kindFilter === "all", onClear: kindFilter === "all" ? undefined : () => setKindFilter("all") })}
             </section>
 
             <p className={`flex items-start gap-2 text-xs ${ui.muted}`}>
               <ShieldCheck className="mt-px size-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
-              Sign-ins and every change on this page are recorded. Deactivated and archived partners keep their past scans and referrals.
+              Every change on this page is recorded. Partners you switch off or delete keep their past numbers.
             </p>
           </Content>
         </>
@@ -296,58 +306,85 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro }:
 
 // ─── The overview ────────────────────────────────────────────────────────────
 
+const Count = ({ value }: { value: number }) => <span className={`ml-1 font-normal tabular-nums ${ui.muted}`}>{num(value)}</span>;
+
+/** Who manages whom, and how many of each there are. A click shows them in the list. */
+function Levels({ kinds, agents, onPick }: { kinds: readonly LevelKind[]; agents: Agent[]; onPick: (kind: LevelKind) => void }) {
+  const count = (kind: Kind) => agents.filter((agent) => agent.kind === kind && agent.status !== "ARCHIVED").length;
+  return (
+    <div className="mt-7">
+      <ol aria-label="Who manages whom" className="flex flex-col gap-1.5 sm:flex-row sm:gap-2">
+        {kinds.map((kind, index) => (
+          <Fragment key={kind}>
+            {index > 0 && <li className="grid shrink-0 place-items-center text-white/40" aria-hidden="true"><ChevronRight className="size-5 max-sm:rotate-90" /></li>}
+            <li className="sm:flex-1">
+              <button
+                type="button" onClick={() => onPick(kind)}
+                className="flex h-full w-full items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-left transition hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20"
+              >
+                <span className="text-3xl font-semibold tabular-nums">{num(count(kind))}</span>
+                <span className="min-w-0"><span className="block text-sm font-semibold">{KIND_LABEL[kind]}{count(kind) === 1 ? "" : "s"}</span><span className="block text-xs text-white/65">{LEVEL_DOES[kind]}</span></span>
+              </button>
+            </li>
+          </Fragment>
+        ))}
+      </ol>
+      {count("AGENT") > 0 && <p className="mt-2.5 text-xs text-white/65">Plus {plural(count("AGENT"), "company agent")} from before these levels. Their QR codes still work and count in the numbers below.</p>}
+    </div>
+  );
+}
+
+/** One number and, in a sentence, what it counts. */
+function Figure({ icon: Icon, label, value, children }: { icon: React.ComponentType<{ className?: string }>; label: string; value: string; children: React.ReactNode }) {
+  return (
+    <div className={`${CARD} min-w-0 p-4 sm:p-5`}>
+      <dt className="flex items-center gap-2.5 text-sm font-semibold">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700"><Icon className="size-4" /></span> {label}
+      </dt>
+      <dd className="mt-3 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">{value}</dd>
+      <dd className={`mt-1.5 text-[13px] leading-snug ${ui.muted}`}>{children}</dd>
+    </div>
+  );
+}
+
 /**
  * A network at a glance. `people`: everyone in it, with networks added up; only their own numbers are summed here, through
  * the partners who bring in customers. Archived partners count in the numbers. `own`: the commission card of the
- * distributor whose network it is; without one, the network's takes its place.
+ * distributor whose network it is; without one, the CSPs who bring in most take its place.
  */
 function Overview({ people, days, own, networkTitle, onUpload, onOpen }: {
   people: Partner[]; days: Day[] | undefined; own?: React.ReactNode; networkTitle: string; onUpload?: () => void; onOpen: (agent: Agent) => void;
 }) {
   const totals = addUp(people.filter((agent) => refersCustomers(agent.kind)));
-  const current = people.filter((agent) => agent.status !== "ARCHIVED");
-  const active = current.filter((agent) => agent.active).length;
-  const typed = totals.referrals - totals.viaQr;
-  const levels = LEVEL_KINDS.map((kind) => ({ kind, count: current.filter((agent) => agent.kind === kind).length })).filter(({ count }) => count > 0);
-  const network = (
-    <CommissionCard
-      title={networkTitle} hint={(uploaded) => `Everyone added up. Latest sheet: ${uploaded}`} commission={addCommissions(people.map((agent) => agent.commission))}
-      empty={onUpload ? "Upload your sheet to see what is earned, paid and pending." : "Relive adds their enquiries, settlements and payments here."}
-      action={onUpload && <button type="button" onClick={onUpload} className={ui.secondary}><Upload className="size-4" aria-hidden="true" /> Upload sheet</button>}
-    />
-  );
+  const commission = addCommissions(people.map((agent) => agent.commission));
   return (
     <>
       <Kpis label="Totals">
-        <Kpi
-          icon={Users} label={levels.length === 1 ? `Active ${kindNoun(levels[0]!.kind)}s` : "Active partners"} value={active} of={{ part: active, whole: current.length, words: "of everyone added" }}
-          hint={levels.map(({ kind, count }) => plural(count, kindNoun(kind))).join(" · ") || "None added yet"}
-        />
-        <Kpi icon={ScanLine} label="QR scans" value={totals.scans} of={{ part: totals.uniqueScans, whole: totals.scans, words: "new visitors" }} hint={visitorsHint(totals.uniqueScans)} trend={days?.map((item) => item.scans)} />
-        <Kpi
-          icon={FileCheck2} label="Users referred" value={totals.referrals} trend={days?.map((item) => item.registrations)}
-          of={{ part: totals.viaQr, whole: totals.uniqueScans, words: "of visitors" }} hint={typed > 0 ? `${num(totals.viaQr)} via QR, ${num(typed)} typed the code` : "Completed the PAN step"}
-        />
-        <Kpi icon={BadgeCheck} label="Onboarded" value={totals.onboarded} of={{ part: totals.onboarded, whole: totals.referrals, words: "of referred" }} hint="Credit report ready" />
+        <Figure icon={ScanLine} label="QR scans" value={num(totals.scans)}>Times a QR code was scanned so far, by {num(totals.uniqueScans)} different {totals.uniqueScans === 1 ? "person" : "people"}</Figure>
+        <Figure icon={FileCheck2} label="Registered" value={num(totals.referrals)}>People who signed up and gave their PAN</Figure>
+        <Figure icon={BadgeCheck} label="Onboarded" value={num(totals.onboarded)}>Registered people whose credit report is ready</Figure>
+        <Figure icon={IndianRupee} label={networkTitle} value={commission ? rupees(commission.total ?? 0) : "—"}>
+          {commission ? (
+            <>
+              <PaidBar commission={commission} className="mb-2 mt-0.5 h-1.5" />
+              {rupees(commission.paid ?? 0)} paid, <span className="font-semibold text-[#0c1a13]">{rupees(commission.pending ?? 0)} still to pay</span>
+            </>
+          ) : onUpload ? <>No figures yet. <button type="button" onClick={onUpload} className="font-medium text-emerald-700 hover:underline">Upload your sheet</button></> : "No figures yet"}
+        </Figure>
       </Kpis>
       <Row>
         <ActivityCard days={days} className="lg:col-span-2" />
-        {own ?? network}
-      </Row>
-      <Row>
-        <TopCsps csps={current.filter((agent) => agent.kind === "MERCHANT")} onOpen={onOpen} className={own ? "" : "lg:col-span-2"} />
-        <Funnel visitors={totals.uniqueScans} registered={totals.referrals} viaQr={totals.viaQr} onboarded={totals.onboarded} />
-        {own && network}
+        {own ?? <TopCsps csps={people.filter((agent) => agent.kind === "MERCHANT" && agent.status !== "ARCHIVED")} onOpen={onOpen} />}
       </Row>
     </>
   );
 }
 
-function TopCsps({ csps, onOpen, className }: { csps: Partner[]; onOpen: (agent: Agent) => void; className: string }) {
+function TopCsps({ csps, onOpen }: { csps: Partner[]; onOpen: (agent: Agent) => void }) {
   const top = csps.filter((agent) => agent.referrals > 0).sort((a, b) => b.referrals - a.referrals || b.onboarded - a.onboarded).slice(0, 5);
   return (
-    <Section title="Top CSPs" hint="By users referred, all time" className={className}>
-      {top.length === 0 ? <p className={`grid flex-1 place-items-center py-10 text-center text-sm ${ui.muted}`}>No referrals yet.</p> : (
+    <Section title="Top CSPs" hint="Who brought in the most registered people">
+      {top.length === 0 ? <p className={`grid flex-1 place-items-center py-10 text-center text-sm ${ui.muted}`}>No one has registered yet.</p> : (
         <ol className="mt-4 flex flex-1 flex-col gap-4">
           {top.map((agent, index) => (
             <li key={agent.id} className="flex items-center gap-3 text-sm">
@@ -371,18 +408,33 @@ function TopCsps({ csps, onOpen, className }: { csps: Partner[]; onOpen: (agent:
 
 // ─── The list ────────────────────────────────────────────────────────────────
 
-/** Search, status filter, sorting, and the partners as a table (cards on smaller screens). `hideAbove`: whose page this is on. */
-function PartnerList({ rows, noun, empty, above, hideAbove, actions, onOpen, onClear }: {
-  rows: Partner[]; noun: string; empty: React.ReactNode; above: (agent: Agent) => Partner | undefined; hideAbove: string;
+const LEVEL_ORDER: Kind[] = [...LEVEL_KINDS, "AGENT"];
+/** Everyone right under their manager, in the order given. depth: how many levels in. Someone whose manager isn't in the list starts a team. */
+function inTeams(rows: Partner[]): { agent: Partner; depth: number }[] {
+  const here = new Set(rows.map((agent) => agent.id));
+  const team = (agent: Partner, depth: number): { agent: Partner; depth: number }[] => [
+    { agent, depth }, ...rows.filter((one) => one.parentId === agent.id).flatMap((one) => team(one, depth + 1)),
+  ];
+  return rows.filter((agent) => !agent.parentId || !here.has(agent.parentId))
+    .sort((a, b) => LEVEL_ORDER.indexOf(a.kind) - LEVEL_ORDER.indexOf(b.kind)).flatMap((agent) => team(agent, 0));
+}
+
+/**
+ * Search, status filter, sorting, and the partners as a table (cards on smaller screens). `hideAbove`: whose page this is on.
+ * `teams`: the list has more than one level, and starts with everyone under their manager.
+ */
+function PartnerList({ rows, noun, empty, above, hideAbove, actions, onOpen, teams, onClear }: {
+  teams?: boolean; rows: Partner[]; noun: string; empty: React.ReactNode; above: (agent: Agent) => Partner | undefined; hideAbove: string;
   actions: (agent: Partner, options?: { wide?: boolean }) => React.ReactNode; onOpen: (agent: Agent) => void; onClear?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [sort, setSort] = useState<Sort>("referrals");
+  const [picked, setSort] = useState<Sort>("team");
+  const sort = picked === "team" && !teams ? "referrals" : picked;
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase();
     const digits = query.replace(/\D/g, "");
-    return rows
+    const found = rows
       .filter((agent) => filter === "all" || agent.status === filter.toUpperCase())
       .filter((agent) => !words || agent.name.toLowerCase().includes(words) || (digits.length > 0 && agent.mobile.includes(digits)))
       .sort((a, b) =>
@@ -391,11 +443,15 @@ function PartnerList({ rows, noun, empty, above, hideAbove, actions, onOpen, onC
         : sort === "scans" ? b.scans - a.scans || b.referrals - a.referrals
         : sort === "commission" || sort === "pending" ? commissionFor(sort, b) - commissionFor(sort, a) || a.name.localeCompare(b.name)
         : b.referrals - a.referrals || b.viaQr - a.viaQr || a.name.localeCompare(b.name));
+    return sort === "team" ? inTeams(found) : found.map((agent) => ({ agent, depth: 0 }));
   }, [rows, query, filter, sort]);
   /** A click anywhere on a row, unless it was to select text (a number to copy). */
   const openRow = (agent: Agent) => { if (!window.getSelection()?.toString()) onOpen(agent); };
-  const nameOf = (agent: Partner) => <PartnerName agent={agent} above={agent.parentId === hideAbove ? undefined : above(agent)} onOpen={onOpen} />;
+  const nameOf = (agent: Partner, depth = 0) => <PartnerName agent={agent} depth={depth} above={depth > 0 || agent.parentId === hideAbove ? undefined : above(agent)} onOpen={onOpen} />;
   if (rows.length === 0) return empty;
+  const statuses = ([["all", "All"], ["active", "Active"], ["inactive", "Switched off"], ["archived", "Deleted"]] as const)
+    .map(([value, label]) => ({ value, label, count: rows.filter((agent) => value === "all" || agent.status === value.toUpperCase()).length }))
+    .filter(({ value, count }) => count > 0 || value === filter);
 
   return (
     <>
@@ -408,12 +464,8 @@ function PartnerList({ rows, noun, empty, above, hideAbove, actions, onOpen, onC
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Choice
-            label="Show" value={filter} onChange={setFilter} className="min-w-0 max-sm:w-full"
-            options={([["all", "All"], ["active", "Active"], ["inactive", "Inactive"], ["archived", "Archived"]] as const).map(([value, label]) => ({
-              value, label, count: rows.filter((agent) => value === "all" || agent.status === value.toUpperCase()).length,
-            }))}
-          />
+          {/* Only when someone is switched off or deleted: until then there is nothing to choose. */}
+          {statuses.length > 2 && <Choice label="Show" value={filter} onChange={setFilter} className="min-w-0 max-sm:w-full" options={statuses} />}
           <label className="relative max-sm:flex-1">
             <span className="sr-only">Sort by</span>
             <ArrowDownWideNarrow className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#5d7367]" aria-hidden="true" />
@@ -421,10 +473,11 @@ function PartnerList({ rows, noun, empty, above, hideAbove, actions, onOpen, onC
               value={sort} onChange={(event) => setSort(event.target.value as Sort)}
               className="h-10 w-full appearance-none rounded-xl border border-[#d8e3dc] bg-white pl-9 pr-3 text-xs font-medium outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-600/10"
             >
-              <option value="referrals">Most referrals</option>
+              {teams && <option value="team">By team</option>}
+              <option value="referrals">Most registered</option>
               <option value="scans">Most scans</option>
               <option value="commission">Highest commission</option>
-              <option value="pending">Most pending commission</option>
+              <option value="pending">Most commission to pay</option>
               <option value="newest">Newest first</option>
               <option value="name">Name A–Z</option>
             </select>
@@ -448,25 +501,22 @@ function PartnerList({ rows, noun, empty, above, hideAbove, actions, onOpen, onC
                 <th className="py-3 pl-6 pr-3 font-medium">Name</th>
                 <th className="w-44 px-3 py-3 font-medium" title="An agent's referral code. Everyone else's sign-in number, private">Mobile</th>
                 <th className="w-20 px-3 py-3 text-right font-medium" title="A distributor's numbers include everyone under them">Scans</th>
-                <th className="w-32 px-3 py-3 text-right font-medium">Referred</th>
+                <th className="w-24 px-3 py-3 text-right font-medium">Registered</th>
                 <th className="w-24 px-3 py-3 text-right font-medium">Onboarded</th>
                 <th className="w-40 px-3 py-3 pl-6 font-medium" title="Their own, from the latest sheet">Commission</th>
                 <th className="w-52 py-3 pl-3 pr-6"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eef3f0]">
-              {shown.map((agent) => (
+              {shown.map(({ agent, depth }) => (
                 <tr key={agent.id} onClick={() => openRow(agent)} className="group cursor-pointer transition hover:bg-[#f4f9f6]">
-                  <td className="py-3 pl-6 pr-3">{nameOf(agent)}</td>
+                  <td className="py-3 pl-6 pr-3">{nameOf(agent, depth)}</td>
                   <td className="whitespace-nowrap px-3 py-3 tabular-nums">
                     {formatMobile(agent.mobile)}
                     {agent.kind === "MERCHANT" && <ContactLine agent={agent} />}
                   </td>
                   <td className={`px-3 py-3 text-right tabular-nums ${ui.muted}`}>{num(agent.scans)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">
-                    <span className="text-base font-semibold">{num(agent.referrals)}</span>
-                    {agent.uniqueScans > 0 && <span className={`block text-xs ${ui.muted}`}>{pct(agent.viaQr, agent.uniqueScans)} of visitors</span>}
-                  </td>
+                  <td className="px-3 py-3 text-right text-base font-semibold tabular-nums">{num(agent.referrals)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{num(agent.onboarded)}</td>
                   <td className="px-3 py-3 pl-6"><CommissionCell commission={agent.commission} /></td>
                   <td className="cursor-default py-3 pl-3 pr-6" onClick={(event) => event.stopPropagation()}>{actions(agent)}</td>
@@ -477,12 +527,12 @@ function PartnerList({ rows, noun, empty, above, hideAbove, actions, onOpen, onC
 
           {/* Smaller screens: cards */}
           <ul className="grid gap-3 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3 xl:hidden">
-            {shown.map((agent) => (
+            {shown.map(({ agent }) => (
               <li key={agent.id} onClick={() => openRow(agent)} className="group flex min-w-0 cursor-pointer flex-col rounded-xl border border-[#e1e9e4] p-4">
                 {nameOf(agent)}
                 <p className={`mt-3 text-xs tabular-nums ${ui.muted}`}>{formatMobile(agent.mobile)}{agent.publicPhone && ` · pamphlets ${formatMobile(agent.publicPhone)}`}</p>
                 <dl className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-[#f3f6f4] px-3 py-2.5 text-center">
-                  {([["Scans", agent.scans], ["Referred", agent.referrals], ["Onboarded", agent.onboarded]] as const).map(([label, value]) => (
+                  {([["Scans", agent.scans], ["Registered", agent.referrals], ["Onboarded", agent.onboarded]] as const).map(([label, value]) => (
                     <div key={label}><dt className={`text-[11px] ${ui.muted}`}>{label}</dt><dd className="font-semibold tabular-nums">{num(value)}</dd></div>
                   ))}
                 </dl>
@@ -504,7 +554,7 @@ const commissionFor = (sort: "commission" | "pending", agent: Agent) => agent.co
 function CommissionCell({ commission, wide }: { commission: CommissionFigures | null; wide?: boolean }) {
   if (!commission || commission.total === null) return <span className={ui.muted}>—</span>;
   const { total, pending } = commission;
-  const left = pending !== null && (pending === 0 ? "Nothing pending" : `${rupees(pending)} pending`);
+  const left = pending !== null && (pending === 0 ? "All paid" : `${rupees(pending)} to pay`);
   if (wide) {
     return (
       <span className="block tabular-nums">
@@ -538,15 +588,16 @@ function PartnerLink({ agent, onOpen, className }: { agent: Agent; onOpen: (agen
 }
 
 /** The rest of the row is a bigger target for the same page. */
-function PartnerName({ agent, above, onOpen }: { agent: Partner; above?: Agent; onOpen: (agent: Agent) => void }) {
+function PartnerName({ agent, depth, above, onOpen }: { agent: Partner; depth: number; above?: Agent; onOpen: (agent: Agent) => void }) {
   const details = [
     isManager(agent.kind) && teamText(agent),
     above && `under ${above.name}`,
-    agent.archivedAt ? `Archived ${day(agent.archivedAt)}` : !above && !isManager(agent.kind) && `Added ${day(agent.createdAt)}`,
+    agent.archivedAt ? `Deleted ${day(agent.archivedAt)}` : PARENT_KIND[agent.kind] && !agent.parentId && `not under a ${kindNoun(PARENT_KIND[agent.kind]!)} yet`,
   ].filter(Boolean).join(" · ");
   const look = LEVEL_LOOK[agent.kind];
   return (
-    <div className="flex min-w-0 items-center gap-3">
+    <div className="flex min-w-0 items-center gap-3" style={{ paddingLeft: Math.max(0, depth - 1) * 28 }}>
+      {depth > 0 && <CornerDownRight className="-mr-1 size-4 shrink-0 text-[#9db3a6]" aria-hidden="true" />}
       <span className={`grid size-10 shrink-0 place-items-center rounded-xl text-xs font-semibold ${agent.active ? look.avatar : "bg-[#eef3f0] text-[#5d7367]"}`} aria-hidden="true">{initials(agent.name)}</span>
       <div className="min-w-0">
         <p className="flex min-w-0 items-center gap-2">
@@ -564,7 +615,7 @@ function PartnerName({ agent, above, onOpen }: { agent: Partner; above?: Agent; 
 
 /** A CSP's pamphlet contact number, under their (private) sign-in number. */
 function ContactLine({ agent }: { agent: Agent }) {
-  return <span className={`mt-0.5 block text-xs font-normal ${ui.muted}`}>{agent.publicPhone ? `Pamphlets: ${formatMobile(agent.publicPhone)}` : "No pamphlet number"}</span>;
+  return agent.publicPhone && <span className={`mt-0.5 block text-xs font-normal ${ui.muted}`}>Pamphlets: {formatMobile(agent.publicPhone)}</span>;
 }
 
 // ─── What can be done to a partner ───────────────────────────────────────────
@@ -595,9 +646,9 @@ function Actions({ agent, viewer, busy, onQr, onCopy, onOpen, onContact, onMove,
           {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <QrCode className="size-3.5" aria-hidden="true" />} QR code
         </button>
       ) : onOpen && (
-        <button type="button" onClick={() => onOpen(agent)} className={button}><Users className="size-3.5" aria-hidden="true" /> Network</button>
+        <button type="button" onClick={() => onOpen(agent)} className={button}><Users className="size-3.5" aria-hidden="true" /> View team</button>
       )}
-      {reactivate && <button type="button" onClick={() => onReactivate(agent)} className={button}>Reactivate</button>}
+      {reactivate && <button type="button" onClick={() => onReactivate(agent)} className={button}>Switch on</button>}
       {agent.locked && (
         <span className={`text-xs ${onOpen ? ui.muted : "text-white/65"}`}>Switched off by Relive{viewer === "DISTRIBUTOR" ? " or your super distributor" : ""}</span>
       )}
@@ -619,8 +670,8 @@ function Actions({ agent, viewer, busy, onQr, onCopy, onOpen, onContact, onMove,
             {admin && PARENT_KIND[agent.kind] && (
               <DropdownMenu.Item className={item} onSelect={() => onMove(agent)}><ArrowRightLeft className="size-4 text-[#5d7367]" /> Change who they work under</DropdownMenu.Item>
             )}
-            {agent.active && <DropdownMenu.Item className={item} onSelect={() => onDeactivate(agent)}><UserX className="size-4 text-[#5d7367]" /> Deactivate</DropdownMenu.Item>}
-            {reactivate && <DropdownMenu.Item className={item} onSelect={() => onReactivate(agent)}><UserCheck className="size-4 text-[#5d7367]" /> Reactivate</DropdownMenu.Item>}
+            {agent.active && <DropdownMenu.Item className={item} onSelect={() => onDeactivate(agent)}><UserX className="size-4 text-[#5d7367]" /> Switch off</DropdownMenu.Item>}
+            {reactivate && <DropdownMenu.Item className={item} onSelect={() => onReactivate(agent)}><UserCheck className="size-4 text-[#5d7367]" /> Switch on</DropdownMenu.Item>}
             {admin && (
               <DropdownMenu.Item className={`${item} text-red-700 data-[highlighted]:bg-red-50`} onSelect={() => onDelete(agent)}>
                 <Trash2 className="size-4" /> Delete
