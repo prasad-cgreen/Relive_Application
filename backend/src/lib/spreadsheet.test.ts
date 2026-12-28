@@ -1,0 +1,31 @@
+import readXlsxFile from "read-excel-file/node";
+import { describe, expect, it } from "vitest";
+import { toCsv, toXlsx, type Table } from "./spreadsheet.js";
+
+const late = new Date("2026-12-27T19:30:00Z"); // 28 Dec, 1:00 am in India
+const table: Table = {
+  name: "Partners & co", filter: true, columns: [{ title: "Name", width: 20 }, { title: "Scans", width: 10 }, { title: "Paid", width: 10 }, { title: "Added", width: 12 }],
+  rows: [
+    ['=HYPERLINK("http://x") <b>&', 1200, { rupees: 185000.5 }, late],
+    ["शर्मा मेडिकल\u0007", 0, null, null],
+  ],
+};
+
+describe("downloaded files", () => {
+  it("Excel: every tab reads back with its numbers, dates and awkward characters", async () => {
+    const wide: Table = { name: "Wide", columns: Array.from({ length: 28 }, (_, i) => ({ title: `c${i}`, width: 5 })), rows: [Array.from({ length: 28 }, (_, i) => i)] };
+    const sheets = await readXlsxFile(toXlsx([table, wide, { ...table, name: "Empty", rows: [] }]));
+    expect(sheets.map(({ sheet }) => sheet)).toEqual(["Partners & co", "Wide", "Empty"]);
+    expect(sheets[0]!.data).toEqual([
+      ["Name", "Scans", "Paid", "Added"],
+      ['=HYPERLINK("http://x") <b>&', 1200, 185000.5, new Date("2026-12-28T00:00:00Z")], // the Indian day
+      ["शर्मा मेडिकल", 0, null, null],
+    ]);
+    expect(sheets[1]!.data[1]![27]).toBe(27); // column AB
+    expect(sheets[2]!.data).toHaveLength(1);
+  });
+
+  it("CSV: opens as UTF-8, and nothing typed in runs as a formula", () => {
+    expect(toCsv(table).toString("utf8")).toBe('\uFEFF"Name","Scans","Paid","Added"\r\n"\'=HYPERLINK(""http://x"") <b>&",1200,185000.5,2026-12-28\r\n"शर्मा मेडिकल\u0007",0,"",""\r\n');
+  });
+});

@@ -1,0 +1,159 @@
+// The report each level downloads from their dashboard: what their pages show, for everyone under them, as Excel or CSV.
+// It adds nothing they can't already see: the partners come from listAgents (their own network only) and the customers
+// from customersOf (the Super Admin gets full names and numbers, everyone else masked ones).
+import { LEVEL_KINDS, LEVEL_NAME, refersCustomers } from "@relive/shared";
+import { production } from "../database/clients.js";
+import type { Cell, Table } from "../lib/spreadsheet.js";
+import type { LoanCategory } from "./bureau.js";
+import { allSheetDetails, commissionOf, type Manager } from "./hierarchy.js";
+import { customersOf, listAgents, networkDays, noReportReasons, partnerActivity, partnerPerformance, type NoReportReason } from "./referral.js";
+
+export type Report = { tables: Table[]; partners?: Table; customers: Table };
+type Partner = Awaited<ReturnType<typeof listAgents>>[number];
+type Customer = Awaited<ReturnType<typeof customersOf>>[number];
+type Figures = Awaited<ReturnType<typeof commissionOf>>;
+
+const LOAN: Record<LoanCategory, string> = { WRITE_OFF: "Write-off", NPA: "NPA", OTHER: "Other" };
+const STATUS = { ACTIVE: "Active", INACTIVE: "Switched off", ARCHIVED: "Deleted" };
+// The same words as on the partner's page (frontend/components/partner-performance.tsx).
+const NO_REPORT: Record<NoReportReason, string> = {
+  NO_CREDIT_RECORD: "No credit record found", REPORT_PAN_MISMATCH: "PAN didn't match", REPORT_MOBILE_NOT_LISTED: "Mobile number didn't match",
+  REPORT_IDENTITY_MISMATCH: "Details didn't match", TECHNICAL_ERROR: "Technical error", NOT_REQUESTED: "Report not requested", UNKNOWN: "Reason not recorded",
+};
+
+const levelTitle = (kind: Partner["kind"]) => LEVEL_NAME[kind].charAt(0).toUpperCase() + LEVEL_NAME[kind].slice(1);
+const mobile = (digits: string | null) => digits && `${digits.slice(0, 5)} ${digits.slice(5)}`; // with a space it stays text, not a number like 9E+09
+const rupees = (value: number | null | undefined): Cell => (value == null ? null : { rupees: value });
+const add = (values: (number | null)[]) => Math.round(values.reduce<number>((sum, value) => sum + (value ?? 0), 0) * 100) / 100;
+const madeOn = () => new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const onboarded = (customer: Customer) => customer.referral_status === "COMPLETED";
+const loanStatus = (customer: Customer) => (onboarded(customer) ? (customer.category ? LOAN[customer.category] : "Not classified yet") : null);
+const cameFrom = ({ source, qr_label: label }: Customer) => (source === "QR" ? (label && label !== "Default" ? label : "Main QR code") : "Typed the referral code");
+
+const commissionRows = (title: string, figures: Pick<NonNullable<Figures>, "total" | "paid" | "pending"> | null): Cell[][] => (figures
+  ? [[title, rupees(figures.total)], ["   Paid", rupees(figures.paid)], ["   Still to pay", rupees(figures.pending)]]
+  : [[title, "No figures yet"]]);
+const loanRows = (by: { writeOff: number; npa: number; other: number; unclassified: number }): Cell[][] => [
+  ["   Write-off", by.writeOff], ["   NPA", by.npa], ["   Other", by.other], ...(by.unclassified ? [["   Not classified yet", by.unclassified]] : []),
+];
+const summary = (who: string, rows: Cell[][]): Table => ({ name: "Summary", columns: [{ title: "Report for", width: 40 }, { title: who, width: 40 }], rows: [["Made on", madeOn()], ...rows] });
+const daily = (days: { day: string; scans: number; registrations: number }[]): Table => ({
+  name: "Last 30 days", columns: [{ title: "Day", width: 14 }, { title: "QR scans", width: 12 }, { title: "Registered", width: 12 }],
+  rows: days.map(({ day, scans, registrations }) => [new Date(`${day}T00:00:00+05:30`), scans, registrations]),
+});
+
+/** For the Super Admin (manager null), a super distributor or a distributor: everyone under them. */
+export async function networkReport(manager: Manager): Promise<Report> {
+  const agents = await listAgents(manager);
+  const ids = manager ? agents.map(({ id }) => id) : null; // null: everyone
+  const [customers, noReport, details, days, me, own] = await Promise.all([
+    customersOf(ids, manager ? "MANAGER" : "STAFF"), manager ? null : noReportReasons(null), manager ? null : allSheetDetails(), networkDays(manager),
+    manager && production.agent.findUniqueOrThrow({ where: { id: manager.id }, select: { name: true } }), manager && commissionOf(manager.id),
+  ]);
+  const byId = new Map(agents.map((agent) => [agent.id, agent]));
+  const above = (partner: Partner | undefined) => (partner?.parentId ? byId.get(partner.parentId) : undefined);
+
+  // Everyone right under their manager, as in the page's list. A distributor's numbers are their network's added up.
+  const under = (id: string) => agents.filter(({ parentId }) => parentId === id).sort((a, b) => a.name.localeCompare(b.name));
+  const team = (partner: Partner): Partner[] => [partner, ...under(partner.id).flatMap(team)];
+  const levels = [...LEVEL_KINDS, "AGENT"] as Partner["kind"][];
+  const inOrder = agents.filter((partner) => !above(partner)).sort((a, b) => levels.indexOf(a.kind) - levels.indexOf(b.kind) || a.name.localeCompare(b.name)).flatMap(team);
+  // The sheet's other columns (WhatsApp number, email...), for the Super Admin: one column per heading.
+  const headings = new Map([...(details?.values() ?? [])].flat().reverse().map(({ label }) => [label.toLowerCase(), label])); // "Firm Name" and "firm name" are one
+  const partners: Table = {
+    name: "Partners", filter: true,
+    columns: [
+      { title: "Name", width: 32 }, { title: "Type", width: 17 }, { title: "Works under", width: 28 }, { title: "Mobile", width: 14 }, { title: "Number on pamphlets", width: 20 },
+      { title: "Status", width: 13 }, { title: "QR scans", width: 11 }, { title: "Different people", width: 16 }, { title: "Registered", width: 12 }, { title: "Onboarded", width: 12 },
+      { title: "Enquiries", width: 11 }, { title: "Per enquiry", width: 13 }, { title: "From enquiries", width: 16 }, { title: "Amount settled", width: 17 }, { title: "From settlements", width: 17 },
+      { title: "Total commission", width: 18 }, { title: "Paid", width: 15 }, { title: "Still to pay", width: 15 }, { title: "Commission updated", width: 20 }, { title: "Added on", width: 14 },
+      ...[...headings.values()].map((title) => ({ title, width: 24 })),
+    ],
+    rows: inOrder.map((partner) => {
+      const network = team(partner);
+      const total = (key: "scans" | "uniqueScans" | "referrals" | "onboarded") => add(network.map((member) => member[key]));
+      const figures = partner.commission;
+      return [
+        partner.name, levelTitle(partner.kind), above(partner)?.name ?? (partner.parentId ? me?.name : null) ?? "Relive directly", mobile(partner.mobile), mobile(partner.publicPhone),
+        STATUS[partner.status as keyof typeof STATUS], total("scans"), total("uniqueScans"), total("referrals"), total("onboarded"),
+        figures?.enquiries ?? null, rupees(figures?.perEnquiry), rupees(figures?.enquiryCommission), rupees(figures?.amountSettled), rupees(figures?.settledCommission),
+        rupees(figures?.total), rupees(figures?.paid), rupees(figures?.pending), figures ? new Date(figures.uploadedAt) : null, new Date(partner.createdAt),
+        ...[...headings.keys()].map((heading) => details?.get(partner.id)?.find(({ label }) => label.toLowerCase() === heading)?.value ?? null),
+      ];
+    }),
+  };
+
+  // The levels between a customer's CSP and whoever is asking.
+  const hasLevel = { distributor: manager?.kind !== "DISTRIBUTOR", superDistributor: !manager };
+  const customerTable: Table = {
+    name: "Customers", filter: true,
+    columns: [
+      { title: "Registered on", width: 15 }, { title: "Customer", width: 26 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Progress", width: 13 }, { title: "Brought in by", width: 30 },
+      ...(hasLevel.distributor ? [{ title: "Distributor", width: 28 }] : []), ...(hasLevel.superDistributor ? [{ title: "Super distributor", width: 28 }] : []), { title: "Came from", width: 24 },
+      ...(noReport ? [{ title: "Why no report yet", width: 28 }] : []),
+    ],
+    rows: customers.map((customer) => {
+      const csp = byId.get(customer.partner_id);
+      const reason = noReport?.get(customer.referral_id)?.reason;
+      return [
+        customer.pan_completed_at, customer.name ?? "No name saved", mobile(customer.mobile) ?? `•••• ${customer.customer_mobile_last4}`, loanStatus(customer), onboarded(customer) ? "Onboarded" : "Registered", csp?.name ?? null,
+        ...(hasLevel.distributor ? [above(csp)?.name ?? null] : []), ...(hasLevel.superDistributor ? [above(above(csp))?.name ?? null] : []), cameFrom(customer),
+        ...(noReport ? [reason ? NO_REPORT[reason] : null] : []),
+      ];
+    }),
+  };
+
+  const count = (kind: Partner["kind"]) => agents.filter((partner) => partner.kind === kind && partner.status !== "ARCHIVED").length;
+  const referring = agents.filter(({ kind }) => refersCustomers(kind));
+  const given = agents.flatMap(({ commission }) => commission ?? []);
+  const withLoan = (category: LoanCategory | null) => customers.filter((customer) => onboarded(customer) && customer.category === category).length;
+  const levelRows: Cell[][] = LEVEL_KINDS.slice(manager ? LEVEL_KINDS.indexOf(manager.kind) + 1 : 0).map((kind) => [`${levelTitle(kind)}s`, count(kind)]);
+  const tables = [
+    summary(me ? `${me.name} (${levelTitle(manager!.kind)})` : "Super Admin: everyone", [
+      ...levelRows, ...(count("AGENT") ? [["Company agents", count("AGENT")]] : []),
+      ["QR scans", add(referring.map(({ scans }) => scans))], ["   Different people", add(referring.map(({ uniqueScans }) => uniqueScans))],
+      ["Registered (gave their PAN)", add(referring.map(({ referrals }) => referrals))],
+      ["Onboarded (credit report ready)", add(referring.map((partner) => partner.onboarded))],
+      ...loanRows({ writeOff: withLoan("WRITE_OFF"), npa: withLoan("NPA"), other: withLoan("OTHER"), unclassified: withLoan(null) }),
+      ...(manager ? commissionRows("Your commission", own) : []),
+      ...commissionRows(manager ? "Your network's commission" : "Commission", given.length
+        ? { total: add(given.map(({ total }) => total)), paid: add(given.map(({ paid }) => paid)), pending: add(given.map(({ pending }) => pending)) } : null),
+      ...(manager?.kind === "DISTRIBUTOR" ? [] : [[null], ["In the Partners tab, a distributor's scans and customers include everyone under them. For totals, use the figures above."]]),
+    ]),
+    partners, customerTable, daily(days),
+  ];
+  return { tables, partners, customers: customerTable };
+}
+
+/** For a CSP: their own numbers. As on their page, no customer's first name or loan status, only the totals. */
+export async function cspReport(id: string): Promise<Report> {
+  const [{ name }, { totals, qrCodes }, customers, { days }, commission] = await Promise.all([
+    production.agent.findUniqueOrThrow({ where: { id }, select: { name: true } }), partnerPerformance(id), customersOf([id], "PARTNER"), partnerActivity(id, "MERCHANT"), commissionOf(id),
+  ]);
+  const customerTable: Table = {
+    name: "Customers", filter: true,
+    columns: [{ title: "Registered on", width: 15 }, { title: "Customer", width: 14 }, { title: "Mobile", width: 13 }, { title: "Progress", width: 13 }, { title: "Came from", width: 26 }],
+    rows: customers.map((customer) => [
+      customer.pan_completed_at, customer.customer_initial ? `${customer.customer_initial} ####` : "No name saved", `•••• ${customer.customer_mobile_last4}`, onboarded(customer) ? "Onboarded" : "Registered", cameFrom(customer),
+    ]),
+  };
+  const tables = [
+    summary(`${name} (CSP)`, [
+      ["QR scans", totals.scans], ["   Different people", totals.uniqueScans], ["New sign-ins", totals.mobileVerified],
+      ["Registered (gave their PAN)", totals.registrations], ["Onboarded (credit report ready)", totals.onboarded], ...loanRows(totals.onboardedBy),
+      ...commissionRows("Your commission", commission),
+      ...(commission ? [
+        ["   Enquiries", commission.enquiries], ["   Per enquiry", rupees(commission.perEnquiry)], ["   From enquiries", rupees(commission.enquiryCommission)],
+        ["   Amount settled", rupees(commission.amountSettled)], ["   From settlements", rupees(commission.settledCommission)], ["   Updated by Relive on", new Date(commission.uploadedAt)],
+      ] as Cell[][] : []),
+    ]),
+    customerTable,
+    {
+      name: "QR codes", filter: true,
+      columns: [{ title: "Label", width: 28 }, { title: "Added on", width: 14 }, { title: "QR scans", width: 12 }, { title: "Different people", width: 16 }, { title: "Registered", width: 12 }, { title: "Onboarded", width: 12 }],
+      rows: qrCodes.map((code) => [code.isDefault ? "Main QR code" : code.label, new Date(code.createdAt), code.scans, code.uniqueScans, code.registrations, code.onboarded]),
+    },
+    daily(days),
+  ];
+  return { tables, customers: customerTable };
+}

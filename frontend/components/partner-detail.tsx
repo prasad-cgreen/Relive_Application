@@ -6,7 +6,7 @@
 // of the uploaded sheet.
 
 import { isManager, refersCustomers } from "@relive/shared";
-import { Archive, ArrowLeft, ExternalLink, MapPin, Pencil, RotateCw } from "lucide-react";
+import { Archive, ArrowLeft, ExternalLink, Loader2, MapPin, Pencil, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { formatMobile, KIND_LABEL, plural, ui, type Agent, type Fail } from "./agent-admin-dialogs";
@@ -79,7 +79,7 @@ export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBac
           )}
           {agent.kind !== "AGENT" && <Fact label="Last signed in">{when(activity?.lastSignInAt)}</Fact>}
           {refersCustomers(agent.kind) && <Fact label="Last QR scan">{when(activity?.lastScanAt)}</Fact>}
-          <Fact label={agent.archivedAt ? "Archived" : "Added"}>{day(agent.archivedAt ?? agent.createdAt)}</Fact>
+          <Fact label={agent.archivedAt ? "Deleted" : "Added"}>{day(agent.archivedAt ?? agent.createdAt)}</Fact>
         </dl>
       </Hero>
 
@@ -89,7 +89,7 @@ export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBac
             {isManager(agent.kind) ? <>{team(data)}<Details details={data.details} /></> : (
               <PerformanceView
                 data={data} busyQr={busyQr} onQr={agent.status === "ARCHIVED" ? undefined : onQr} commission={THEIR_COMMISSION}
-                beside={data.areas && <div className="grid gap-5"><Areas base={base} agentId={agent.id} areas={data.areas} scans={data.totals.scans} /><Details details={data.details} beside /></div>}
+                beside={data.areas && <div className="grid gap-5"><Areas base={base} agentId={agent.id} located={data.areas.located} scans={data.totals.scans} /><Details details={data.details} beside /></div>}
               />
             )}
           </>
@@ -122,14 +122,14 @@ export function Status({ status }: { status: Agent["status"] }) {
   if (status === "ARCHIVED") {
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-dashed border-[#b9c8bf] bg-white px-2.5 py-1 text-xs font-medium text-[#5d7367]">
-        <Archive className="size-3" aria-hidden="true" /> Archived
+        <Archive className="size-3" aria-hidden="true" /> Deleted
       </span>
     );
   }
   const active = status === "ACTIVE";
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${active ? "bg-emerald-50 text-emerald-800" : "bg-[#eef3f0] text-[#5d7367]"}`}>
-      <span className={`size-1.5 rounded-full ${active ? "bg-emerald-500" : "bg-[#9aaea3]"}`} aria-hidden="true" /> {active ? "Active" : "Inactive"}
+      <span className={`size-1.5 rounded-full ${active ? "bg-emerald-500" : "bg-[#9aaea3]"}`} aria-hidden="true" /> {active ? "Active" : "Switched off"}
     </span>
   );
 }
@@ -153,48 +153,51 @@ function Details({ details, beside }: { details: Performance["details"]; beside?
 
 // ─── Where scans happen ──────────────────────────────────────────────────────
 
-function Areas({ base, agentId, areas, scans }: { base: string; agentId: string; areas: NonNullable<Performance["areas"]>; scans: number }) {
-  // City and state, by coordinates. They come a few seconds later the first time; until then, or if that fails, the
-  // coordinates stand alone.
-  const [names, setNames] = useState<Map<string, string>>(new Map());
-  const any = areas.top.length > 0;
+type Places = { places: { name: string; lat: number; lng: number; scans: number }[]; other: number };
+
+/** Scans per city. Only ever city and state on screen, never coordinates; a click opens the busiest spot on a map. */
+function Areas({ base, agentId, located, scans }: { base: string; agentId: string; located: number; scans: number }) {
+  const [found, setFound] = useState<Places | null>(null); // null: still looking, a few seconds the first time
   useEffect(() => {
-    if (!any) return;
-    api.get<{ places: { lat: number; lng: number; name: string | null }[] }>(`${base}/${agentId}/places`)
-      .then(({ data }) => setNames(new Map(data.places.flatMap(({ lat, lng, name }) => (name ? [[`${lat},${lng}`, name]] : [])))))
-      .catch(() => undefined);
-  }, [base, agentId, any]);
-  const most = areas.top[0]?.scans ?? 1;
+    if (!located) return;
+    api.get<Places>(`${base}/${agentId}/places`).then(({ data }) => setFound(data)).catch(() => setFound({ places: [], other: located }));
+  }, [base, agentId, located]);
+  const most = Math.max(found?.places[0]?.scans ?? 1, found?.other ?? 0);
+  const bar = (count: number) => <span className="mt-1.5 block h-2 rounded-r-[4px]" style={{ width: `${share(count, most)}%`, background: SCANS }} aria-hidden="true" />;
+  const note = `grid flex-1 place-items-center py-10 text-center text-sm ${ui.muted}`;
   return (
-    <Section title="Where scans happen" hint={`${num(areas.located)} of ${plural(scans, "scan")} shared a location, accurate to about 100\u00a0m.`}>
-      {areas.top.length === 0 ? (
-        <p className={`grid flex-1 place-items-center py-10 text-center text-sm ${ui.muted}`}>No locations yet. Customers can refuse to share theirs.</p>
+    <Section title="Where scans happen" hint={`${num(located)} of ${plural(scans, "scan")} shared a location`}>
+      {!located ? (
+        <p className={note}>No locations yet. Customers can refuse to share theirs.</p>
+      ) : !found ? (
+        <p className={note} role="status"><span className="inline-flex items-center gap-2"><Loader2 className="size-4 animate-spin" aria-hidden="true" /> Finding the cities…</span></p>
+      ) : found.places.length === 0 ? (
+        <p className={note}>The city names can&apos;t be loaded right now. Please try again later.</p>
       ) : (
-        <ul className="mt-4 space-y-4">
-          {areas.top.map(({ lat, lng, scans: count }) => {
-            const name = names.get(`${lat},${lng}`);
-            const spot = `${lat.toFixed(3)}, ${lng.toFixed(3)}`;
-            return (
-              <li key={`${lat},${lng}`} className="text-sm">
+        <>
+          <ul className="mt-4 space-y-4 text-sm">
+            {found.places.map(({ name, lat, lng, scans: count }) => (
+              <li key={name}>
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <a href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium tabular-nums text-emerald-700 hover:underline">
-                      <MapPin className="size-3.5 shrink-0" aria-hidden="true" /> {name ?? spot} <ExternalLink className="size-3 shrink-0" aria-hidden="true" /><span className="sr-only">(opens a map)</span>
-                    </a>
-                    {name && <span className={`block pl-5 text-xs tabular-nums ${ui.muted}`}>{spot}</span>}
-                  </div>
+                  <a href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1.5 font-medium text-emerald-700 hover:underline">
+                    <MapPin className="size-3.5 shrink-0" aria-hidden="true" /> {name} <ExternalLink className="size-3 shrink-0" aria-hidden="true" /><span className="sr-only">(opens a map)</span>
+                  </a>
                   <span className="font-semibold tabular-nums">{num(count)}</span>
                 </div>
-                <span className="mt-1.5 block h-2 rounded-r-[4px]" style={{ width: `${share(count, most)}%`, background: SCANS }} aria-hidden="true" />
+                {bar(count)}
               </li>
-            );
-          })}
-        </ul>
-      )}
-      {names.size > 0 && (
-        <p className={`mt-4 text-[11px] ${ui.muted}`}>
-          Place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2">OpenStreetMap contributors</a>
-        </p>
+            ))}
+            {found.other > 0 && (
+              <li>
+                <div className="flex justify-between gap-3"><span className={`pl-5 ${ui.muted}`}>Other places</span><span className="font-semibold tabular-nums">{num(found.other)}</span></div>
+                {bar(found.other)}
+              </li>
+            )}
+          </ul>
+          <p className={`mt-4 text-[11px] ${ui.muted}`}>
+            Place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2">OpenStreetMap contributors</a>
+          </p>
+        </>
       )}
     </Section>
   );

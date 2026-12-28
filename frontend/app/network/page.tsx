@@ -74,7 +74,7 @@ export default function NetworkDashboard() {
       <Toaster position="top-center" richColors />
       <PartnerBoard
         viewer={me.kind} base={NETWORK} agents={agents} load={load} fail={fail} title={me.name}
-        intro={`${me.kind === "SUPER_DISTRIBUTOR" ? "Your distributors and the CSPs under them." : "Your CSPs."} A scan only counts as a referral once the person completes the PAN step.`}
+        intro={me.kind === "SUPER_DISTRIBUTOR" ? "Your distributors, the CSPs under them, and how they are doing." : "Your CSPs and how they are doing."}
       />
     </Shell>
   );

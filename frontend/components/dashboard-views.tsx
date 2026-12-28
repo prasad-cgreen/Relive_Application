@@ -3,7 +3,7 @@
 import { AlertTriangle, Award, CalendarClock, CheckCircle2, Download, Lock, RefreshCw, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { api } from "../lib/api";
+import { api, downloadFile } from "../lib/api";
 import { intlLocale } from "../lib/i18n";
 import { useErrorMessage } from "../lib/use-error-message";
 import { formatDay } from "./score-hero";
@@ -30,28 +30,8 @@ export function MyReportsView({ overview, onRefreshReport, refreshing }: ViewPro
     setPdfError(null);
     setPdfBusy(true);
     try {
-      const { data } = await api.get<Blob>("/credit/report-pdf", { responseType: "blob" });
-      const url = URL.createObjectURL(data);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Relive-${bureau.replace(/\s+/g, "-")}-credit-report.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      await downloadFile("/credit/report-pdf", `Relive-${bureau.replace(/\s+/g, "-")}-credit-report.pdf`);
     } catch (error) {
-      // With a file request, the API's JSON error arrives as a Blob too: read it back in, so the error's message and
-      // code (for the Hindi text) are where errorText looks for them.
-      const response = (error as { response?: { data?: unknown } }).response;
-      const body = response?.data;
-      if (response && body instanceof Blob) {
-        try {
-          const parsed = JSON.parse(await body.text());
-          if (parsed?.error?.message) response.data = parsed;
-        } catch {
-          /* not JSON: use the generic message */
-        }
-      }
       setPdfError(error);
     } finally {
       setPdfBusy(false);

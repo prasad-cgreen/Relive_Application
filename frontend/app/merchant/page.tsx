@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Toaster, toast } from "sonner";
 import { ContactDialog, formatMobile, Modal, plural, QrDialog, ui, type AgentQr } from "../../components/agent-admin-dialogs";
 import { barButton, Content, Hero, initials, onDark, Shell } from "../../components/dashboard-ui";
+import { DownloadReport } from "../../components/download-report";
 import { Fact } from "../../components/partner-detail";
 import { PerformanceView, type Performance, type PerformanceQr } from "../../components/partner-performance";
 import { api, apiErrorCode, apiMessage } from "../../lib/api";
@@ -131,10 +132,15 @@ export default function MerchantDashboard() {
             People who scan your QR codes and sign up. They count as registered once they complete the PAN step, and onboarded once their credit report is ready.
           </p>
         )}
-        actions={main && (
-          <button type="button" disabled={busyQr === main.id} onClick={() => void showQr(main)} className={onDark.primary}>
-            {busyQr === main.id ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <QrCode className="size-4" aria-hidden="true" />} Show my QR code
-          </button>
+        actions={(
+          <>
+            <DownloadReport csp path="/merchant/report" fail={fail} />
+            {main && (
+              <button type="button" disabled={busyQr === main.id} onClick={() => void showQr(main)} className={onDark.primary}>
+                {busyQr === main.id ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <QrCode className="size-4" aria-hidden="true" />} Show my QR code
+              </button>
+            )}
+          </>
         )}
       >
         <dl className="mt-6 flex flex-wrap gap-x-12 gap-y-4 border-t border-white/10 pt-5 text-sm">

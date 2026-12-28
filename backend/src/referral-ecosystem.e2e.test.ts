@@ -175,7 +175,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
 
     // Staff also see why there's no report yet, from the latest fetch only; the merchant doesn't.
     expect(before.recent[0]).not.toHaveProperty("noReport");
-    const reason = async () => (await partnerPerformance(a.id, true)).recent[0]!.noReport;
+    const reason = async () => (await partnerPerformance(a.id, "STAFF")).recent[0]!.noReport;
     expect(await reason()).toEqual({ reason: "NOT_REQUESTED", lastTriedAt: null });
     type Call = [bureau: "EXPERIAN" | "CRIF", status: "SUCCESS" | "BUSINESS_FAILURE" | "TECHNICAL_FAILURE" | "TIMEOUT", errorCode?: string];
     const fetches: [string, Call[]][] = [
@@ -198,6 +198,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     expect(after.totals.onboarded).toBe(1);
     expect(after.totals.onboardedBy).toEqual({ ...noneOnboarded, other: 1 }); // the mock bureau's report has no bad loans
     expect(after.recent[0].status).toBe("COMPLETED");
+    expect(after.recent[0]).not.toHaveProperty("name");
     expect(after.recent[0]).not.toHaveProperty("category"); // merchants get the counts, never a customer's category
     // B sees none of it.
     expect((await shopB.get("/api/v1/merchant/performance").expect(200)).body.totals)
@@ -311,7 +312,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
 
     // Another scan in the same ~100 m area, one in another city. The deleted-pamphlet test's 2 scans have none.
     for (const [lat, lng] of [[19.0761, 72.8779], [18.52043, 73.85674]]) await send(await scan(request.agent(app), d.id), { lat, lng, accuracy: 20 }).expect(204);
-    expect(await scanAreas(d.id)).toEqual({ located: 3, top: [{ lat: 19.076, lng: 72.878, scans: 2 }, { lat: 18.52, lng: 73.857, scans: 1 }] });
+    expect(await scanAreas(d.id)).toEqual({ located: 3, top: [{ lat: 19.08, lng: 72.88, scans: 2 }, { lat: 18.52, lng: 73.86, scans: 1 }] });
     // Staff only: never in the merchant's own numbers.
     const shop = await merchantSignIn(partnerNumbers[10]!);
     const mine = (await shop.get("/api/v1/merchant/performance").expect(200)).body;
@@ -483,8 +484,8 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
       expect({ scans: sum("scans"), registrations: sum("registrations") }).toEqual({ scans: perf.totals.scans, registrations: perf.totals.registrations });
       expect(perf.activity.lastScanAt).not.toBeNull();
       expect(perf.activity.lastSignInAt).not.toBeNull();
-      // Staff see each onboarded customer's loan category (from their credit report).
-      expect(perf.recent.find((customer: { status: string }) => customer.status === "COMPLETED")).toMatchObject({ category: "OTHER", noReport: null });
+      // Staff see each customer in full, with their loan category once onboarded (from their credit report).
+      expect(perf.recent.find((customer: { status: string }) => customer.status === "COMPLETED")).toMatchObject({ name: "Neha Kulkarni", mobile: expect.stringMatching(/^\d{10}$/), category: "OTHER", noReport: null });
       const counter = perf.qrCodes.find((q: { label: string }) => q.label === "Counter");
       expect((await staff.get(`/api/v1/admin/agents/${a.id}/qr?qr=${counter.id}`).expect(200)).body.link).toContain(`&qr=${counter.id}`);
       await staff.get(`/api/v1/admin/agents/${added.body.id}/qr?qr=${counter.id}`).expect(404); // not this partner's

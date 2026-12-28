@@ -26,6 +26,34 @@ export const api = axios.create({
   headers: { "Content-Type": "application/json" },
 });
 
+/** Fetches a file and saves it on the person's computer as `fileName`. A failure throws like any other request's. */
+export async function downloadFile(path: string, fileName: string) {
+  try {
+    const { data } = await api.get<Blob>(path, { responseType: "blob" });
+    const url = URL.createObjectURL(data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (error) {
+    // With a file request, the API's JSON error arrives as a Blob too: read it back in, so its message and code are
+    // where the functions below look for them.
+    const response = (error as { response?: { data?: unknown } }).response;
+    if (response?.data instanceof Blob) {
+      try {
+        const parsed = JSON.parse(await response.data.text());
+        if (parsed?.error?.message) response.data = parsed;
+      } catch {
+        /* not JSON: use the generic message */
+      }
+    }
+    throw error;
+  }
+}
+
 export function apiErrorCode(error: unknown): string | undefined {
   return axios.isAxiosError(error) ? error.response?.data?.error?.code : undefined;
 }

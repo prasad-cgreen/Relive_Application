@@ -50,6 +50,22 @@ export function cityAndState(address: Address | undefined): string | null {
   return [...new Set([city, address?.state])].filter(Boolean).join(", ") || null; // Set: "Delhi", not "Delhi, Delhi"
 }
 
+/**
+ * Scans per city, most first: `spots` (most scanned first) with the same name are added up, and keep the busiest one's
+ * coordinates for the map. other: the rest of the `located` scans, in places without a name or not among the spots.
+ */
+export function scansByCity(spots: { lat: number; lng: number; scans: number; name: string | null }[], located: number) {
+  const cities = new Map<string, { name: string; lat: number; lng: number; scans: number }>();
+  for (const { name, ...spot } of spots) {
+    if (!name) continue;
+    const city = cities.get(name);
+    if (city) city.scans += spot.scans;
+    else cities.set(name, { name, ...spot });
+  }
+  const places = [...cities.values()].sort((a, b) => b.scans - a.scans);
+  return { places, other: located - places.reduce((sum, { scans }) => sum + scans, 0) };
+}
+
 // ponytail: names are kept in memory, so they are looked up again after a restart; a table if that ever gets slow
 const places = new Map<string, Promise<string | null>>();
 let previous: Promise<unknown> = Promise.resolve();

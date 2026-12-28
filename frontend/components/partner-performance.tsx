@@ -6,7 +6,7 @@
 
 import { AlertCircle, BadgeCheck, FileCheck2, Loader2, QrCode, ScanLine, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
-import { plural, ui } from "./agent-admin-dialogs";
+import { formatMobile, plural, ui } from "./agent-admin-dialogs";
 import {
   ActivityCard, Choice, CommissionCard, day, dayTime, Kpi, Kpis, LINE, num, pct, Row, SCANS, Section, share, visitorsHint, type CommissionFigures, type Day,
 } from "./dashboard-ui";
@@ -31,13 +31,16 @@ export type Performance = {
   qrCodes: PerformanceQr[];
   recent: {
     registeredAt: string; initial: string; mobileLast4: string; qrLabel: string | null; source: string; status: "REGISTERED" | "COMPLETED";
-    category?: LoanCategory | null; // staff only
+    // Only for those above the partner, never on a CSP's own page. name: "Neha ####", or in full for the Super Admin.
+    // category: null until onboarded.
+    name?: string | null; category?: LoanCategory | null;
+    mobile?: string | null; // staff only: the full number
     noReport?: { reason: NoReportReason; lastTriedAt: string | null } | null; // staff only; null once onboarded
   }[];
   activity: Activity;
   commission: CommissionFigures | null;
   // Staff only: scans per ~100 m area (top 10), from customers who allowed location; located = scans that had one.
-  areas?: { located: number; top: { lat: number; lng: number; scans: number }[] };
+  areas?: { located: number };
   details?: { label: string; value: string }[]; // staff only: the other columns of the uploaded sheet
 };
 
@@ -209,15 +212,21 @@ const NO_REPORT: Record<NoReportReason, { label: string; detail: string }> = {
   UNKNOWN: { label: "Reason not recorded", detail: "A report came back but wasn't saved." },
 };
 
+// Column widths of the customer list.
+const LOAN = "sm:w-24";
+const STEP = "sm:w-24";
+
 function Customers({ data, wide }: { data: Performance; wide: boolean }) {
   const [filter, setFilter] = useState<CustomerFilter>("ALL");
   const { recent, totals } = data;
   const matching = (value: CustomerFilter) => recent.filter((customer) => value === "ALL" || customer.status === value);
   const shown = matching(filter);
+  const named = recent.some((customer) => customer.name !== undefined); // the viewer is above this partner
+  const full = recent.some((customer) => customer.mobile !== undefined); // the Super Admin: nothing hidden
   return (
     <Section
       title="Customers" className={wide ? "lg:col-span-3" : "lg:col-span-2"}
-      hint={`${totals.registrations > recent.length ? `Latest ${recent.length} of ${num(totals.registrations)}. ` : ""}Only the first letter of their name and the last 4 digits of their number.`}
+      hint={`${totals.registrations > recent.length ? `Latest ${recent.length} of ${num(totals.registrations)}. ` : ""}${full ? "Only the Super Admin sees full names and numbers" : `${named ? "Only their first name" : "Only the first letter of their name"} and the last 4 digits of their number`}.`}
       aside={recent.length > 0 && <Choice label="Show customers" value={filter} onChange={setFilter} options={CUSTOMER_FILTERS.map((option) => ({ ...option, count: matching(option.value).length }))} />}
     >
       {shown.length === 0 ? (
@@ -225,11 +234,19 @@ function Customers({ data, wide }: { data: Performance; wide: boolean }) {
       ) : (
         // relative: keeps the rows' screen-reader text inside the scroll box, or it stretches the page
         <ul className="relative mt-3 max-h-[36rem] divide-y divide-[#eef3f0] overflow-y-auto">
+          {named && (
+            <li className={`sticky top-0 z-10 flex gap-3 bg-white py-2 pr-1 text-xs font-medium max-sm:hidden ${ui.muted}`} aria-hidden="true">
+              <span className="flex-1">Customer</span><span className={LOAN}>Loan status</span><span className={STEP}>Progress</span>
+            </li>
+          )}
           {shown.map((customer, index) => (
             <li key={`${customer.registeredAt}-${index}`} className="flex items-center gap-3 py-3 pr-1 text-sm">
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-semibold text-emerald-800" aria-hidden="true">{customer.initial || "?"}</span>
               <div className="min-w-0 flex-1">
-                <p className="font-medium tabular-nums"><span className="sr-only">{customer.initial} </span>•••• {customer.mobileLast4}</p>
+                <p className="font-medium tabular-nums">
+                  {named ? <span className="mr-2">{customer.name ?? "No name saved"}</span> : <span className="sr-only">{customer.initial} </span>}
+                  <span className={named ? `font-normal whitespace-nowrap ${ui.muted}` : ""}>{customer.mobile ? formatMobile(customer.mobile) : `•••• ${customer.mobileLast4}`}</span>
+                </p>
                 <p className={`truncate text-xs ${ui.muted}`}>
                   {dayTime(customer.registeredAt)} · {customer.source === "QR" ? `via ${customer.qrLabel && customer.qrLabel !== "Default" ? customer.qrLabel : "main QR code"}` : "typed the referral code"}
                 </p>
@@ -245,10 +262,18 @@ function Customers({ data, wide }: { data: Performance; wide: boolean }) {
                   </p>
                 )}
               </div>
-              <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 max-sm:flex-col max-sm:items-end">
-                {customer.category && <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${CATEGORY[customer.category].tag}`}>{CATEGORY[customer.category].label}</span>}
-                <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${customer.status === "COMPLETED" ? "bg-emerald-50 text-emerald-800" : "bg-[#eef3f0] text-[#5d7367]"}`}>
-                  {customer.status === "COMPLETED" ? "Onboarded" : "Registered"}
+              <div className="flex shrink-0 items-center gap-3 max-sm:flex-col max-sm:items-end max-sm:gap-1.5">
+                {named && (
+                  <span className={LOAN}>
+                    {customer.category ? (
+                      <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${CATEGORY[customer.category].tag}`}><span className="sm:sr-only">Loan: </span>{CATEGORY[customer.category].label}</span>
+                    ) : <span className={`max-sm:hidden ${ui.muted}`}><span aria-hidden="true">—</span><span className="sr-only">No loan status yet</span></span>}
+                  </span>
+                )}
+                <span className={named ? STEP : ""}>
+                  <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${customer.status === "COMPLETED" ? "bg-emerald-50 text-emerald-800" : "bg-[#eef3f0] text-[#5d7367]"}`}>
+                    {customer.status === "COMPLETED" ? "Onboarded" : "Registered"}
+                  </span>
                 </span>
               </div>
             </li>

@@ -9,7 +9,7 @@ import {
   type CheckedRow, type Commission, type LevelKind, type ManagerKind, type PartnerKind, type SheetRow,
 } from "@relive/shared";
 import { AlertCircle, Check, CheckCircle2, Copy, Download, Eye, EyeOff, FileSpreadsheet, Loader2, QrCode, UploadCloud, UserPlus, X } from "lucide-react";
-import { Dialog, Tabs } from "radix-ui";
+import { Dialog } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, apiErrorCode } from "../lib/api";
@@ -169,19 +169,22 @@ function batches(rows: PreviewRow[]) {
   return all.filter((batch) => batch.length);
 }
 
-const KIND_CHOICE: Record<LevelKind, string> = { SUPER_DISTRIBUTOR: "Super distributor", DISTRIBUTOR: "Distributor", MERCHANT: "CSP (shop)" };
+/** What each level does, in a few words. */
+export const LEVEL_DOES: Record<LevelKind, string> = {
+  SUPER_DISTRIBUTOR: "Looks after distributors", DISTRIBUTOR: "Looks after CSPs", MERCHANT: "A shop with a QR code that brings in customers",
+};
 const NAME_HINT: Record<LevelKind, string> = { SUPER_DISTRIBUTOR: "e.g. Mehta Enterprises, Mumbai", DISTRIBUTOR: "e.g. Joshi Agencies, Thane", MERCHANT: "e.g. Sharma Medical, Andheri" };
 
 /**
- * `base`: the API these partners live at. `kinds`: the levels this viewer may add. `start`: what the page was showing,
- * so "Add" on a distributor's page adds a CSP under them. The Super Admin's sheet can also give each partner's level, who
- * they work under, their commission figures and any other details, all kept as they are; a distributor's gives names and numbers.
+ * One partner by hand, or many from a sheet (`tab`). `base`: the API these partners live at. `kinds`: the levels this viewer
+ * may add. `start`: what the page was showing; with a parentId (a distributor's page) there is nothing left to choose. The
+ * Super Admin's sheet can also give each partner's level, who they work under, their commission figures and any other
+ * details, all kept as they are; a distributor's gives names and numbers.
  */
 export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClose, onAdded, onImported, fail }: {
   tab: "one" | "csv"; base: string; viewer: Viewer; kinds: readonly LevelKind[]; agents: Agent[]; start: { kind: LevelKind; parentId?: string };
   onClose: () => void; onAdded: (agentId: string) => void; onImported: () => void; fail: Fail;
 }) {
-  const [mode, setMode] = useState(tab);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [file, setFile] = useState<Sheet | null>(null);
@@ -232,8 +235,9 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
   const invalid = rows.filter((row) => row.error);
   const saves = valid.every((row) => !row.known) ? "Add" : valid.every((row) => row.known) ? "Update" : "Save";
   // With a full sheet, the level and "works under" picked here are only for the rows that don't name a level themselves.
-  const fromSheet = mode === "csv" && full;
-  const asksLevel = !fromSheet || (!result && (!file || file.rows.some((row) => !row.level)));
+  const unnamed = file?.rows.filter((row) => !row.level).length ?? 0;
+  const asksLevel = !start.parentId && !result && (tab === "one" || !full || unnamed > 0);
+  const over = start.parentId && agents.find((agent) => agent.id === start.parentId)?.name;
   // "3 distributors" when the whole sheet is one level, else "3 partners".
   const sheetNoun = valid.every((row) => row.checked!.kind === valid[0]!.checked!.kind) ? kindNoun(valid[0]?.checked!.kind ?? kind) : "partner";
 
@@ -260,26 +264,28 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
     }
   };
 
-  // Underlined tabs, so "how" doesn't look like a second copy of the "Adding" toggle above it.
-  const tabClass =
-    "-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-1 pb-2.5 text-sm font-medium text-[#5d7367] transition hover:text-[#0c1a13] focus-visible:outline-none focus-visible:text-[#0c1a13] data-[state=active]:border-emerald-600 data-[state=active]:text-[#0c1a13] dark:text-[#8ba295] dark:hover:text-white dark:data-[state=active]:border-emerald-400 dark:data-[state=active]:text-white";
-
   return (
     <Modal
-      open onOpenChange={(open) => !open && onClose()} title={kinds.length > 1 ? "Add partners" : `Add ${kindNoun(kinds[0]!)}s`}
-      description={`They sign in at ${signInAddress()} with their mobile number.${
-        viewer === "ADMIN" ? " Adding a number that's already here updates it (and brings back a deleted one with its history)." : ""}`}
+      open onOpenChange={(open) => !open && onClose()}
+      title={tab === "csv" ? "Upload sheet" : kinds.length > 1 && !start.parentId ? "Add a partner" : `Add a ${noun}`}
+      description={tab === "csv" ? "Add many partners at once. You check every row before anything is saved."
+        : `${over ? `They will work under ${over}. ` : ""}They sign in at ${signInAddress()} with their mobile number.`}
     >
       {asksLevel && kinds.length > 1 && (
         <fieldset className="mb-4">
-          <legend className="text-sm font-medium">{fromSheet ? "Rows in the sheet without a level are" : "Adding"}</legend>
-          <div role="radiogroup" className="mt-1.5 flex gap-1 rounded-xl bg-[#eef3f0] p-1 dark:bg-[#08150f]">
+          <legend className="text-sm font-medium">
+            {tab === "one" ? "Who are you adding?" : full ? `${plural(unnamed, "row")} ${unnamed === 1 ? "doesn't" : "don't"} say who they are. Add them as` : "Everyone in this sheet is a"}
+          </legend>
+          <div role="radiogroup" className="mt-2 grid gap-2 sm:auto-cols-fr sm:grid-flow-col">
             {kinds.map((value) => (
               <button
                 key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => { setKind(value); setParentId(""); setError(""); }}
-                className={`flex-auto rounded-lg px-2 py-2 text-sm font-medium transition sm:px-3 ${kind === value ? "bg-white text-[#0c1a13] shadow-sm dark:bg-[#16291e] dark:text-white" : "text-[#5d7367] dark:text-[#8ba295]"}`}
+                className={`flex flex-col rounded-xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-600/15 ${
+                  kind === value ? "border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600" : "border-[#d8e3dc] hover:border-emerald-400"
+                }`}
               >
-                {KIND_CHOICE[value]}
+                <span className="block text-sm font-semibold">{KIND_LABEL[value]}</span>
+                <span className={`mt-0.5 block text-xs ${ui.muted}`}>{LEVEL_DOES[value]}</span>
               </button>
             ))}
           </div>
@@ -294,47 +300,40 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
           {viewer !== "ADMIN" && parents.length === 0 && <p className={`mt-1.5 text-xs ${ui.muted}`}>You have no {kindNoun(parentKind)}s yet. Add one first.</p>}
         </div>
       )}
-      <Tabs.Root value={mode} onValueChange={(value) => { setMode(value as typeof tab); setError(""); }}>
-        <Tabs.List aria-label={`How to add ${noun}s`} className="flex gap-6 border-b border-[#e1e9e4] dark:border-[#1a3526]">
-          <Tabs.Trigger value="one" className={tabClass}><UserPlus className="size-4" aria-hidden="true" />One {noun}</Tabs.Trigger>
-          <Tabs.Trigger value="csv" className={tabClass}><FileSpreadsheet className="size-4" aria-hidden="true" />Many from a sheet</Tabs.Trigger>
-        </Tabs.List>
-
-        <Tabs.Content value="one" className="mt-5 outline-none">
-          <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void addOne(event.currentTarget); }}>
-            <div>
-              <label htmlFor="agent-name" className="text-sm font-medium">{kind === "MERCHANT" ? "Shop name" : "Name or business name"}</label>
+      {tab === "one" ? (
+        <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void addOne(event.currentTarget); }}>
+          <div>
+            <label htmlFor="agent-name" className="text-sm font-medium">{kind === "MERCHANT" ? "Shop name" : "Name or business name"}</label>
+            <input
+              id="agent-name" name="name" required minLength={2} maxLength={80} autoComplete="off" autoFocus
+              placeholder={NAME_HINT[kind]} className={`${ui.input} mt-1.5`}
+            />
+          </div>
+          <div>
+            <label htmlFor="agent-mobile" className="text-sm font-medium">Mobile number</label>
+            <div className="mt-1.5 flex rounded-xl focus-within:ring-4 focus-within:ring-emerald-600/10">
+              <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[#d8e3dc] bg-[#f4f8f6] px-3 text-sm text-[#5d7367] dark:border-[#1a3526] dark:bg-[#12241a] dark:text-[#8ba295]">+91</span>
               <input
-                id="agent-name" name="name" required minLength={2} maxLength={80} autoComplete="off" autoFocus
-                placeholder={NAME_HINT[kind]} className={`${ui.input} mt-1.5`}
+                id="agent-mobile" name="mobile" required inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} autoComplete="off"
+                title="10-digit mobile number" placeholder="98765 00001" className={`${ui.input} rounded-l-none focus:ring-0`}
               />
             </div>
-            <div>
-              <label htmlFor="agent-mobile" className="text-sm font-medium">Mobile number</label>
-              <div className="mt-1.5 flex rounded-xl focus-within:ring-4 focus-within:ring-emerald-600/10">
-                <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[#d8e3dc] bg-[#f4f8f6] px-3 text-sm text-[#5d7367] dark:border-[#1a3526] dark:bg-[#12241a] dark:text-[#8ba295]">+91</span>
-                <input
-                  id="agent-mobile" name="mobile" required inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} autoComplete="off"
-                  title="10-digit mobile number" placeholder="98765 00001" className={`${ui.input} rounded-l-none focus:ring-0`}
-                />
-              </div>
-              <p className={`mt-1.5 text-xs ${ui.muted}`}>
-                The number they sign in with. Private: customers never see it, and it&apos;s never printed.
-              </p>
-            </div>
-            {kind === "MERCHANT" && <PhoneField id="agent-contact" name="publicPhone" label="Contact number on pamphlets (optional)" hint={CONTACT_HINT} />}
-            {error && <ErrorText>{error}</ErrorText>}
-            <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-              <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
-              <button type="submit" disabled={busy || parentMissing} className={ui.primary}>
-                {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : refersCustomers(kind) ? <QrCode className="size-4" aria-hidden="true" /> : <UserPlus className="size-4" aria-hidden="true" />}
-                {busy ? "Adding…" : refersCustomers(kind) ? "Add and create QR code" : `Add ${noun}`}
-              </button>
-            </div>
-          </form>
-        </Tabs.Content>
-
-        <Tabs.Content value="csv" className="mt-5 space-y-4 outline-none">
+            <p className={`mt-1.5 text-xs ${ui.muted}`}>
+              Private: customers never see it.{viewer === "ADMIN" && " If the number is already here, that partner is updated."}
+            </p>
+          </div>
+          {kind === "MERCHANT" && <PhoneField id="agent-contact" name="publicPhone" label="Contact number on pamphlets (optional)" hint={CONTACT_HINT} />}
+          {error && <ErrorText>{error}</ErrorText>}
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+            <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
+            <button type="submit" disabled={busy || parentMissing} className={ui.primary}>
+              {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : refersCustomers(kind) ? <QrCode className="size-4" aria-hidden="true" /> : <UserPlus className="size-4" aria-hidden="true" />}
+              {busy ? "Adding…" : refersCustomers(kind) ? "Add and create QR code" : `Add ${noun}`}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="space-y-4">
           {result ? (
             <>
               <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/30">
@@ -431,23 +430,23 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
                 <span className="grid size-12 place-items-center rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
                   <UploadCloud className="size-6" aria-hidden="true" />
                 </span>
-                <span className="mt-3 text-sm font-semibold">Drop an Excel or CSV file here, or <span className="text-emerald-700 underline underline-offset-2 dark:text-emerald-400">choose one</span></span>
+                <span className="mt-3 text-sm font-semibold">Drop your Excel or CSV file here, or <span className="text-emerald-700 underline underline-offset-2 dark:text-emerald-400">choose one</span></span>
                 <span className={`mt-1 text-xs ${ui.muted}`}>
-                  {full ? "The Relive import format: user type, name, mobile number and commission figures. Other columns are kept too." : "Two columns: name and mobile number."} You&apos;ll see every row before anything is saved.
+                  {full ? "The sheet itself says who each person is: super distributor, distributor or CSP." : "Two columns: name and mobile number."}
                 </span>
                 <input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={(event) => { void readFile(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
               </label>
               {error && <ErrorText>{error}</ErrorText>}
               <div className="flex items-center justify-between gap-3 rounded-xl bg-[#f6f8f7] px-3.5 py-3 text-sm dark:bg-[#08150f]">
-                <span className={ui.muted}>Not sure of the format?</span>
+                <span className={ui.muted}>Don&apos;t have the sheet yet?</span>
                 <a href={full ? ONBOARDING_TEMPLATE : TEMPLATE} download={full ? "relive-onboarding-template.csv" : `relive-${noun.replace(" ", "-")}s-template.csv`} className="inline-flex items-center gap-1.5 font-medium text-emerald-700 hover:underline dark:text-emerald-400">
-                  <Download className="size-4" aria-hidden="true" /> Download template
+                  <Download className="size-4" aria-hidden="true" /> Download an example
                 </a>
               </div>
             </>
           )}
-        </Tabs.Content>
-      </Tabs.Root>
+        </div>
+      )}
     </Modal>
   );
 }
@@ -471,7 +470,7 @@ function ParentSelect({ id, value, onChange, parents, agents, none }: {
       <select id={id} value={value} onChange={(event) => onChange(event.target.value)} className={`${ui.input} mt-1.5`}>
         <option value="">{none}</option>
         {parents.map((parent) => (
-          <option key={parent.id} value={parent.id}>{parent.name}{above(parent) ? ` (under ${above(parent)})` : ""}{parent.active ? "" : " (inactive)"}</option>
+          <option key={parent.id} value={parent.id}>{parent.name}{above(parent) ? ` (under ${above(parent)})` : ""}{parent.active ? "" : " (switched off)"}</option>
         ))}
       </select>
     </>
@@ -561,7 +560,7 @@ export function QrDialog({ qr, onClose }: { qr: AgentQr; onClose: () => void }) 
         {contact && <p className="text-sm font-medium tabular-nums text-emerald-700 dark:text-emerald-400">Contact {contact}</p>}
         {!agent.active && (
           <p className="mx-auto mt-3 max-w-xs rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-            This {kindNoun(agent.kind)} is inactive. Reactivate them before sharing this code.
+            This {kindNoun(agent.kind)} is switched off. Switch them on before sharing this code.
           </p>
         )}
       </div>
@@ -739,10 +738,10 @@ export function DeleteDialog({ agent, team, onClose, onConfirm, onDeactivate }: 
     return (
       <Modal
         open onOpenChange={(open) => !open && onClose()} title={`${agent.name} can't be deleted yet`}
-        description={`${plural(team, "partner")} ${team === 1 ? "works" : "work"} under them. Move or delete ${team === 1 ? "that one" : "those"} first. To stop only this ${noun}, deactivate them instead.`}
+        description={`${plural(team, "partner")} ${team === 1 ? "works" : "work"} under them. Move or delete ${team === 1 ? "that one" : "those"} first. To stop only this ${noun}, switch off them instead.`}
       >
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          {agent.active && <button type="button" onClick={onDeactivate} className={ui.secondary}>Deactivate instead</button>}
+          {agent.active && <button type="button" onClick={onDeactivate} className={ui.secondary}>Switch off instead</button>}
           <button type="button" onClick={onClose} className={ui.primary}>Close</button>
         </div>
       </Modal>
@@ -752,23 +751,23 @@ export function DeleteDialog({ agent, team, onClose, onConfirm, onDeactivate }: 
     <Modal
       open onOpenChange={(open) => !open && onClose()} title={`Delete ${agent.name}?`}
       description={refersCustomers(agent.kind)
-        ? `Their QR codes and referral code stop working${agent.kind === "MERCHANT" ? " and they can't sign in" : ""}. The users they referred keep their accounts.`
+        ? `Their QR codes and referral code stop working${agent.kind === "MERCHANT" ? " and they can't sign in" : ""}. The customers they brought in keep their accounts.`
         : "They can't sign in any more."}
     >
       {history && (
         <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <p>
-            {agent.name} has <strong>{plural(agent.scans, "scan")}</strong> and <strong>{plural(agent.referrals, "referral")}</strong>, so they&apos;re
-            archived rather than deleted: their history stays in the numbers (filter: Archived), and adding their number again brings them back.
-            {agent.active ? " To pause them for now, deactivate them instead." : ""}
+            {agent.name} has <strong>{plural(agent.scans, "scan")}</strong> and <strong>{plural(agent.referrals, "registered customer")}</strong>. These
+            stay in the numbers, and you can still find them under Deleted. Adding their number again brings them back.
+            {agent.active ? " To pause them for now, switch them off instead." : ""}
           </p>
         </div>
       )}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
         {history && agent.active && (
-          <button type="button" onClick={onDeactivate} className={ui.secondary}>Deactivate instead</button>
+          <button type="button" onClick={onDeactivate} className={ui.secondary}>Switch off instead</button>
         )}
         <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }} className={ui.danger}>
           {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {history ? `Archive ${noun}` : `Delete ${noun}`}
@@ -784,15 +783,15 @@ export function DeactivateDialog({ agent, onClose, onConfirm }: { agent: Agent; 
   const [busy, setBusy] = useState(false);
   return (
     <Modal
-      open onOpenChange={(open) => !open && onClose()} title={`Deactivate ${agent.name}?`}
+      open onOpenChange={(open) => !open && onClose()} title={`Switch off ${agent.name}?`}
       description={refersCustomers(agent.kind)
-        ? `Their number and QR codes stop earning referrals${agent.kind === "MERCHANT" ? ", and they're signed out" : ""}. Their past referrals stay, and you can reactivate them at any time.`
-        : "They're signed out and can't manage anyone. The partners under them keep working. You can reactivate them at any time."}
+        ? `Their number and QR codes stop bringing in customers${agent.kind === "MERCHANT" ? ", and they're signed out" : ""}. Their past numbers stay, and you can switch them on again at any time.`
+        : "They're signed out and can't manage anyone. The partners under them keep working. You can switch them on again at any time."}
     >
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" onClick={onClose} className={ui.secondary}>Keep active</button>
         <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }} className={ui.danger}>
-          {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} Deactivate
+          {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} Switch off
         </button>
       </div>
     </Modal>

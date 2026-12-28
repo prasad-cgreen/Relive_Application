@@ -25,7 +25,6 @@ export const SCANS = "#2a78d6";
 export const REGISTERED = "#059669";
 const PAID = "#059669";
 const PENDING = "#f2a600";
-const STEPS = ["#6cc5a1", "#1f9d74", "#065f46"]; // scan to onboarded, light to dark
 /** Levels, darkest at the top. */
 export const LEVEL_LOOK: Record<Kind, { avatar: string; badge: string }> = {
   SUPER_DISTRIBUTOR: { avatar: "bg-[#0b3b2a] text-white", badge: "bg-[#0b3b2a] text-white" },
@@ -42,8 +41,8 @@ export const LINE = "border-[#eef3f0]";
 export const barButton = "inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm text-white/70 transition hover:bg-white/[0.07] hover:text-white";
 /** Buttons on the dark header. */
 export const onDark = {
-  primary: "inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 text-sm font-semibold text-[#04140b] transition hover:bg-emerald-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/40 disabled:pointer-events-none disabled:opacity-60",
-  secondary: "inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/[0.06] px-4 text-sm font-medium text-white transition hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20 disabled:pointer-events-none disabled:opacity-60",
+  primary: "inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-400 px-4 text-sm font-semibold text-[#04140b] transition hover:bg-emerald-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/40 disabled:pointer-events-none disabled:opacity-60",
+  secondary: "inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/20 bg-white/[0.06] px-4 text-sm font-medium text-white transition hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20 disabled:pointer-events-none disabled:opacity-60",
 };
 
 export function Shell({ badge, bar, children }: { badge: string; bar: React.ReactNode; children: React.ReactNode }) {
@@ -308,32 +307,6 @@ export function ActivityCard({ days, className = "" }: { days: Day[] | undefined
           </table>
         </>
       )}
-    </Section>
-  );
-}
-
-// ─── From scan to onboarded ──────────────────────────────────────────────────
-
-export function Funnel({ visitors, registered, viaQr, onboarded, className = "" }: { visitors: number; registered: number; viaQr: number; onboarded: number; className?: string }) {
-  const most = Math.max(visitors, registered, 1);
-  const steps = [
-    { label: "Visitors", value: visitors, note: "People who scanned a QR code" },
-    { label: "Registered", value: registered, note: visitors ? `${pct(viaQr, visitors)} of visitors${registered > viaQr ? `, and ${num(registered - viaQr)} who typed the code` : ""}` : "Completed the PAN step" },
-    { label: "Onboarded", value: onboarded, note: registered ? `${pct(onboarded, registered)} of registered` : "Credit report ready" },
-  ];
-  return (
-    <Section title="From scan to onboarded" hint="All time" className={className}>
-      <ol className="mt-5 flex flex-1 flex-col justify-around gap-5">
-        {steps.map(({ label, value, note }, index) => (
-          <li key={label}>
-            <p className="flex items-baseline justify-between gap-3 text-sm"><span className="font-medium">{label}</span><span className="text-lg font-semibold tabular-nums">{num(value)}</span></p>
-            <span className="mt-1.5 block h-3 rounded-r-[4px] bg-[#f3f6f4]" aria-hidden="true">
-              <span className="block h-full rounded-r-[4px]" style={{ width: `${share(value, most)}%`, background: STEPS[index] }} />
-            </span>
-            <p className={`mt-1.5 text-xs ${ui.muted}`}>{note}</p>
-          </li>
-        ))}
-      </ol>
     </Section>
   );
 }
