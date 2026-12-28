@@ -13,7 +13,8 @@ export const csvCell = (value: unknown) => {
 
 const IST_MS = 5.5 * 3_600_000;
 const DAY_MS = 24 * 3_600_000;
-const indianDay = (date: Date) => new Date(date.getTime() + IST_MS).toISOString().slice(0, 10);
+/** 2026-12-28 */
+export const indianDay = (date: Date) => new Date(date.getTime() + IST_MS).toISOString().slice(0, 10);
 
 export function toCsv({ columns, rows }: Table) {
   const cell = (value: Cell) => {

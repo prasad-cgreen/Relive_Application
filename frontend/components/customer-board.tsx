@@ -10,6 +10,7 @@ import { api } from "../lib/api";
 import { formatMobile, ui, type Fail } from "./agent-admin-dialogs";
 import { CustomerDetail } from "./customer-detail";
 import { CARD, Choice, Content, day, Hero, initials, num } from "./dashboard-ui";
+import { DownloadReport } from "./download-report";
 import { CATEGORY, type LoanCategory } from "./partner-performance";
 
 type Customer = {
@@ -77,7 +78,7 @@ export function CustomerBoard({ switcher, fail }: { switcher: React.ReactNode; f
       {/* Only hidden behind a customer's page, so going back is instant and in the same place. */}
       <div hidden={Boolean(openId)}>
         <Hero
-          back={switcher} title="Customers"
+          back={switcher} title="Customers" actions={<DownloadReport path="/admin/agents/report" everyone fail={fail} />}
           below={<p className="mt-1.5 max-w-2xl text-sm text-white/65">Everyone who signed in to Relive, with or without a partner. Click a name for their score, loans and what they need.</p>}
         />
         <Content>
