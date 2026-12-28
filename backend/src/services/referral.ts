@@ -162,22 +162,22 @@ export async function noReportReasons(partnerIds: string[] | null) {
 }
 
 /**
- * Who is looking at customers. PARTNER: a CSP at their own; MANAGER: a distributor above the CSP; STAFF: the Super Admin,
- * who sees everything (decided 28 Dec 2026).
+ * Who is looking at customers. STAFF: the Super Admin, the only one who sees full names and numbers. PARTNER: everyone
+ * else, a CSP as well as the distributors above them (decided 28 Dec 2026).
  */
-export type Viewer = "PARTNER" | "MANAGER" | "STAFF";
+export type Viewer = "PARTNER" | "STAFF";
 
 /**
- * The customers credited to these partners, newest first, each with their loan category once onboarded. PARTNER: first
- * letter of the name and last 4 digits of the mobile. MANAGER: also the first name, with "####" for the rest. STAFF: the
- * full name and mobile.
+ * The customers credited to these partners, newest first, each with their loan category once onboarded. PARTNER: the
+ * first name, with "####" for the rest, and the last 4 digits of the mobile. STAFF: the full name and mobile.
  */
 export async function customersOf(partnerIds: string[] | null, viewer: Viewer, limit?: number) {
   // For anyone but STAFF the number and the rest of the name stay in the database: only whether there is more comes out.
-  const names = viewer === "PARTNER" ? Prisma.empty : viewer === "STAFF" ? Prisma.sql`,
+  // A dot or hyphen ends the first name too: "Neha.Kulkarni" can be typed in one field.
+  const names = viewer === "STAFF" ? Prisma.sql`,
            regexp_replace(btrim(concat_ws(' ', p.first_name, p.last_name)), '[[:space:]]+', ' ', 'g') AS full_name, u.mobile` : Prisma.sql`,
-           (regexp_split_to_array(btrim(p.first_name), '[[:space:]]+'))[1] AS first_name,
-           btrim(p.first_name) ~ '[[:space:]]' OR btrim(p.last_name) <> '' AS more_name`;
+           (regexp_split_to_array(btrim(p.first_name), '[[:space:].-]+'))[1] AS first_name,
+           btrim(p.first_name) ~ '[[:space:].-]' OR btrim(p.last_name) <> '' AS more_name`;
   const rows = await production.$queryRaw<{
     partner_id: string; referral_id: string; pan_completed_at: Date; customer_initial: string | null; customer_mobile_last4: string; qr_label: string | null; source: string; referral_status: string;
     category: LoanCategory | null; first_name?: string | null; more_name?: boolean | null; full_name?: string; mobile?: string | null;
@@ -193,15 +193,14 @@ export async function customersOf(partnerIds: string[] | null, viewer: Viewer, l
     WHERE m.partner_id ${ofPartners(partnerIds)}
     ORDER BY m.pan_completed_at DESC ${limit ? Prisma.sql`LIMIT ${limit}` : Prisma.empty}`;
   return rows.map(({ first_name: first, more_name: more, full_name: full, mobile = null, ...row }) => ({
-    ...row, mobile, name: viewer === "STAFF" ? full || null : viewer === "MANAGER" ? maskedName(first, more) : null,
+    ...row, mobile, name: viewer === "STAFF" ? full || null : maskedName(first, more),
   }));
 }
 
 /**
- * One partner's numbers: totals, each QR code, and the latest 50 customers credited to them, masked (first letter of the
- * name, last 4 digits of the mobile), with their loan category, or why they have no report yet (CSPs since 28 Dec 2026: the
- * commission depends on it). Their distributors (MANAGER) also get the first name, with "####" for the rest; the Super
- * Admin (STAFF) the full name and mobile.
+ * One partner's numbers: totals, each QR code, and the latest 50 customers credited to them, with their loan category, or
+ * why they have no report yet (CSPs since 28 Dec 2026: the commission depends on it). Names and numbers are masked for
+ * everyone but the Super Admin (customersOf).
  * Signed in (mobileVerified) counts new customers only: people who weren't registered with Relive when they signed in
  * on one of this partner's scans. Customers who were (returningCustomers) are counted apart; they are never credited
  * (firstTouch), so they never show up in registrations either.
@@ -264,8 +263,7 @@ export async function partnerPerformance(partnerId: string, viewer: Viewer = "PA
     recent: recent.map((r) => ({
       registeredAt: r.pan_completed_at.toISOString(), initial: r.customer_initial ?? "", mobileLast4: r.customer_mobile_last4,
       qrLabel: r.qr_label, source: r.source, status: r.referral_status,
-      category: r.category, noReport: noReport.get(r.referral_id) ?? null,
-      ...(viewer !== "PARTNER" && { name: r.name }),
+      category: r.category, noReport: noReport.get(r.referral_id) ?? null, name: r.name,
       ...(viewer === "STAFF" && { mobile: r.mobile }),
     })),
   };

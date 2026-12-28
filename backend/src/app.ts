@@ -1057,7 +1057,7 @@ partners.get("/:id/performance", async (req, res) => {
   const staff = !req.manager;
   const { kind } = await production.agent.findUniqueOrThrow({ where: { id }, select: { kind: true } });
   const [performance, areas, activity, commission, details] = await Promise.all([
-    partnerPerformance(id, staff ? "STAFF" : "MANAGER"), staff ? scanAreas(id) : undefined, partnerActivity(id, kind), commissionOf(id), staff ? sheetDetails(id) : undefined,
+    partnerPerformance(id, staff ? "STAFF" : "PARTNER"), staff ? scanAreas(id) : undefined, partnerActivity(id, kind), commissionOf(id), staff ? sheetDetails(id) : undefined,
   ]);
   res.json({ ...performance, areas, activity, commission, details });
 });

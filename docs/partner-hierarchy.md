@@ -28,7 +28,7 @@ On screen a merchant is called a **CSP**. In the code and database it is still `
 | Switch off and on | Yes | Their network, but can't undo a switch-off by Relive | Their network, but can't undo a switch-off from above |
 | Move under someone else, delete | Yes | No | No |
 
-- The Super Admin sees customers in full, on the page and in the report (decided 28 December 2026). For distributors, names show as "Neha ####" with the last 4 digits; the rest never leaves the server. A CSP sees the first letter of the name and the last 4 digits and, since 28 December 2026, each customer's loan status or why they aren't onboarded yet, as their commission depends on it.
+- The Super Admin sees customers in full, on the page and in the report (decided 28 December 2026). Every other level, CSPs included, sees "Neha ####" and "###### 6009": the first name and the last 4 digits. The rest never leaves the server. Since 28 December 2026 a CSP also sees each customer's loan status or why they aren't onboarded yet, as their commission depends on it.
 - The privacy policy says that partners see this ("Who we share it with", added 28 December 2026). Customers who sign in from then on are recorded as agreeing to `relive-consent-v4`; older consents are for a policy without that line.
 - A super distributor's or distributor's numbers are the totals of everyone under them. They have no QR code, and their mobile number is not a referral code.
 - Switching off a distributor signs them out. The CSPs under them keep working.
@@ -57,7 +57,7 @@ Added 28 December 2026. Every level has **Download report** at the top of their 
 | CSV: partners | The Partners tab. Not for a CSP |
 | CSV: customers | The Customers tab: all of them, not only the latest 50 as on the page |
 
-- It shows nothing the person can't see on their pages. The Super Admin: everyone, with customers' full names and numbers, and the sheet's other columns. Distributors: only the people under them, names as "Neha ####", the last 4 digits of the number. A CSP gets the first letter only.
+- It shows nothing the person can't see on their pages. The Super Admin: everyone, with customers' full names and numbers, and the sheet's other columns. Distributors: only the people under them. For distributors and CSPs, customers show as "Neha ####" and "###### 6009".
 - In the Partners tab a distributor's numbers include everyone under them, as on the page, so adding up that column counts people twice. The Summary has the right totals.
 - Every download is recorded in the audit log (`REPORT_DOWNLOADED`: who, which file, how many customers).
 - Code: `backend/src/services/report.ts` (what is in it), `backend/src/lib/spreadsheet.ts` (writes the files), `frontend/components/download-report.tsx`.

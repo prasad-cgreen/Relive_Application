@@ -1,8 +1,8 @@
 "use client";
 
 // One partner's numbers: a CSP's own dashboard (/merchant) and a partner's page for whoever manages them
-// (partner-detail.tsx). Customers come masked from the server (first letter of the name, last 4 digits). The staff-only
-// fields below are only sent to the Super Admin.
+// (partner-detail.tsx). The server sends full customer names and numbers to the Super Admin only; everyone else gets the
+// first name and the last 4 digits. The staff-only fields below are only sent to the Super Admin.
 
 import { AlertCircle, BadgeCheck, FileCheck2, Loader2, QrCode, ScanLine, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
@@ -33,8 +33,7 @@ export type Performance = {
     registeredAt: string; initial: string; mobileLast4: string; qrLabel: string | null; source: string; status: "REGISTERED" | "COMPLETED";
     category: LoanCategory | null; // null until onboarded
     noReport: { reason: NoReportReason; lastTriedAt: string | null } | null; // null once onboarded
-    // Only for those above the partner, never on a CSP's own page: "Neha ####", or in full for the Super Admin.
-    name?: string | null;
+    name: string | null; // "Neha ####", or in full for the Super Admin
     mobile?: string | null; // staff only: the full number
   }[];
   activity: Activity;
@@ -223,12 +222,11 @@ function Customers({ data, wide }: { data: Performance; wide: boolean }) {
   const { recent, totals } = data;
   const matching = (value: CustomerFilter) => recent.filter((customer) => value === "ALL" || customer.status === value);
   const shown = matching(filter);
-  const named = recent.some((customer) => customer.name !== undefined); // the viewer is above this partner
   const full = recent.some((customer) => customer.mobile !== undefined); // the Super Admin: nothing hidden
   return (
     <Section
       title="Customers" className={wide ? "lg:col-span-3" : "lg:col-span-2"}
-      hint={`${totals.registrations > recent.length ? `Latest ${recent.length} of ${num(totals.registrations)}. ` : ""}${full ? "Only the Super Admin sees full names and numbers" : `${named ? "Only their first name" : "Only the first letter of their name"} and the last 4 digits of their number`}.`}
+      hint={`${totals.registrations > recent.length ? `Latest ${recent.length} of ${num(totals.registrations)}. ` : ""}${full ? "Only the Super Admin sees full names and numbers" : "Only their first name and the last 4 digits of their number"}.`}
       aside={recent.length > 0 && <Choice label="Show customers" value={filter} onChange={setFilter} options={CUSTOMER_FILTERS.map((option) => ({ ...option, count: matching(option.value).length }))} />}
     >
       {shown.length === 0 ? (
@@ -244,8 +242,8 @@ function Customers({ data, wide }: { data: Performance; wide: boolean }) {
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-semibold text-emerald-800" aria-hidden="true">{customer.initial || "?"}</span>
               <div className="min-w-0 flex-1">
                 <p className="font-medium tabular-nums">
-                  {named ? <span className="mr-2">{customer.name ?? "No name saved"}</span> : <span className="sr-only">{customer.initial} </span>}
-                  <span className={named ? `font-normal whitespace-nowrap ${ui.muted}` : ""}>{customer.mobile ? formatMobile(customer.mobile) : `•••• ${customer.mobileLast4}`}</span>
+                  <span className="mr-2 max-sm:block">{customer.name ?? "No name saved"}</span>
+                  <span className={`font-normal whitespace-nowrap ${ui.muted}`}>{customer.mobile ? formatMobile(customer.mobile) : `###### ${customer.mobileLast4}`}</span>
                 </p>
                 <p className={`truncate text-xs ${ui.muted}`}>
                   {dayTime(customer.registeredAt)} · {customer.source === "QR" ? `via ${customer.qrLabel && customer.qrLabel !== "Default" ? customer.qrLabel : "main QR code"}` : "typed the referral code"}
