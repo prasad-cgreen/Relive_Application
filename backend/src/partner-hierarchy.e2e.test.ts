@@ -301,7 +301,29 @@ describe("Partner hierarchy", () => {
     await production.creditReport.updateMany({ where: { userId }, data: { loanCategory: "OTHER" } });
     // The Super Admin sees them in full.
     await production.userProfile.update({ where: { userId }, data: { firstName: "NEHA  RAVI ", lastName: "Kulkarni" } });
-    expect((await staff.get(`${ADMIN}/${ids.c1}/performance`).expect(200)).body.recent).toEqual([{ ...seen, name: "NEHA RAVI Kulkarni", mobile: customerNo, status: "COMPLETED", category: "OTHER", noReport: null }]);
+    expect((await staff.get(`${ADMIN}/${ids.c1}/performance`).expect(200)).body.recent).toEqual([{ ...seen, name: "NEHA RAVI Kulkarni", mobile: customerNo, id: userId, status: "COMPLETED", category: "OTHER", noReport: null }]);
+    // Their own page: the Super Admin only, and every look is recorded.
+    const page = `/api/v1/admin/customers/${userId}`;
+    for (const client of [request.agent(app), signedIn.sd1, signedIn.d1, signedIn.c1]) for (const path of [page, `${page}/places`, `${page}/report-pdf`]) await client.get(path).expect(401);
+    const { body } = await staff.get(page).expect(200);
+    expect(body).toMatchObject({
+      id: userId, name: "NEHA RAVI Kulkarni", mobile: customerNo, referral: { source: "QR", partner: { id: ids.c1 }, qrLabel: null, place: null }, visits: [{ id: visitId, place: null }],
+      fetches: [{ outcome: "READY" }], report: { noHistory: false, bureau: "EXPERIAN", score: 782, category: "OTHER" },
+    });
+    expect(body.report.loans.length).toBeGreaterThan(0);
+    // The bureau's PDF, once there is one (the mock bureau has none).
+    expect(body.report.pdf).toBe(false);
+    await staff.get(`${page}/report-pdf`).expect(404);
+    const { id: reportId } = await production.creditReport.findFirstOrThrow({ where: { userId }, select: { id: true } });
+    const content = new Uint8Array(Buffer.from("%PDF-1.4 test"));
+    await production.creditReportPdf.create({ data: { reportId, content } });
+    const file = await staff.get(`${page}/report-pdf`).expect(200).expect("Content-Type", /application\/pdf/);
+    expect(Buffer.from(file.body).equals(Buffer.from(content))).toBe(true);
+    expect(await audit.auditLog.count({ where: { eventType: "REPORT_PDF_EXPORTED", userRef: userId } })).toBe(1);
+    expect((await staff.get(`${page}/places`).expect(200)).body).toEqual({}); // no visit shared a location
+    expect(await audit.auditLog.count({ where: { eventType: "CUSTOMER_VIEWED", userRef: userId } })).toBe(1);
+    await staff.get(`/api/v1/admin/customers/${randomUUID()}`).expect(404);
+    await staff.get("/api/v1/admin/customers/not-an-id").expect(400);
   }, 60_000);
 
   it("each level downloads a report of its own people only, masked as on the page", async () => {

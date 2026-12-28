@@ -23,6 +23,7 @@ On screen a merchant is called a **CSP**. In the code and database it is still `
 | Add a number that is already registered | Updates that partner | Refused | Refused |
 | See scans, referrals and onboarded customers | Everyone | Their network | Their network |
 | See customers | Full name, full mobile number and loan status; also scan locations | First name, last 4 digits and loan status | First name, last 4 digits and loan status |
+| Open a customer's own page (below) | Yes | No | No |
 | See why a registered customer isn't onboarded yet | The reason, what happened and when it was last tried | The reason and what the customer can do | The reason and what the customer can do |
 | Show QR codes, set a CSP's pamphlet number | Yes | Their network | Their network |
 | Switch off and on | Yes | Their network, but can't undo a switch-off by Relive | Their network, but can't undo a switch-off from above |
@@ -46,6 +47,19 @@ Made simpler on 28 December 2026, for a Super Admin who sees it for the first ti
 4. **The list,** with everyone right under the person they work under. "View team" opens a distributor's page, "QR code" a CSP's code.
 
 Words on screen: "switched off" is `active = false`, and "deleted" with past numbers kept is `archived_at`.
+
+## A customer's page
+
+Added 28 December 2026, for the Super Admin only. On a CSP's or agent's page, a click on a customer's name opens it.
+
+- **Credit score:** the score of their latest report, what it means, their loan status, how much is still to pay and how much is overdue. **Download credit report** saves the bureau's own PDF, which has the customer's full PAN and addresses. Reports from before 18 November 2026, and some from that day, have no saved PDF; the page says so.
+- **Where they signed up:** the address and GPS of their phone when they opened the QR link. It isn't always the shop, and a customer can refuse to share it.
+- **Loans and cards:** the open ones, most overdue first, and the closed ones.
+- **What happened:** every visit through a QR link with its city, when they signed up, and every try for a credit report with why it failed.
+
+It only shows what is already saved: opening it asks no bureau and costs nothing. Every look is recorded in the audit log (`CUSTOMER_VIEWED`), and every PDF downloaded (`REPORT_PDF_EXPORTED`). Customers who came without a QR code or referral code are in no partner's list, so their page can't be reached by a click yet.
+
+Code: `backend/src/services/customer.ts`, `frontend/components/customer-detail.tsx`.
 
 ## The report
 

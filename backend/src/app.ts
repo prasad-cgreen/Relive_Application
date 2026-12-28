@@ -26,6 +26,7 @@ import { getWorkflow, lastReportRefusal } from "./services/workflow.js";
 import { placeName, scansByCity } from "./services/geocode.js";
 import { cspReport, networkReport, type Report } from "./services/report.js";
 import { allTickets, closeTicket, emailTicket, markRead, openTicket, ticketsOf, writeMessage } from "./services/tickets.js";
+import { customerDetails, customerPlaces, customerReportPdf } from "./services/customer.js";
 import { commissionOf, importPartners, movePartner, networkOf, placeUnder, savePartner, setPartnerActive, sheetDetails } from "./services/hierarchy.js";
 import {
   activeReferrer, agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, networkDays, partnerActivity, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
@@ -1067,6 +1068,25 @@ partners.get("/:id/places", superAdminOnly, async (req, res) => {
   const { top, located } = await scanAreas(req.params.id);
   res.json(scansByCity(await Promise.all(top.map(async (spot) => ({ ...spot, name: await placeName(spot.lat, spot.lng) }))), located));
 });
+
+// ---- One customer in full: the Super Admin only. Partners see theirs masked, in the performance above. Each look is
+// recorded, as it shows a credit report. ----
+const customerId = z.string().uuid("Unknown customer");
+app.get("/api/v1/admin/customers/:id", requireAdmin, async (req, res) => {
+  const id = customerId.parse(req.params.id);
+  const customer = await customerDetails(id);
+  if (!customer) throw new HttpError(404, "CUSTOMER_NOT_FOUND", "This customer no longer exists");
+  await writeAudit({ eventType: "CUSTOMER_VIEWED", userRef: id, status: "SUCCESS", requestId: req.requestId, metadata: { by: "ADMIN" } });
+  res.json(customer);
+});
+app.get("/api/v1/admin/customers/:id/report-pdf", requireAdmin, reportLimiter, async (req, res) => {
+  const id = customerId.parse(req.params.id);
+  const pdf = await customerReportPdf(id);
+  if (!pdf) throw new HttpError(404, "REPORT_PDF_UNAVAILABLE", "The bureau's PDF of this report wasn't saved");
+  await writeAudit({ eventType: "REPORT_PDF_EXPORTED", userRef: id, status: "SUCCESS", requestId: req.requestId, metadata: { reportId: pdf.reportId, bureau: pdf.bureau, via: "admin page" } });
+  res.attachment("credit-report.pdf").send(pdf.content);
+});
+app.get("/api/v1/admin/customers/:id/places", requireAdmin, async (req, res) => res.json(await customerPlaces(customerId.parse(req.params.id))));
 
 // ---- Help tickets: any signed-in partner asks, the Super Admin answers (services/tickets.ts). The text can hold personal
 // details, so the audit log only records who wrote on which ticket. ----

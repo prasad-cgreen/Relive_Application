@@ -16,9 +16,9 @@ export type PerformanceQr = {
 };
 // From the customer's credit report: written off if any loan was; NPA if an open loan is 90+ days overdue (or classed
 // sub-standard, doubtful or loss); otherwise other (backend: services/bureau.ts).
-type LoanCategory = "WRITE_OFF" | "NPA" | "OTHER";
+export type LoanCategory = "WRITE_OFF" | "NPA" | "OTHER";
 /** Why a registered customer has no credit report yet, from their latest fetch (backend: services/referral.ts). */
-type NoReportReason =
+export type NoReportReason =
   | "NO_CREDIT_RECORD" | "REPORT_PAN_MISMATCH" | "REPORT_MOBILE_NOT_LISTED" | "REPORT_IDENTITY_MISMATCH" | "TECHNICAL_ERROR" | "NOT_REQUESTED" | "UNKNOWN";
 /** days: the last 30 (Indian time), oldest first, a distributor's for their whole network; null = never scanned, or never signed in. */
 export type Activity = { days: Day[]; lastScanAt: string | null; lastSignInAt: string | null };
@@ -35,6 +35,7 @@ export type Performance = {
     noReport: { reason: NoReportReason; lastTriedAt: string | null } | null; // null once onboarded
     name: string | null; // "Neha ####", or in full for the Super Admin
     mobile?: string | null; // staff only: the full number
+    id?: string; // staff only: opens the customer's page
   }[];
   activity: Activity;
   commission: CommissionFigures | null;
@@ -43,16 +44,17 @@ export type Performance = {
   details?: { label: string; value: string }[]; // staff only: the other columns of the uploaded sheet
 };
 
-const CATEGORY: Record<LoanCategory, { label: string; dot: string; tag: string }> = {
+export const CATEGORY: Record<LoanCategory, { label: string; dot: string; tag: string }> = {
   WRITE_OFF: { label: "Write-off", dot: "bg-red-500", tag: "bg-red-50 text-red-800" },
   NPA: { label: "NPA", dot: "bg-amber-500", tag: "bg-amber-50 text-amber-900" },
   OTHER: { label: "Other", dot: "bg-slate-400", tag: "bg-slate-100 text-slate-700" },
 };
 
-/** `commission`: that card, worded for who is looking. `beside`: what stands next to the customers. */
-export function PerformanceView({ data, commission, onQr, busyQr, onDelete, qrAction, beside }: {
+/** `commission`: that card, worded for who is looking. `beside`: what stands next to the customers. `onCustomer`: opens a customer's page (Super Admin). */
+export function PerformanceView({ data, commission, onQr, busyQr, onDelete, qrAction, beside, onCustomer }: {
   data: Performance; commission: { title: string; hint: (uploaded: string) => string; empty: string };
   onQr?: (qr: PerformanceQr) => void; busyQr?: string; onDelete?: (qr: PerformanceQr) => void; qrAction?: React.ReactNode; beside?: React.ReactNode;
+  onCustomer?: (id: string) => void;
 }) {
   return (
     <>
@@ -66,7 +68,7 @@ export function PerformanceView({ data, commission, onQr, busyQr, onDelete, qrAc
         <LoanStatus totals={data.totals} />
       </Row>
       <Row top>
-        <Customers data={data} wide={!beside} />
+        <Customers data={data} wide={!beside} onOpen={onCustomer} />
         {beside}
       </Row>
     </>
@@ -203,7 +205,7 @@ const CUSTOMER_FILTERS: { value: CustomerFilter; label: string }[] = [{ value: "
 
 // Partners get the reason and what the customer can do; the Super Admin also what happened. The report has the same
 // labels (backend: services/report.ts).
-const NO_REPORT: Record<NoReportReason, { label: string; happened: string; todo: string }> = {
+export const NO_REPORT: Record<NoReportReason, { label: string; happened: string; todo: string }> = {
   NO_CREDIT_RECORD: { label: "No credit record found", happened: "Experian and CRIF have nothing for this name and mobile number.", todo: "They can try the number their bank has." },
   REPORT_PAN_MISMATCH: { label: "PAN didn't match", happened: "The report we got is for a different PAN.", todo: "They should check their name and PAN." },
   REPORT_MOBILE_NOT_LISTED: { label: "Mobile number didn't match", happened: "The report we got doesn't list their number.", todo: "They can try the number their bank has." },
@@ -217,7 +219,7 @@ const NO_REPORT: Record<NoReportReason, { label: string; happened: string; todo:
 const LOAN = "sm:w-24";
 const STEP = "sm:w-24";
 
-function Customers({ data, wide }: { data: Performance; wide: boolean }) {
+function Customers({ data, wide, onOpen }: { data: Performance; wide: boolean; onOpen?: (id: string) => void }) {
   const [filter, setFilter] = useState<CustomerFilter>("ALL");
   const { recent, totals } = data;
   const matching = (value: CustomerFilter) => recent.filter((customer) => value === "ALL" || customer.status === value);
@@ -226,7 +228,7 @@ function Customers({ data, wide }: { data: Performance; wide: boolean }) {
   return (
     <Section
       title="Customers" className={wide ? "lg:col-span-3" : "lg:col-span-2"}
-      hint={`${totals.registrations > recent.length ? `Latest ${recent.length} of ${num(totals.registrations)}. ` : ""}${full ? "Only the Super Admin sees full names and numbers" : "Only their first name and the last 4 digits of their number"}.`}
+      hint={`${totals.registrations > recent.length ? `Latest ${recent.length} of ${num(totals.registrations)}. ` : ""}${full ? "Click a name for their score, loans and visits. Only the Super Admin sees this" : "Only their first name and the last 4 digits of their number"}.`}
       aside={recent.length > 0 && <Choice label="Show customers" value={filter} onChange={setFilter} options={CUSTOMER_FILTERS.map((option) => ({ ...option, count: matching(option.value).length }))} />}
     >
       {shown.length === 0 ? (
@@ -242,7 +244,11 @@ function Customers({ data, wide }: { data: Performance; wide: boolean }) {
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-50 text-xs font-semibold text-emerald-800" aria-hidden="true">{customer.initial || "?"}</span>
               <div className="min-w-0 flex-1">
                 <p className="font-medium tabular-nums">
-                  <span className="mr-2 max-sm:block">{customer.name ?? "No name saved"}</span>
+                  {onOpen && customer.id ? (
+                    <button type="button" onClick={() => onOpen(customer.id!)} className="mr-2 text-left text-emerald-700 underline-offset-2 hover:underline max-sm:block">
+                      {customer.name ?? "No name saved"}<span className="sr-only"> (open their page)</span>
+                    </button>
+                  ) : <span className="mr-2 max-sm:block">{customer.name ?? "No name saved"}</span>}
                   <span className={`font-normal whitespace-nowrap ${ui.muted}`}>{customer.mobile ? formatMobile(customer.mobile) : `###### ${customer.mobileLast4}`}</span>
                 </p>
                 <p className={`truncate text-xs ${ui.muted}`}>

@@ -14,9 +14,9 @@ import { CARD, Content, day, dayTime, Hero, initials, num, SCANS, Section, share
 import { PerformanceView, type Performance, type PerformanceQr } from "./partner-performance";
 
 // above: who they work under, if the viewer can see them. onMove: Super Admin only. team: a distributor's network.
-export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBack, onOpen, onQr, onContact, onMove, fail }: {
+export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBack, onOpen, onQr, onContact, onMove, onCustomer, fail }: {
   base: string; agent: Agent; above?: Agent; actions: React.ReactNode; team: (data: Performance) => React.ReactNode; busyQr: string; onBack: () => void;
-  onOpen: (agent: Agent) => void; onQr: (qr: PerformanceQr) => void; onContact: () => void; onMove?: () => void; fail: Fail;
+  onOpen: (agent: Agent) => void; onQr: (qr: PerformanceQr) => void; onContact: () => void; onMove?: () => void; onCustomer?: (id: string) => void; fail: Fail;
 }) {
   const [data, setData] = useState<Performance | null>(null);
   const [error, setError] = useState("");
@@ -88,7 +88,7 @@ export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBac
           <>
             {isManager(agent.kind) ? <>{team(data)}<Details details={data.details} /></> : (
               <PerformanceView
-                data={data} busyQr={busyQr} onQr={agent.status === "ARCHIVED" ? undefined : onQr} commission={THEIR_COMMISSION}
+                data={data} busyQr={busyQr} onQr={agent.status === "ARCHIVED" ? undefined : onQr} commission={THEIR_COMMISSION} onCustomer={onCustomer}
                 beside={data.areas && <div className="grid gap-5"><Areas base={base} agentId={agent.id} located={data.areas.located} scans={data.totals.scans} /><Details details={data.details} beside /></div>}
               />
             )}

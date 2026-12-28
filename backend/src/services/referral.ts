@@ -136,6 +136,12 @@ export type NoReportReason =
   | "NOT_REQUESTED" // no bureau was ever asked
   | "UNKNOWN"; // a report came and wasn't saved, without a code (from before refusals were recorded)
 
+/** The reason, in a query grouped by fetch, from its calls `c` to the bureaus. */
+export const fetchOutcome = Prisma.sql`CASE
+                WHEN bool_or(c.status::text = 'SUCCESS') THEN coalesce(max(c.error_code) FILTER (WHERE c.status::text = 'SUCCESS'), 'UNKNOWN')
+                WHEN bool_or(c.status::text <> 'BUSINESS_FAILURE') OR count(DISTINCT c.operation) < 2 THEN 'TECHNICAL_ERROR'
+                ELSE 'NO_CREDIT_RECORD' END`;
+
 /** These partners, in a query. null: every partner. */
 const ofPartners = (partnerIds: string[] | null) => (partnerIds ? Prisma.sql`= ANY(${partnerIds}::uuid[])` : Prisma.sql`IS NOT NULL`);
 
@@ -152,10 +158,7 @@ export async function noReportReasons(partnerIds: string[] | null) {
       WHERE t.operation IN ('CREDIT_REPORT_EXPERIAN', 'CREDIT_REPORT_CRIF')
     )
     SELECT p.id::text AS referral_id, max(c.created_at) AS last_tried_at,
-           CASE WHEN count(c.status) = 0 THEN 'NOT_REQUESTED'
-                WHEN bool_or(c.status = 'SUCCESS') THEN coalesce(max(c.error_code) FILTER (WHERE c.status = 'SUCCESS'), 'UNKNOWN')
-                WHEN bool_or(c.status <> 'BUSINESS_FAILURE') OR count(DISTINCT c.operation) < 2 THEN 'TECHNICAL_ERROR'
-                ELSE 'NO_CREDIT_RECORD' END AS reason
+           CASE WHEN count(c.status) = 0 THEN 'NOT_REQUESTED' ELSE ${fetchOutcome} END AS reason
     FROM pending p LEFT JOIN calls c ON c.user_id = p.user_id AND c.idempotency_key IS NOT DISTINCT FROM c.last_key
     GROUP BY p.id`;
   return new Map(rows.map((row) => [row.referral_id, { reason: row.reason, lastTriedAt: row.last_tried_at?.toISOString() ?? null }]));
@@ -169,18 +172,19 @@ export type Viewer = "PARTNER" | "STAFF";
 
 /**
  * The customers credited to these partners, newest first, each with their loan category once onboarded. PARTNER: the
- * first name, with "####" for the rest, and the last 4 digits of the mobile. STAFF: the full name and mobile.
+ * first name, with "####" for the rest, and the last 4 digits of the mobile. STAFF: the full name and mobile, and the
+ * customer's id, which opens their page (customer.ts).
  */
 export async function customersOf(partnerIds: string[] | null, viewer: Viewer, limit?: number) {
   // For anyone but STAFF the number and the rest of the name stay in the database: only whether there is more comes out.
   // A dot or hyphen ends the first name too: "Neha.Kulkarni" can be typed in one field.
   const names = viewer === "STAFF" ? Prisma.sql`,
-           regexp_replace(btrim(concat_ws(' ', p.first_name, p.last_name)), '[[:space:]]+', ' ', 'g') AS full_name, u.mobile` : Prisma.sql`,
+           regexp_replace(btrim(concat_ws(' ', p.first_name, p.last_name)), '[[:space:]]+', ' ', 'g') AS full_name, u.mobile, u.id::text AS customer_id` : Prisma.sql`,
            (regexp_split_to_array(btrim(p.first_name), '[[:space:].-]+'))[1] AS first_name,
            btrim(p.first_name) ~ '[[:space:].-]' OR btrim(p.last_name) <> '' AS more_name`;
   const rows = await production.$queryRaw<{
     partner_id: string; referral_id: string; pan_completed_at: Date; customer_initial: string | null; customer_mobile_last4: string; qr_label: string | null; source: string; referral_status: string;
-    category: LoanCategory | null; first_name?: string | null; more_name?: boolean | null; full_name?: string; mobile?: string | null;
+    category: LoanCategory | null; first_name?: string | null; more_name?: boolean | null; full_name?: string; mobile?: string | null; customer_id?: string;
   }[]>`
     SELECT m.partner_id::text AS partner_id, m.referral_id::text AS referral_id, m.pan_completed_at, m.customer_initial, m.customer_mobile_last4, m.qr_label, m.source::text, m.referral_status, c.category${names}
     FROM partner_referrals_masked m
@@ -264,7 +268,7 @@ export async function partnerPerformance(partnerId: string, viewer: Viewer = "PA
       registeredAt: r.pan_completed_at.toISOString(), initial: r.customer_initial ?? "", mobileLast4: r.customer_mobile_last4,
       qrLabel: r.qr_label, source: r.source, status: r.referral_status,
       category: r.category, noReport: noReport.get(r.referral_id) ?? null, name: r.name,
-      ...(viewer === "STAFF" && { mobile: r.mobile }),
+      ...(viewer === "STAFF" && { mobile: r.mobile, id: r.customer_id }),
     })),
   };
 }
