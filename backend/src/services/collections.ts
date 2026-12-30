@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createPool, type RowDataPacket } from "mysql2/promise";
-import { env } from "../config/env.js";
+import { cgreenRows as rows, hasCgreen } from "../database/cgreen.js";
 
 // Rows of the two public views in CGreen's cgreeninternalworkdb (backend/sql/cgreen-public-views.sql). They hold no
 // loan numbers or lenders, and of a borrower's name only its first two letters. The feed is the latest resolutions.
@@ -55,10 +54,6 @@ export function cached<T>(ttl: number, stale: number, load: () => Promise<T>) {
   };
 }
 
-// dateStrings: DATETIMEs come back as written ("2026-11-30 15:54:31"), not shifted by this machine's timezone.
-const pool = env.CGREEN_DB_URL ? createPool({ uri: env.CGREEN_DB_URL, connectionLimit: 2, connectTimeout: 5_000, dateStrings: true }) : null;
-const rows = (sql: string) => pool!.query<RowDataPacket[]>(sql).then(([result]) => result);
-
 // ponytail: per-process caches, fine for one API instance; each instance queries on its own if the API is scaled out
 /** A view's own query, from backend/sql/cgreen-public-views.sql (not in the production image), pos_resolutions inlined. */
 export const viewQuery = (view: string) => {
@@ -96,7 +91,7 @@ const posTotals = cached(60_000, 60 * 60_000, async () => {
 
 /** Latest resolutions (newest first) and the POS resolved today / this month / this financial year / till date. null = CGREEN_DB_URL not set. */
 export async function collectionsSummary() {
-  if (!pool) return null;
+  if (!hasCgreen()) return null;
   const [feed, totals] = await Promise.all([latestResolutions(), posTotals()]);
   return toSummary(feed, totals);
 }

@@ -6,9 +6,13 @@ import { app } from "./app.js";
 import { audit, production } from "./database/clients.js";
 import { encrypt, hashMobile, hashPan } from "./lib/crypto.js";
 import { ProviderError } from "./lib/errors.js";
-import { setAdminPassword } from "./middleware/auth.js";
 import { providers } from "./services/providers.js";
+import { forgetAdmins } from "./services/company-admin.js";
 import { listAgents } from "./services/referral.js";
+import { company, STAFF_LOGIN, storedPassword } from "./testing/cgreen-staff.js";
+
+// CGreen's staff table, where Super Admins come from, is a stand-in here.
+vi.mock("./database/cgreen.js", () => import("./testing/cgreen-staff.js"));
 
 const mobile = "9123456789";
 let userId = "";
@@ -314,22 +318,75 @@ describe("Relive end-to-end member workflow", () => {
     }
   }, 30_000);
 
-  it("agents admin page: password in the database, add agent, QR code, deactivate, change password", async () => {
+  it("Super Admin signs in with their CGreen alias and password, and is out as soon as the company's table says so", async () => {
+    const since = new Date();
+    const login = (body: object, client = request.agent(app)) => client.post("/api/v1/admin/login").send(body);
+    const list = (client: ReturnType<typeof request.agent>) => client.get("/api/v1/admin/agents");
+    try {
+      company.connected = false;
+      expect((await login(STAFF_LOGIN).expect(404)).body.error.code).toBe("ADMIN_DISABLED");
+      company.reset();
+
+      await request(app).get("/api/v1/admin/agents").expect(401);
+      const { alias, password } = STAFF_LOGIN;
+      // The old shared password alone, blanks, and things that aren't text.
+      for (const body of [{ password }, { alias, password: "" }, { alias: " ", password }, { alias: { $ne: null }, password }, { alias, password: ["x"] }, {}]) await login(body).expect(400);
+      const messages = new Set<string>();
+      for (const body of [{ alias, password: "wrong-password" }, { alias: "nobody", password }, { alias: "switched.off", password }, { alias: "plain.admin", password }, { alias: "' OR 1=1 -- ", password }]) {
+        const { body: reply } = await login(body).expect(401);
+        messages.add(`${reply.error.code} ${reply.error.message}`);
+      }
+      expect([...messages]).toEqual(["ADMIN_LOGIN_WRONG That alias or password isn't right"]); // never says which part is wrong
+
+      const first = request.agent(app);
+      const second = request.agent(app);
+      const { headers } = await login({ alias: alias.toLowerCase(), password }, first).expect(204);
+      await login({ alias: "second.admin", password }, second).expect(204);
+      const cookie = String(headers["set-cookie"]);
+      expect(cookie).toMatch(/^relive_admin=\d+\.1\.[\w-]+; .*HttpOnly; SameSite=Strict/);
+      await list(first).expect(200);
+      await list(second).expect(200);
+
+      // The cookie can't be forged, given to someone else, made to last longer, or be one from the shared-password days.
+      const [expiry, , signature] = cookie.slice("relive_admin=".length).split(";")[0]!.split(".");
+      for (const forged of ["99999999999999.forged", `${expiry}.${signature}`, `${expiry}.2.${signature}`, `${Number(expiry) + 1}.1.${signature}`, `${expiry}.1.`, "..", ""]) {
+        await request(app).get("/api/v1/admin/agents").set("Cookie", `relive_admin=${forged}`).expect(401);
+      }
+
+      // A new password in the company's app signs that person out here, and nobody else.
+      company.users[0]!.password = storedPassword("a-new-long-password");
+      forgetAdmins(); // as after 30 seconds
+      await list(first).expect(401);
+      await list(second).expect(200);
+      await login(STAFF_LOGIN).expect(401);
+      await login({ alias, password: "a-new-long-password" }, first).expect(204);
+      await list(first).expect(200);
+
+      // Switched off, or no longer a super admin.
+      company.users[0]!.is_active = 0;
+      company.users[1]!.user_type = "admin";
+      forgetAdmins();
+      await list(first).expect(401);
+      await list(second).expect(401);
+
+      // Recorded: who signed in, and wrong tries without what was typed.
+      const logged = (await audit.auditLog.findMany({ where: { eventType: "ADMIN_LOGIN", createdAt: { gte: since } } })).map((entry) => ({ status: entry.status, ...(entry.metadata as object) }));
+      expect(logged).toContainEqual(expect.objectContaining({ status: "SUCCESS", companyUserId: "2", alias: "second.admin" }));
+      expect(logged.filter((entry) => entry.status === "WRONG_PASSWORD")).toHaveLength(6);
+      expect(JSON.stringify(logged)).not.toMatch(/nobody|OR 1=1|password-|\$2y\$/);
+
+      // Changing the password from here is gone.
+      await second.post("/api/v1/admin/password").send({ current: password, next: "something-else" }).expect(404);
+    } finally {
+      company.reset();
+      forgetAdmins();
+    }
+  }, 30_000);
+
+  it("agents admin page: add agent, QR code, deactivate, upload, delete", async () => {
     const agentMobile = "9123456791";
-    // The test uses its own password and puts the database's back afterwards.
-    const original = await production.adminPassword.findUnique({ where: { id: 1 } });
-    await production.adminPassword.deleteMany();
-    const off = await request(app).post("/api/v1/admin/login").send({ password: "anything" }).expect(404);
-    expect(off.body.error.code).toBe("ADMIN_DISABLED");
-    await setAdminPassword("test-admin-password");
-    expect(await production.adminPassword.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({ password: "test-admin-password" });
-
-    await request(app).get("/api/v1/admin/agents").expect(401);
-    await request(app).post("/api/v1/admin/login").send({ password: "wrong-password" }).expect(401);
-    await request(app).get("/api/v1/admin/agents").set("Cookie", "relive_admin=99999999999999.forged").expect(401);
-
     const staff = request.agent(app);
-    await staff.post("/api/v1/admin/login").send({ password: "test-admin-password" }).expect(204);
+    await staff.post("/api/v1/admin/login").send(STAFF_LOGIN).expect(204);
     const added = await staff.post("/api/v1/admin/agents").send({ name: "  Admin Agent ", mobile: agentMobile }).expect(201);
     try {
       await staff.post("/api/v1/admin/agents").send({ name: "A", mobile: "12345" }).expect(400);
@@ -370,25 +427,11 @@ describe("Relive end-to-end member workflow", () => {
       await staff.delete(`/api/v1/admin/agents/${bulkThree.id}`).expect(404);
       await request(app).delete(`/api/v1/admin/agents/${added.body.id}`).expect(401);
 
-      // Changing the password: needs the current one and 12+ characters; this browser stays in, everyone else is out.
-      const colleague = request.agent(app);
-      await colleague.post("/api/v1/admin/login").send({ password: "test-admin-password" }).expect(204);
-      const wrong = await staff.post("/api/v1/admin/password").send({ current: "not-it-at-all", next: "a-new-long-password" }).expect(422);
-      expect(wrong.body.error.code).toBe("ADMIN_CURRENT_PASSWORD_WRONG");
-      await staff.post("/api/v1/admin/password").send({ current: "test-admin-password", next: "short" }).expect(400);
-      await staff.post("/api/v1/admin/password").send({ current: "test-admin-password", next: "a-new-long-password" }).expect(204);
-      await staff.get("/api/v1/admin/agents").expect(200);
-      await colleague.get("/api/v1/admin/agents").expect(401);
-      await request(app).post("/api/v1/admin/login").send({ password: "test-admin-password" }).expect(401);
-      await colleague.post("/api/v1/admin/login").send({ password: "a-new-long-password" }).expect(204);
-
       await staff.post("/api/v1/admin/logout").expect(204);
       await request(app).post("/api/v1/admin/agents/import").send({ rows }).expect(401);
       await staff.get("/api/v1/admin/agents").expect(401);
     } finally {
       await production.agent.deleteMany({ where: { mobileHash: { in: [agentMobile, "9123456792", "9123456794"].map(hashMobile) } } });
-      await production.adminPassword.deleteMany();
-      if (original) await production.adminPassword.create({ data: original });
     }
   }, 30_000);
 

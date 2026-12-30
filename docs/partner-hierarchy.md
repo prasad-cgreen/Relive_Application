@@ -8,10 +8,33 @@ On screen a merchant is called a **CSP**. In the code and database it is still `
 
 | Level | Signs in at (on `admin.relive.co.in`) | With | Opens |
 |---|---|---|---|
-| Super Admin | `/` | The shared admin password | `/`: every partner |
+| Super Admin | `/` | Their alias and password from CGreen's app | `/`: every partner |
 | Super distributor | `/merchant/login` | Mobile number and OTP | `/network`: their distributors and those distributors' CSPs |
 | Distributor | `/merchant/login` | Mobile number and OTP | `/network`: their CSPs |
 | CSP | `/merchant/login` | Mobile number and OTP | `/merchant`: their own numbers and QR codes |
+
+## Super Admin sign-in
+
+Since 29 December 2026 a Super Admin signs in with the alias and password they already have in CGreen's own app. There is no Relive password any more. Relive reads `appcgreennewdb.users` over `CGREEN_DB_URL`, the same connection as the landing page's figures, and never writes to it or keeps a copy.
+
+- **Who:** `user_type = 'super_admin'`, `is_active = 1`, not deleted, with an alias. Capital letters in the alias don't matter.
+- **Leaving:** someone switched off, given another role or given a new password in CGreen's app is out of Relive within 30 seconds. Otherwise a sign-in lasts 8 hours.
+- **CGreen's database can't be reached:** nobody can sign in. People already signed in can carry on for 10 minutes.
+- **Too many tries:** 10 in 15 minutes from one internet address.
+- **Audit log:** `ADMIN_LOGIN` with the person's CGreen user id and alias, or `WRONG_PASSWORD` without what was typed.
+
+### Before the live site can use it
+
+1. The live server's `CGREEN_DB_URL` login must be allowed to read these columns, and needs no others from that table:
+
+   ```sql
+   GRANT SELECT (id, name, alias, password, user_type, is_active, is_deleted) ON appcgreennewdb.users TO '<Relive's login>'@'<host>';
+   ```
+
+2. Check it before the deploy, signed in as that login: `SELECT COUNT(*) FROM (SELECT id, alias, password FROM appcgreennewdb.users WHERE user_type = 'super_admin' AND is_active = 1) x;` gives at least 1. Without this nobody can sign in as Super Admin after the deploy.
+3. After the deploy, remove `backend/src/database/admin-password.ts`, its npm script and the `admin_password` table. The older version still on the live site needs them until then.
+
+On a developer's computer the CGreen VPN and the SSH tunnel must be on to sign in as Super Admin.
 
 ## Who may do what
 

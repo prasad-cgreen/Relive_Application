@@ -5,6 +5,7 @@ import { env } from "../config/env.js";
 import { production } from "../database/clients.js";
 import { hashToken, secureEqual } from "../lib/crypto.js";
 import { HttpError } from "../lib/errors.js";
+import { activeAdmin, type CompanyAdmin } from "../services/company-admin.js";
 import type { Manager } from "../services/hierarchy.js";
 
 declare global {
@@ -24,34 +25,21 @@ export async function findSession(req: Request) {
   return session;
 }
 
-// Super Admin (the admin page): one shared password, stored readable in the admin_password table. The sign-in cookie is
-// "<expiry>.<signature>"; the signature covers the password (it is never in the cookie itself), so changing the password
-// signs everyone else out.
+// Super Admin (the admin page): the super admins in CGreen's staff table, with their alias and password from there
+// (services/company-admin.ts). The sign-in cookie is "<expiry>.<their id>.<signature>"; the signature covers the stored
+// password hash (it is never in the cookie itself), so a new password signs them out.
 export const ADMIN_COOKIE = "relive_admin";
 export const ADMIN_TTL_MS = 8 * 60 * 60_000;
-export const adminToken = (expiresAt: number, password: string) =>
-  `${expiresAt}.${createHmac("sha256", env.SESSION_SECRET).update(`admin:${expiresAt}:${password}`).digest("base64url")}`;
-
-/** The stored admin password; none yet = the admin page is switched off. */
-export async function adminPassword() {
-  const row = await production.adminPassword.findUnique({ where: { id: 1 } });
-  if (!row) throw new HttpError(404, "ADMIN_DISABLED", "The admin page has no password yet. A developer can set one with: npm run admin-password -w backend");
-  return row.password;
-}
-
-/** Saves a new admin password (check it with adminPasswordSchema first). */
-export async function setAdminPassword(password: string) {
-  await production.adminPassword.upsert({ where: { id: 1 }, create: { id: 1, password }, update: { password } });
-}
+export const adminToken = (expiresAt: number, { id, password }: Pick<CompanyAdmin, "id" | "password">) =>
+  `${expiresAt}.${id}.${createHmac("sha256", env.SESSION_SECRET).update(`admin:${expiresAt}:${id}:${password}`).digest("base64url")}`;
 
 export async function requireAdmin(req: Request, _res: Response, next: NextFunction) {
   try {
-    const password = await adminPassword();
-    const token = req.cookies?.[ADMIN_COOKIE] as string | undefined;
-    const expiresAt = Number(token?.split(".")[0]);
-    if (!token || !(expiresAt > Date.now()) || !secureEqual(token, adminToken(expiresAt, password))) {
-      throw new HttpError(401, "ADMIN_AUTH_REQUIRED", "Please enter the admin password");
-    }
+    const token = String(req.cookies?.[ADMIN_COOKIE] ?? "");
+    const [expiry, id] = token.split(".");
+    const expiresAt = Number(expiry);
+    const admin = id && expiresAt > Date.now() ? await activeAdmin(id) : undefined;
+    if (!admin || !secureEqual(token, adminToken(expiresAt, admin))) throw new HttpError(401, "ADMIN_AUTH_REQUIRED", "Please sign in as Super Admin");
     req.manager = null; // manages everyone
     next();
   } catch (error) { next(error); }

@@ -2,12 +2,15 @@
 // Like app.e2e.test.ts this writes to the database in DATABASE_URL: run it only against a staging branch.
 import { randomUUID } from "node:crypto";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "./app.js";
 import { audit, production } from "./database/clients.js";
 import { hashMobile, hashToken } from "./lib/crypto.js";
-import { setAdminPassword } from "./middleware/auth.js";
 import { listAgents, partnerPerformance, saveAgent, scanAreas } from "./services/referral.js";
+import { STAFF_LOGIN } from "./testing/cgreen-staff.js";
+
+// CGreen's staff table, where Super Admins come from, is a stand-in here.
+vi.mock("./database/cgreen.js", () => import("./testing/cgreen-staff.js"));
 
 // Numbers used only here (app.e2e.test.ts uses 912345678x and 912345679x).
 const customerNumbers = Array.from({ length: 16 }, (_, i) => `91234570${String(i).padStart(2, "0")}`);
@@ -440,79 +443,71 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
   }, 60_000);
 
   it("admin: adds merchants, one list for agents and merchants, archives instead of deleting history", async () => {
-    const original = await production.adminPassword.findUnique({ where: { id: 1 } });
-    await production.adminPassword.deleteMany();
-    await setAdminPassword("test-admin-password");
     const staff = request.agent(app);
-    try {
-      await staff.post("/api/v1/admin/login").send({ password: "test-admin-password" }).expect(204);
-      const added = await staff.post("/api/v1/admin/agents").send({ name: "Gone Shop", mobile: mGone, kind: "MERCHANT", publicPhone: "9876500077" }).expect(201);
-      await staff.post("/api/v1/admin/agents").send({ name: "Bad Kind", mobile: mAdmin, kind: "AFFILIATE" }).expect(400);
-      await staff.post("/api/v1/admin/agents").send({ name: "Bad Contact", mobile: mAdmin, kind: "MERCHANT", publicPhone: "123" }).expect(400);
-      await staff.post("/api/v1/admin/agents/import").send({ kind: "MERCHANT", rows: [{ row: 2, name: "Bulk Shop", mobile: mAdminBulk }] }).expect(200);
-      const { body } = await staff.get("/api/v1/admin/agents").expect(200);
-      const find = (agents: { id: string; mobile: string }[], mobile: string) => agents.find((p) => p.mobile === mobile);
-      expect(find(body.agents, mGone!)).toMatchObject({ id: added.body.id, kind: "MERCHANT", status: "ACTIVE", scans: 0, referrals: 0, publicPhone: "9876500077" });
-      expect(find(body.agents, mAdminBulk!)).toMatchObject({ kind: "MERCHANT" });
-      expect(find(body.agents, agentNo!)).toMatchObject({ kind: "AGENT" });
-      // Re-adding without a kind keeps it; with one, changes it.
-      await staff.post("/api/v1/admin/agents").send({ name: "Gone Shop", mobile: mGone }).expect(201);
-      expect(await production.agent.findUniqueOrThrow({ where: { id: added.body.id } })).toMatchObject({ kind: "MERCHANT" });
+    await staff.post("/api/v1/admin/login").send(STAFF_LOGIN).expect(204);
+    const added = await staff.post("/api/v1/admin/agents").send({ name: "Gone Shop", mobile: mGone, kind: "MERCHANT", publicPhone: "9876500077" }).expect(201);
+    await staff.post("/api/v1/admin/agents").send({ name: "Bad Kind", mobile: mAdmin, kind: "AFFILIATE" }).expect(400);
+    await staff.post("/api/v1/admin/agents").send({ name: "Bad Contact", mobile: mAdmin, kind: "MERCHANT", publicPhone: "123" }).expect(400);
+    await staff.post("/api/v1/admin/agents/import").send({ kind: "MERCHANT", rows: [{ row: 2, name: "Bulk Shop", mobile: mAdminBulk }] }).expect(200);
+    const { body } = await staff.get("/api/v1/admin/agents").expect(200);
+    const find = (agents: { id: string; mobile: string }[], mobile: string) => agents.find((p) => p.mobile === mobile);
+    expect(find(body.agents, mGone!)).toMatchObject({ id: added.body.id, kind: "MERCHANT", status: "ACTIVE", scans: 0, referrals: 0, publicPhone: "9876500077" });
+    expect(find(body.agents, mAdminBulk!)).toMatchObject({ kind: "MERCHANT" });
+    expect(find(body.agents, agentNo!)).toMatchObject({ kind: "AGENT" });
+    // Re-adding without a kind keeps it; with one, changes it.
+    await staff.post("/api/v1/admin/agents").send({ name: "Gone Shop", mobile: mGone }).expect(201);
+    expect(await production.agent.findUniqueOrThrow({ where: { id: added.body.id } })).toMatchObject({ kind: "MERCHANT" });
 
-      // The pamphlet contact number, as staff: on the QR card, changed and removed; merchants only; re-adding keeps it.
-      expect((await staff.get(`/api/v1/admin/agents/${added.body.id}/qr`).expect(200)).body.contact).toBe("9876500077");
-      await staff.put(`/api/v1/admin/agents/${added.body.id}/contact`).send({ publicPhone: "98765" }).expect(400);
-      await staff.put(`/api/v1/admin/agents/${added.body.id}/contact`).send({ publicPhone: "9876500088" }).expect(204);
-      expect((await staff.get(`/api/v1/admin/agents/${added.body.id}/qr`).expect(200)).body.contact).toBe("9876500088");
-      await staff.post("/api/v1/admin/agents").send({ name: "Gone Shop", mobile: mGone, kind: "MERCHANT" }).expect(201);
-      expect((await production.agent.findUniqueOrThrow({ where: { id: added.body.id } })).publicPhone).toBe("9876500088");
-      await staff.put(`/api/v1/admin/agents/${added.body.id}/contact`).send({ publicPhone: null }).expect(204);
-      expect((await staff.get(`/api/v1/admin/agents/${added.body.id}/qr`).expect(200)).body.contact).toBeNull();
-      const anAgent = await production.agent.findUniqueOrThrow({ where: { mobileHash: hashMobile(agentNo!) } });
-      await staff.put(`/api/v1/admin/agents/${anAgent.id}/contact`).send({ publicPhone: "9876500088" }).expect(404);
-      await request(app).put(`/api/v1/admin/agents/${added.body.id}/contact`).send({ publicPhone: null }).expect(401);
+    // The pamphlet contact number, as staff: on the QR card, changed and removed; merchants only; re-adding keeps it.
+    expect((await staff.get(`/api/v1/admin/agents/${added.body.id}/qr`).expect(200)).body.contact).toBe("9876500077");
+    await staff.put(`/api/v1/admin/agents/${added.body.id}/contact`).send({ publicPhone: "98765" }).expect(400);
+    await staff.put(`/api/v1/admin/agents/${added.body.id}/contact`).send({ publicPhone: "9876500088" }).expect(204);
+    expect((await staff.get(`/api/v1/admin/agents/${added.body.id}/qr`).expect(200)).body.contact).toBe("9876500088");
+    await staff.post("/api/v1/admin/agents").send({ name: "Gone Shop", mobile: mGone, kind: "MERCHANT" }).expect(201);
+    expect((await production.agent.findUniqueOrThrow({ where: { id: added.body.id } })).publicPhone).toBe("9876500088");
+    await staff.put(`/api/v1/admin/agents/${added.body.id}/contact`).send({ publicPhone: null }).expect(204);
+    expect((await staff.get(`/api/v1/admin/agents/${added.body.id}/qr`).expect(200)).body.contact).toBeNull();
+    const anAgent = await production.agent.findUniqueOrThrow({ where: { mobileHash: hashMobile(agentNo!) } });
+    await staff.put(`/api/v1/admin/agents/${anAgent.id}/contact`).send({ publicPhone: "9876500088" }).expect(404);
+    await request(app).put(`/api/v1/admin/agents/${added.body.id}/contact`).send({ publicPhone: null }).expect(401);
 
-      // A merchant's numbers and pamphlets, as staff.
-      const a = await production.agent.findUniqueOrThrow({ where: { mobileHash: hashMobile(mA!) } });
-      const perf = (await staff.get(`/api/v1/admin/agents/${a.id}/performance`).expect(200)).body;
-      expect(perf.totals.registrations).toBeGreaterThan(0);
-      expect(perf.areas).toEqual({ located: 0, top: [] }); // where scans happen: none of A's scans had a location
-      // Their activity: 30 days ending today (Indian time), with every scan and registration made in this run.
-      expect(perf.activity.days).toHaveLength(30);
-      expect(perf.activity.days.at(-1).day).toBe(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
-      const sum = (key: "scans" | "registrations") => perf.activity.days.reduce((total: number, day: Record<typeof key, number>) => total + day[key], 0);
-      expect({ scans: sum("scans"), registrations: sum("registrations") }).toEqual({ scans: perf.totals.scans, registrations: perf.totals.registrations });
-      expect(perf.activity.lastScanAt).not.toBeNull();
-      expect(perf.activity.lastSignInAt).not.toBeNull();
-      // Staff see each customer in full, with their loan category once onboarded (from their credit report).
-      expect(perf.recent.find((customer: { status: string }) => customer.status === "COMPLETED")).toMatchObject({ name: "Neha Kulkarni", mobile: expect.stringMatching(/^\d{10}$/), category: "OTHER", noReport: null });
-      const counter = perf.qrCodes.find((q: { label: string }) => q.label === "Counter");
-      expect((await staff.get(`/api/v1/admin/agents/${a.id}/qr?qr=${counter.id}`).expect(200)).body.link).toContain(`&qr=${counter.id}`);
-      await staff.get(`/api/v1/admin/agents/${added.body.id}/qr?qr=${counter.id}`).expect(404); // not this partner's
-      await request(app).get(`/api/v1/admin/agents/${a.id}/performance`).expect(401);
+    // A merchant's numbers and pamphlets, as staff.
+    const a = await production.agent.findUniqueOrThrow({ where: { mobileHash: hashMobile(mA!) } });
+    const perf = (await staff.get(`/api/v1/admin/agents/${a.id}/performance`).expect(200)).body;
+    expect(perf.totals.registrations).toBeGreaterThan(0);
+    expect(perf.areas).toEqual({ located: 0, top: [] }); // where scans happen: none of A's scans had a location
+    // Their activity: 30 days ending today (Indian time), with every scan and registration made in this run.
+    expect(perf.activity.days).toHaveLength(30);
+    expect(perf.activity.days.at(-1).day).toBe(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+    const sum = (key: "scans" | "registrations") => perf.activity.days.reduce((total: number, day: Record<typeof key, number>) => total + day[key], 0);
+    expect({ scans: sum("scans"), registrations: sum("registrations") }).toEqual({ scans: perf.totals.scans, registrations: perf.totals.registrations });
+    expect(perf.activity.lastScanAt).not.toBeNull();
+    expect(perf.activity.lastSignInAt).not.toBeNull();
+    // Staff see each customer in full, with their loan category once onboarded (from their credit report).
+    expect(perf.recent.find((customer: { status: string }) => customer.status === "COMPLETED")).toMatchObject({ name: "Neha Kulkarni", mobile: expect.stringMatching(/^\d{10}$/), category: "OTHER", noReport: null });
+    const counter = perf.qrCodes.find((q: { label: string }) => q.label === "Counter");
+    expect((await staff.get(`/api/v1/admin/agents/${a.id}/qr?qr=${counter.id}`).expect(200)).body.link).toContain(`&qr=${counter.id}`);
+    await staff.get(`/api/v1/admin/agents/${added.body.id}/qr?qr=${counter.id}`).expect(404); // not this partner's
+    await request(app).get(`/api/v1/admin/agents/${a.id}/performance`).expect(401);
 
-      // With a scan, deleting archives: still listed with its numbers, inactive, can't sign in or be scanned, and can't
-      // be switched back on. Adding the number again brings back the same row with its history.
-      await scan(request.agent(app), added.body.id);
-      await staff.delete(`/api/v1/admin/agents/${added.body.id}`).expect(204);
-      const archived = find((await staff.get("/api/v1/admin/agents").expect(200)).body.agents, mGone!);
-      expect(archived).toMatchObject({ id: added.body.id, status: "ARCHIVED", active: false, scans: 1 });
-      await staff.delete(`/api/v1/admin/agents/${added.body.id}`).expect(404);
-      await staff.post(`/api/v1/admin/agents/${added.body.id}/active`).send({ active: true }).expect(404);
-      await request(app).post("/api/v1/public/referral-visits").send({ visitId: randomUUID(), partnerId: added.body.id }).expect(404);
-      await request(app).post("/api/v1/merchant/auth/request-otp").send({ mobile: mGone }).expect(403);
-      const back = await staff.post("/api/v1/admin/agents").send({ name: "Gone Shop", mobile: mGone, kind: "MERCHANT" }).expect(201);
-      expect(back.body.id).toBe(added.body.id);
-      expect(find((await staff.get("/api/v1/admin/agents").expect(200)).body.agents, mGone!)).toMatchObject({ status: "ACTIVE", scans: 1 });
+    // With a scan, deleting archives: still listed with its numbers, inactive, can't sign in or be scanned, and can't
+    // be switched back on. Adding the number again brings back the same row with its history.
+    await scan(request.agent(app), added.body.id);
+    await staff.delete(`/api/v1/admin/agents/${added.body.id}`).expect(204);
+    const archived = find((await staff.get("/api/v1/admin/agents").expect(200)).body.agents, mGone!);
+    expect(archived).toMatchObject({ id: added.body.id, status: "ARCHIVED", active: false, scans: 1 });
+    await staff.delete(`/api/v1/admin/agents/${added.body.id}`).expect(404);
+    await staff.post(`/api/v1/admin/agents/${added.body.id}/active`).send({ active: true }).expect(404);
+    await request(app).post("/api/v1/public/referral-visits").send({ visitId: randomUUID(), partnerId: added.body.id }).expect(404);
+    await request(app).post("/api/v1/merchant/auth/request-otp").send({ mobile: mGone }).expect(403);
+    const back = await staff.post("/api/v1/admin/agents").send({ name: "Gone Shop", mobile: mGone, kind: "MERCHANT" }).expect(201);
+    expect(back.body.id).toBe(added.body.id);
+    expect(find((await staff.get("/api/v1/admin/agents").expect(200)).body.agents, mGone!)).toMatchObject({ status: "ACTIVE", scans: 1 });
 
-      // With no history, deleting really deletes (with its QR codes).
-      const bulk = await production.agent.findUniqueOrThrow({ where: { mobileHash: hashMobile(mAdminBulk!) } });
-      await staff.delete(`/api/v1/admin/agents/${bulk.id}`).expect(204);
-      expect(await production.agent.findUnique({ where: { id: bulk.id } })).toBeNull();
-      expect(await production.qrCode.count({ where: { partnerId: bulk.id } })).toBe(0);
-    } finally {
-      await production.adminPassword.deleteMany();
-      if (original) await production.adminPassword.create({ data: original });
-    }
+    // With no history, deleting really deletes (with its QR codes).
+    const bulk = await production.agent.findUniqueOrThrow({ where: { mobileHash: hashMobile(mAdminBulk!) } });
+    await staff.delete(`/api/v1/admin/agents/${bulk.id}`).expect(204);
+    expect(await production.agent.findUnique({ where: { id: bulk.id } })).toBeNull();
+    expect(await production.qrCode.count({ where: { partnerId: bulk.id } })).toBe(0);
   }, 60_000);
 });

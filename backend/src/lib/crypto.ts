@@ -12,10 +12,6 @@ export const secureEqual = (a: string, b: string) => {
   return left.length === right.length && timingSafeEqual(left, right);
 };
 
-// Compares passwords in constant time (both hashed first, so their lengths don't show either).
-const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
-export const samePassword = (given: string, stored: string) => secureEqual(sha256(given), sha256(stored));
-
 // AES-256-GCM for values we must read back (e.g. the mobile number sent to bureaus). Format: iv.tag.ciphertext (base64url)
 const dataKey = createHash("sha256").update(env.DATA_ENCRYPTION_KEY).digest();
 export const encrypt = (plain: string) => {

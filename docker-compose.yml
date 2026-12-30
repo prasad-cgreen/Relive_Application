@@ -49,8 +49,8 @@ services:
     env_file: backend/.env
     profiles: ["tools"] # only runs when called: docker compose run --rm migrate
 
-  # SSH tunnel to CGreen's MySQL (landing page "Resolution in action"), the same tunnel as `ssh -N cgreen-db` locally.
-  # Off until set up, so the rest deploys without it. To turn on:
+  # SSH tunnel to CGreen's MySQL (Super Admin sign-in, and the landing page's "Resolution in action"), the same tunnel as
+  # `ssh -N cgreen-db` locally. Off until set up; without it nobody can sign in as Super Admin. To turn on:
   #   1. Put the server's private key, authorised on CGreen's gateway, at cgreen-tunnel/key (chmod 600; git-ignored).
   #   2. In backend/.env: CGREEN_DB_URL=mysql://<login>:<URL-encoded password>@cgreen-tunnel:33306
   #   3. COMPOSE_PROFILES=cgreen in the root .env, then: docker compose up -d
