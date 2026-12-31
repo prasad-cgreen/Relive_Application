@@ -172,25 +172,27 @@ export const Upline = ({ one, agents }: { one: Agent; agents: Agent[] }) => {
 // ─── Photos ──────────────────────────────────────────────────────────────────
 
 const LONGEST = 1600; // pixels: a card is still easy to read
-const SHORTEST = 480; // smaller than this, the numbers on a card can't be read
+const SHORTEST = 160; // smaller than this is an icon, not a photo
+const READABLE = 800; // a document smaller than this is taken, but they are asked to check that it can be read
 const size = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
 
 /**
  * Makes a photo small enough to send on a weak connection. Drawing it again also leaves out what a phone hides in a photo,
  * like where it was taken.
  */
-async function shrink(file: File): Promise<Blob | string> {
+async function shrink(file: File): Promise<{ blob: Blob; longest: number } | string> {
   const picture = await createImageBitmap(file).catch(() => null);
   if (!picture) return "This photo can't be opened. Take it with the camera, or choose a JPG or PNG";
-  if (Math.min(picture.width, picture.height) < SHORTEST) return "This photo is too small to read. Take it again from closer";
-  const scale = Math.min(1, LONGEST / Math.max(picture.width, picture.height));
+  if (Math.min(picture.width, picture.height) < SHORTEST) return "This photo is too small. Take it with the camera, or choose a bigger one";
+  const longest = Math.max(picture.width, picture.height);
+  const scale = Math.min(1, LONGEST / longest);
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(picture.width * scale);
   canvas.height = Math.round(picture.height * scale);
   canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
   picture.close();
   const small = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
-  return small ?? "This photo can't be opened. Please try another one";
+  return small ? { blob: small, longest } : "This photo can't be opened. Please try another one";
 }
 
 /** A photo kept at Relive, loaded with this person's own sign-in. `at`: when it was taken in, so a new one is loaded again. */
@@ -244,7 +246,7 @@ export function PhotoField({ kind, level, photo, stored, problem, onChange }: {
     setFailed("");
     const small = await shrink(file);
     if (typeof small === "string") { setBusy(""); setFailed(small); return; }
-    await send({ blob: small, before: file.size });
+    await send({ blob: small.blob, before: file.size, small: kind !== "shop" && small.longest < READABLE });
   };
   const picker = (text: string, Icon: typeof Camera, capture?: "environment" | "user") => (
     <label className={`${ui.secondary} flex-1 cursor-pointer focus-within:ring-4 focus-within:ring-emerald-600/15`}>
@@ -269,6 +271,7 @@ export function PhotoField({ kind, level, photo, stored, problem, onChange }: {
           <div className="mt-2.5 flex flex-wrap gap-2">{kind === "shop" ? picker("Take selfie", Camera, "user") : picker("Take photo", Camera, "environment")}{picker("Gallery", ImageUp)}</div>
         </>
       )}
+      {photo?.small && !busy && <div className="mt-2.5"><Note tone="look">This is a small photo. Check that every letter and number can be read, or take it again from closer.</Note></div>}
       <Problem>{failed || problem}</Problem>
       {again && !busy && <button type="button" onClick={() => void send(again)} className="mt-1.5 text-[13px] font-medium text-emerald-700 underline underline-offset-2">Send it again</button>}
     </fieldset>

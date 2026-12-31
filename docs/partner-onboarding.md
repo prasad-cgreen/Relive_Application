@@ -57,7 +57,7 @@ The PAN isn't checked with the tax department: that lookup is off for customers 
 ## What is kept, and how
 
 - **Aadhaar: only the last 4 digits.** The whole number is checked on the phone and never sent. The photos of the card do show it.
-- **Details and photos are encrypted** in the database with `KYC_ENCRYPTION_KEY`, each one sealed to its own row. Photos are made smaller in the browser (at most 1600 pixels, about 300 KB) and are only accepted as JPEG, up to 3 MB.
+- **Details and photos are encrypted** in the database with `KYC_ENCRYPTION_KEY`, each one sealed to its own row. Photos are made smaller in the browser (at most 1600 pixels, about 300 KB) and are only accepted as JPEG, up to 3 MB. A small photo of a document (under 800 pixels) is taken with a note to check that it can be read; only tiny ones (under 160 pixels) are refused.
 - PAN and account number are also kept as a hash, to find the same one with someone else.
 - The consent is recorded with its time and version (`partner-onboarding-v1`).
 - The audit log records what was done and by whom (`ONBOARDING_ADDED`, `_OPENED`, `_SUBMITTED`, `_OTP_SENT`, `_CONFIRMED`, `_MOBILE_CORRECTED`, `_VIEWED`, `_PHOTO_VIEWED`, `_PLACED`, `_SENT_BACK`, `_APPROVED`, `_REMOVED`), never what is in the form.

@@ -7,12 +7,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiErrorCode, apiMessage } from "../../lib/api";
 
 /** before: its size before it was made smaller, and url: how it looks. Both only for a photo chosen on this device just now. */
-export type FormPhoto = { bytes: number; before?: number; url?: string };
+export type FormPhoto = { bytes: number; before?: number; url?: string; small?: boolean };
 /** Everything the steps show: what was filled in, what the lookups say, and who it is about. */
 export type Form = Omit<OnboardingView, "details" | "photos"> & OnboardingDetails & Pick<OnboardingAnswers, "consent"> & { photos: Partial<Record<PhotoKind, FormPhoto>> };
 type Local = { pinLookup: Lookup; pinSpot: [number, number] | null; ifscLookup: Lookup; consent: boolean };
 export type Changes = Partial<OnboardingDetails & Local>;
-export type Chosen = { blob: Blob; before: number };
+export type Chosen = { blob: Blob; before: number; small: boolean };
 export type Saving = "SAVED" | "SAVING" | "FAILED";
 
 const LOCAL = new Set<string>(["pinLookup", "pinSpot", "ifscLookup", "consent"] satisfies (keyof Local)[]); // not sent: the server looks these up itself, and asks for the consent at the end
@@ -104,7 +104,7 @@ export function useForm(base: string, first: OnboardingView, gone: (error: unkno
       if (urls.current[kind]) URL.revokeObjectURL(urls.current[kind]);
       delete urls.current[kind];
       if (photo) urls.current[kind] = URL.createObjectURL(photo.blob);
-      const added: FormPhoto | undefined = photo ? { bytes: photo.blob.size, before: photo.before, url: urls.current[kind] } : undefined;
+      const added: FormPhoto | undefined = photo ? { bytes: photo.blob.size, before: photo.before, url: urls.current[kind], small: photo.small } : undefined;
       setForm((now) => ({ ...now, photos: { ...now.photos, [kind]: added } }));
       return null;
     } catch (error) {
