@@ -81,6 +81,8 @@ Words on screen: "switched off" is `active = false`, and "deleted" with past num
 
 Added 28 December 2026, for the Super Admin only. **Partners | Customers** at the top of the first page switches to a list of every customer, also those who came without a partner, newest first. Search by name or mobile number, or show only: Write-off, NPA, Asked for help, Not onboarded.
 
+**Only the newest 10 are shown** (decided 31 December 2026); the search finds the others. A picked list, such as Write-off, also starts with 10 and has a "Show all" button. The customers on a partner's page and on the partners' own dashboards work the same way. There the search looks through that partner's latest 2,000, and partners still get only the first name and last 4 digits, so they can search by those.
+
 - Someone is in the list once they have entered the OTP. A number that was only typed isn't: it may be someone else's.
 - "Only signed in": they confirmed their number and stopped before giving their name.
 - **Download report** at the top has all of them too, as Excel or CSV (see "The report").
@@ -111,7 +113,7 @@ Added 28 December 2026. Every level has **Download report** at the top of their 
 |---|---|
 | Excel: full report | Tabs: Summary, Partners, Customers, Last 30 days. A CSP has QR codes instead of Partners |
 | CSV: partners | The Partners tab. Not for a CSP |
-| CSV: customers | The Customers tab: all of them, not only the latest 50 as on the page |
+| CSV: customers | The Customers tab: all of them, not only the newest 10 as on the page |
 
 - It shows nothing the person can't see on their pages. The Super Admin: every partner and **every customer, also those who came without a partner** ("Relive directly"), with full names and numbers, and the sheet's other columns. The same file is on their Partners and Customers pages. Distributors: only the people under them. For distributors and CSPs, customers show as "Neha ####" and "###### 6009".
 - In the Partners tab a distributor's numbers include everyone under them, as on the page, so adding up that column counts people twice. The Summary has the right totals. The Super Admin's Summary counts all customers, and those brought in by partners apart.

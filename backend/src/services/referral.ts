@@ -209,7 +209,8 @@ export async function customersOf(partnerIds: string[], viewer: Viewer, limit?: 
 }
 
 /**
- * One partner's numbers: totals, each QR code, and the latest 50 customers credited to them, with their loan category, or
+ * One partner's numbers: totals, each QR code, and the customers credited to them (the latest 2,000: their page shows ten,
+ * and searches in the rest), with their loan category, or
  * why they have no report yet (CSPs since 28 Dec 2026: the commission depends on it). Names and numbers are masked for
  * everyone but the Super Admin (customersOf).
  * Signed in (mobileVerified) counts new customers only: people who weren't registered with Relive when they signed in
@@ -247,7 +248,7 @@ export async function partnerPerformance(partnerId: string, viewer: Viewer = "PA
       FROM qr_codes q LEFT JOIN v ON v.qr_code_id = q.id LEFT JOIN r ON r.qr_code_id = q.id
       WHERE q.partner_id = ${partnerId}::uuid AND q.archived_at IS NULL
       ORDER BY q.is_default DESC, q.created_at`,
-    customersOf([partnerId], viewer, 50),
+    customersOf([partnerId], viewer, 2000),
     // Onboarded = has a credit report (as in partner_referrals_masked); the latest one decides.
     production.$queryRaw<{ category: LoanCategory | null; customers: number }[]>`
       SELECT c.category, count(*)::int AS customers

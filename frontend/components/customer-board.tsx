@@ -1,15 +1,15 @@
 "use client";
 
 // The Super Admin's list of all customers (app/admin/agents, ?view=customers), also those who came without a partner. A
-// click opens their page (customer-detail.tsx) at &customer=<id>. Only people who confirmed their mobile number with an OTP
+// click opens their page (customer-detail.tsx) at &customer=<id>. It shows the newest ten; the search finds the rest. Only people who confirmed their mobile number with an OTP
 // are in it (backend: services/customer.ts).
 
-import { ChevronRight, Loader2, RotateCw, Search, X } from "lucide-react";
+import { ChevronRight, Loader2, RotateCw, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { formatMobile, ui, type Fail } from "./agent-admin-dialogs";
 import { CustomerDetail } from "./customer-detail";
-import { CARD, Choice, Content, day, Hero, initials, num } from "./dashboard-ui";
+import { CARD, Choice, Content, day, firstOf, Hero, initials, ListEnd, matchesSearch, SearchBox } from "./dashboard-ui";
 import { DownloadReport } from "./download-report";
 import { CATEGORY, type LoanCategory } from "./partner-performance";
 
@@ -28,7 +28,6 @@ const FILTERS: { value: Filter; label: string; fits: (customer: Customer) => boo
   { value: "HELP", label: "Asked for help", fits: (customer) => customer.askedForHelp },
   { value: "PENDING", label: "Not onboarded", fits: (customer) => customer.status !== "COMPLETED" },
 ];
-const PAGE = 50;
 
 const customerFromUrl = () => new URLSearchParams(window.location.search).get("customer") ?? "";
 
@@ -39,7 +38,7 @@ export function CustomerBoard({ switcher, fail }: { switcher: React.ReactNode; f
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("ALL");
-  const [limit, setLimit] = useState(PAGE);
+  const [all, setAll] = useState(false); // of the picked list
   const [openId, setOpenId] = useState(customerFromUrl); // "" = the list
   const listScroll = useRef(0);
 
@@ -64,13 +63,10 @@ export function CustomerBoard({ switcher, fail }: { switcher: React.ReactNode; f
     setOpenId("");
   };
 
-  const found = useMemo(() => {
-    const words = query.trim().toLowerCase();
-    const digits = query.replace(/\D/g, "");
-    return (customers ?? []).filter((customer) => !words || customer.name?.toLowerCase().includes(words) || (digits.length > 0 && (customer.mobile ?? customer.mobileLast4).includes(digits)));
-  }, [customers, query]);
-  const shown = found.filter(FILTERS.find(({ value }) => value === filter)!.fits);
-  const pick = (value: Filter) => { setFilter(value); setLimit(PAGE); };
+  const found = useMemo(() => (customers ?? []).filter((customer) => matchesSearch(query, customer)), [customers, query]);
+  const matching = found.filter(FILTERS.find(({ value }) => value === filter)!.fits);
+  const shown = firstOf(matching, query, all);
+  const pick = (value: Filter) => { setFilter(value); setAll(false); };
 
   return (
     <>
@@ -96,13 +92,7 @@ export function CustomerBoard({ switcher, fail }: { switcher: React.ReactNode; f
             ) : (
               <>
                 <div className="flex flex-col gap-3 border-b border-[#eef3f0] px-4 py-4 sm:px-6 lg:flex-row lg:items-center">
-                  <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#5d7367]" aria-hidden="true" />
-                    <input
-                      type="search" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(PAGE); }} placeholder="Search by name or mobile number"
-                      aria-label="Search customers" className={`${ui.input} h-10 pl-10`}
-                    />
-                  </div>
+                  <SearchBox value={query} onChange={setQuery} placeholder="Search by name or mobile number" label="Search customers" className="flex-1" />
                   <Choice label="Show" value={filter} onChange={pick} className="min-w-0 max-sm:w-full" options={FILTERS.map(({ value, label, fits }) => ({ value, label, count: found.filter(fits).length }))} />
                 </div>
                 {shown.length === 0 ? (
@@ -116,14 +106,10 @@ export function CustomerBoard({ switcher, fail }: { switcher: React.ReactNode; f
                   </div>
                 ) : (
                   <ul className="divide-y divide-[#eef3f0]">
-                    {shown.slice(0, limit).map((customer) => <CustomerRow key={customer.id} customer={customer} onOpen={open} />)}
+                    {shown.map((customer) => <CustomerRow key={customer.id} customer={customer} onOpen={open} />)}
                   </ul>
                 )}
-                {shown.length > limit && (
-                  <div className="border-t border-[#eef3f0] p-4 text-center">
-                    <button type="button" onClick={() => setLimit(limit + PAGE)} className={ui.secondary}>Show more ({num(shown.length - limit)} left)</button>
-                  </div>
-                )}
+                <ListEnd shown={shown.length} total={matching.length} query={query} onAll={filter === "ALL" ? undefined : () => setAll(true)} className="border-t border-[#eef3f0] p-4" />
               </>
             )}
           </section>

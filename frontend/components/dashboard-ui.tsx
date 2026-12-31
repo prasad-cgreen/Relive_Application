@@ -4,6 +4,7 @@
 // figures over its edge, cards, the commission card and the small charts. Light only, like the rest of the site.
 
 import { COMMISSION_COLUMNS, type CommissionColumn } from "@relive/shared";
+import { Search } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { plural, rupees, ui, type Kind } from "./agent-admin-dialogs";
 
@@ -108,6 +109,40 @@ export function Section({ title, hint, aside, className = "", children }: { titl
       </div>
       {children}
     </section>
+  );
+}
+
+// ─── Lists of customers: the newest ones, and a search for the rest ──────────
+
+type Findable = { name: string | null; mobile?: string | null; mobileLast4: string };
+/** By any part of the name, or of the number. Whoever only sees the last 4 digits can also type the whole number. */
+export function matchesSearch(query: string, { name, mobile, mobileLast4 }: Findable) {
+  const words = query.trim().toLowerCase();
+  const digits = query.replace(/\D/g, "").slice(-10); // "+91 98765 43210" too
+  if (!words || name?.toLowerCase().includes(words)) return true;
+  if (!digits) return false;
+  return mobile ? mobile.includes(digits) : digits.length > 4 ? digits.slice(-4) === mobileLast4 : mobileLast4.includes(digits);
+}
+
+const NEWEST = 10;
+const FOUND = 50; // more than this is not a search yet
+/** `all`: also what doesn't fit in the first ten, for a list that was picked on purpose (written off, asked for help). */
+export const firstOf = <T,>(list: T[], query: string, all: boolean) => (query.trim() ? list.slice(0, FOUND) : all ? list : list.slice(0, NEWEST));
+export function ListEnd({ shown, total, query, onAll, className = "" }: { shown: number; total: number; query: string; onAll?: () => void; className?: string }) {
+  if (shown >= total) return null;
+  return (
+    <p className={`text-center text-sm ${ui.muted} ${className}`}>
+      {query.trim() ? `The newest ${num(shown)} of ${num(total)} found. Type more of the name or number.` : `The newest ${num(shown)} of ${num(total)}. Search to find the others.`}
+      {onAll && !query.trim() && <button type="button" onClick={onAll} className="ml-2 font-medium text-emerald-700 underline-offset-2 hover:underline">Show all {num(total)}</button>}
+    </p>
+  );
+}
+export function SearchBox({ value, onChange, placeholder, label, className = "" }: { value: string; onChange: (value: string) => void; placeholder: string; label: string; className?: string }) {
+  return (
+    <div className={`relative ${className}`}>
+      <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#5d7367]" aria-hidden="true" />
+      <input type="search" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={label} className={`${ui.input} h-10 pl-10`} />
+    </div>
   );
 }
 
