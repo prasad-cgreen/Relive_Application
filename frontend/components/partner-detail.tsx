@@ -13,10 +13,10 @@ import { formatMobile, KIND_LABEL, plural, ui, type Agent, type Fail } from "./a
 import { CARD, Content, day, dayTime, Hero, initials, num, SCANS, Section, share, Waiting } from "./dashboard-ui";
 import { PerformanceView, type Performance, type PerformanceQr } from "./partner-performance";
 
-// above: who they work under, if the viewer can see them. onMove: Super Admin only. team: a distributor's network.
-export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBack, onOpen, onQr, onContact, onMove, onCustomer, fail }: {
+// above: who they work under, if the viewer can see them. onMove, onForm (what they filled in when they joined): Super Admin only. team: a distributor's network.
+export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBack, onOpen, onQr, onContact, onMove, onForm, onCustomer, fail }: {
   base: string; agent: Agent; above?: Agent; actions: React.ReactNode; team: (data: Performance) => React.ReactNode; busyQr: string; onBack: () => void;
-  onOpen: (agent: Agent) => void; onQr: (qr: PerformanceQr) => void; onContact: () => void; onMove?: () => void; onCustomer?: (id: string) => void; fail: Fail;
+  onOpen: (agent: Agent) => void; onQr: (qr: PerformanceQr) => void; onContact: () => void; onMove?: () => void; onForm?: () => void; onCustomer?: (id: string) => void; fail: Fail;
 }) {
   const [data, setData] = useState<Performance | null>(null);
   const [error, setError] = useState("");
@@ -54,6 +54,7 @@ export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBac
       >
         <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-white/10 pt-5 text-sm sm:grid-cols-3 lg:flex lg:flex-wrap lg:gap-x-12">
           <Fact label={agent.kind === "AGENT" ? "Mobile (referral code)" : "Sign-in number (private)"}>{formatMobile(agent.mobile)}</Fact>
+          {agent.person && <Fact label="Name">{[agent.person, agent.city].filter(Boolean).join(", ")}</Fact>}
           {(above || onMove) && (
             <Fact label="Works under">
               {above ? (
@@ -80,6 +81,7 @@ export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBac
           {agent.kind !== "AGENT" && <Fact label="Last signed in">{when(activity?.lastSignInAt)}</Fact>}
           {refersCustomers(agent.kind) && <Fact label="Last QR scan">{when(activity?.lastScanAt)}</Fact>}
           <Fact label={agent.archivedAt ? "Deleted" : "Added"}>{day(agent.archivedAt ?? agent.createdAt)}</Fact>
+          {onForm && <Fact label="Form and documents"><button type="button" onClick={onForm} className="text-emerald-300 underline-offset-2 hover:underline">Open</button></Fact>}
         </dl>
       </Hero>
 

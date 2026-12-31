@@ -1,6 +1,7 @@
 import QRCode from "qrcode";
 import { COMMISSION_OFFER, isManager, PAMPHLET_LIMIT, REFERRING_KINDS, type referralSchema } from "@relive/shared";
 import type { z } from "zod";
+import { onboardingOn } from "../config/env.js";
 import { production } from "../database/clients.js";
 import { Prisma, type PartnerKind } from "../generated/production/client.js";
 import { decrypt, encrypt, hashMobile } from "../lib/crypto.js";
@@ -9,6 +10,7 @@ import { writeAudit } from "./audit.js";
 import type { LoanCategory } from "./bureau.js";
 import { reverseGeocode } from "./geocode.js";
 import { commissionsOf, networkOf, savePartner, type Manager } from "./hierarchy.js";
+import { onboardedAs } from "./onboarding.js";
 
 // Partners live in the agents table. Design: docs/referral-database-design.md. Who works under whom: hierarchy.ts.
 
@@ -93,7 +95,7 @@ export async function listAgents(manager: Manager = null) {
            coalesce(r.referrals, 0) AS referrals, coalesce(r.via_qr, 0) AS via_qr, coalesce(r.onboarded, 0) AS onboarded
     FROM s FULL JOIN r ON r.partner_id = s.partner_id`;
   const byAgent = new Map(counts.map((row) => [row.id, row]));
-  const commissions = await commissionsOf([...ids]);
+  const [commissions, onboarded] = await Promise.all([commissionsOf([...ids]), onboardingOn ? onboardedAs([...ids]) : new Map<string, never>()]);
   return agents.map((agent) => {
     const row = byAgent.get(agent.id);
     return {
@@ -104,6 +106,8 @@ export async function listAgents(manager: Manager = null) {
       onboarded: row?.onboarded ?? 0, commission: commissions.get(agent.id) ?? null,
       // For checking a sheet against the commission policy: the Super Admin only, as only they upload commission.
       ...(eligible && { eligible: eligible.get(agent.id) ?? { offer: 0, other: 0 } }),
+      // Who and where they are, from their onboarding form. Its id opens the form and the documents, for the Super Admin only.
+      person: onboarded.get(agent.id)?.person ?? null, city: onboarded.get(agent.id)?.city ?? null, ...(!manager && { onboardingId: onboarded.get(agent.id)?.id ?? null }),
       createdAt: agent.createdAt.toISOString(), archivedAt: agent.archivedAt?.toISOString() ?? null,
     };
   });

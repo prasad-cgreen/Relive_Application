@@ -1,11 +1,14 @@
 // The Super Admin's onboarding sheet: partners of every level, with whatever else it says about them
 // (docs/partner-hierarchy.md). Writes to DATABASE_URL: staging only (npm test).
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "./app.js";
 import { audit, production } from "./database/clients.js";
 import { hashMobile } from "./lib/crypto.js";
 import { setAdminPassword } from "./middleware/auth.js";
+
+// Onboarding off, as on a server without KYC_ENCRYPTION_KEY: distributors add partners at once. With it on: partner-onboarding.e2e.test.ts.
+vi.mock("./config/env.js", async (original) => ({ ...(await original<typeof import("./config/env.js")>()), onboardingOn: false }));
 
 // Numbers used only here.
 const numbers = Array.from({ length: 80 }, (_, i) => `91234574${String(i).padStart(2, "0")}`);

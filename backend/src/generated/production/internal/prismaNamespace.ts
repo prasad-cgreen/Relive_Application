@@ -418,7 +418,12 @@ export const ModelName = {
   ApiTransaction: 'ApiTransaction',
   PartnerTicket: 'PartnerTicket',
   PartnerTicketMessage: 'PartnerTicketMessage',
-  SupportRequest: 'SupportRequest'
+  SupportRequest: 'SupportRequest',
+  PartnerOnboarding: 'PartnerOnboarding',
+  PartnerOnboardingPhoto: 'PartnerOnboardingPhoto',
+  PartnerOnboardingOtp: 'PartnerOnboardingOtp',
+  PartnerOnboardingSession: 'PartnerOnboardingSession',
+  PartnerOnboardingEvent: 'PartnerOnboardingEvent'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -434,7 +439,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "adminPassword" | "agent" | "qrCode" | "referralVisit" | "partnerOtpTransaction" | "partnerSession" | "referral" | "partnerCommission" | "userProfile" | "userConsent" | "otpTransaction" | "userSession" | "kycVerification" | "creditReport" | "creditReportPdf" | "userConcern" | "dashboardInsight" | "apiTransaction" | "partnerTicket" | "partnerTicketMessage" | "supportRequest"
+    modelProps: "user" | "adminPassword" | "agent" | "qrCode" | "referralVisit" | "partnerOtpTransaction" | "partnerSession" | "referral" | "partnerCommission" | "userProfile" | "userConsent" | "otpTransaction" | "userSession" | "kycVerification" | "creditReport" | "creditReportPdf" | "userConcern" | "dashboardInsight" | "apiTransaction" | "partnerTicket" | "partnerTicketMessage" | "supportRequest" | "partnerOnboarding" | "partnerOnboardingPhoto" | "partnerOnboardingOtp" | "partnerOnboardingSession" | "partnerOnboardingEvent"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2066,6 +2071,376 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    PartnerOnboarding: {
+      payload: Prisma.$PartnerOnboardingPayload<ExtArgs>
+      fields: Prisma.PartnerOnboardingFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PartnerOnboardingFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PartnerOnboardingFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload>
+        }
+        findFirst: {
+          args: Prisma.PartnerOnboardingFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PartnerOnboardingFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload>
+        }
+        findMany: {
+          args: Prisma.PartnerOnboardingFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload>[]
+        }
+        create: {
+          args: Prisma.PartnerOnboardingCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload>
+        }
+        createMany: {
+          args: Prisma.PartnerOnboardingCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PartnerOnboardingCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload>[]
+        }
+        delete: {
+          args: Prisma.PartnerOnboardingDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload>
+        }
+        update: {
+          args: Prisma.PartnerOnboardingUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload>
+        }
+        deleteMany: {
+          args: Prisma.PartnerOnboardingDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PartnerOnboardingUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PartnerOnboardingUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload>[]
+        }
+        upsert: {
+          args: Prisma.PartnerOnboardingUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPayload>
+        }
+        aggregate: {
+          args: Prisma.PartnerOnboardingAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePartnerOnboarding>
+        }
+        groupBy: {
+          args: Prisma.PartnerOnboardingGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOnboardingGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PartnerOnboardingCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOnboardingCountAggregateOutputType> | number
+        }
+      }
+    }
+    PartnerOnboardingPhoto: {
+      payload: Prisma.$PartnerOnboardingPhotoPayload<ExtArgs>
+      fields: Prisma.PartnerOnboardingPhotoFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PartnerOnboardingPhotoFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PartnerOnboardingPhotoFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload>
+        }
+        findFirst: {
+          args: Prisma.PartnerOnboardingPhotoFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PartnerOnboardingPhotoFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload>
+        }
+        findMany: {
+          args: Prisma.PartnerOnboardingPhotoFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload>[]
+        }
+        create: {
+          args: Prisma.PartnerOnboardingPhotoCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload>
+        }
+        createMany: {
+          args: Prisma.PartnerOnboardingPhotoCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PartnerOnboardingPhotoCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload>[]
+        }
+        delete: {
+          args: Prisma.PartnerOnboardingPhotoDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload>
+        }
+        update: {
+          args: Prisma.PartnerOnboardingPhotoUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload>
+        }
+        deleteMany: {
+          args: Prisma.PartnerOnboardingPhotoDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PartnerOnboardingPhotoUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PartnerOnboardingPhotoUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload>[]
+        }
+        upsert: {
+          args: Prisma.PartnerOnboardingPhotoUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingPhotoPayload>
+        }
+        aggregate: {
+          args: Prisma.PartnerOnboardingPhotoAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePartnerOnboardingPhoto>
+        }
+        groupBy: {
+          args: Prisma.PartnerOnboardingPhotoGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOnboardingPhotoGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PartnerOnboardingPhotoCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOnboardingPhotoCountAggregateOutputType> | number
+        }
+      }
+    }
+    PartnerOnboardingOtp: {
+      payload: Prisma.$PartnerOnboardingOtpPayload<ExtArgs>
+      fields: Prisma.PartnerOnboardingOtpFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PartnerOnboardingOtpFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PartnerOnboardingOtpFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload>
+        }
+        findFirst: {
+          args: Prisma.PartnerOnboardingOtpFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PartnerOnboardingOtpFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload>
+        }
+        findMany: {
+          args: Prisma.PartnerOnboardingOtpFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload>[]
+        }
+        create: {
+          args: Prisma.PartnerOnboardingOtpCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload>
+        }
+        createMany: {
+          args: Prisma.PartnerOnboardingOtpCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PartnerOnboardingOtpCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload>[]
+        }
+        delete: {
+          args: Prisma.PartnerOnboardingOtpDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload>
+        }
+        update: {
+          args: Prisma.PartnerOnboardingOtpUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload>
+        }
+        deleteMany: {
+          args: Prisma.PartnerOnboardingOtpDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PartnerOnboardingOtpUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PartnerOnboardingOtpUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload>[]
+        }
+        upsert: {
+          args: Prisma.PartnerOnboardingOtpUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingOtpPayload>
+        }
+        aggregate: {
+          args: Prisma.PartnerOnboardingOtpAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePartnerOnboardingOtp>
+        }
+        groupBy: {
+          args: Prisma.PartnerOnboardingOtpGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOnboardingOtpGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PartnerOnboardingOtpCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOnboardingOtpCountAggregateOutputType> | number
+        }
+      }
+    }
+    PartnerOnboardingSession: {
+      payload: Prisma.$PartnerOnboardingSessionPayload<ExtArgs>
+      fields: Prisma.PartnerOnboardingSessionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PartnerOnboardingSessionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PartnerOnboardingSessionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload>
+        }
+        findFirst: {
+          args: Prisma.PartnerOnboardingSessionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PartnerOnboardingSessionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload>
+        }
+        findMany: {
+          args: Prisma.PartnerOnboardingSessionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload>[]
+        }
+        create: {
+          args: Prisma.PartnerOnboardingSessionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload>
+        }
+        createMany: {
+          args: Prisma.PartnerOnboardingSessionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PartnerOnboardingSessionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload>[]
+        }
+        delete: {
+          args: Prisma.PartnerOnboardingSessionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload>
+        }
+        update: {
+          args: Prisma.PartnerOnboardingSessionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload>
+        }
+        deleteMany: {
+          args: Prisma.PartnerOnboardingSessionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PartnerOnboardingSessionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PartnerOnboardingSessionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload>[]
+        }
+        upsert: {
+          args: Prisma.PartnerOnboardingSessionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingSessionPayload>
+        }
+        aggregate: {
+          args: Prisma.PartnerOnboardingSessionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePartnerOnboardingSession>
+        }
+        groupBy: {
+          args: Prisma.PartnerOnboardingSessionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOnboardingSessionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PartnerOnboardingSessionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOnboardingSessionCountAggregateOutputType> | number
+        }
+      }
+    }
+    PartnerOnboardingEvent: {
+      payload: Prisma.$PartnerOnboardingEventPayload<ExtArgs>
+      fields: Prisma.PartnerOnboardingEventFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PartnerOnboardingEventFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PartnerOnboardingEventFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload>
+        }
+        findFirst: {
+          args: Prisma.PartnerOnboardingEventFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PartnerOnboardingEventFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload>
+        }
+        findMany: {
+          args: Prisma.PartnerOnboardingEventFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload>[]
+        }
+        create: {
+          args: Prisma.PartnerOnboardingEventCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload>
+        }
+        createMany: {
+          args: Prisma.PartnerOnboardingEventCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PartnerOnboardingEventCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload>[]
+        }
+        delete: {
+          args: Prisma.PartnerOnboardingEventDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload>
+        }
+        update: {
+          args: Prisma.PartnerOnboardingEventUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload>
+        }
+        deleteMany: {
+          args: Prisma.PartnerOnboardingEventDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PartnerOnboardingEventUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PartnerOnboardingEventUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload>[]
+        }
+        upsert: {
+          args: Prisma.PartnerOnboardingEventUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PartnerOnboardingEventPayload>
+        }
+        aggregate: {
+          args: Prisma.PartnerOnboardingEventAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePartnerOnboardingEvent>
+        }
+        groupBy: {
+          args: Prisma.PartnerOnboardingEventGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOnboardingEventGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PartnerOnboardingEventCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PartnerOnboardingEventCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -2435,6 +2810,87 @@ export const SupportRequestScalarFieldEnum = {
 } as const
 
 export type SupportRequestScalarFieldEnum = (typeof SupportRequestScalarFieldEnum)[keyof typeof SupportRequestScalarFieldEnum]
+
+
+export const PartnerOnboardingScalarFieldEnum = {
+  id: 'id',
+  kind: 'kind',
+  parentId: 'parentId',
+  status: 'status',
+  mobileHash: 'mobileHash',
+  mobileLast4: 'mobileLast4',
+  mobileEncrypted: 'mobileEncrypted',
+  mobileConfirmedAt: 'mobileConfirmedAt',
+  mobileWasLast4: 'mobileWasLast4',
+  details: 'details',
+  panHash: 'panHash',
+  accountHash: 'accountHash',
+  placedByRelive: 'placedByRelive',
+  filledBy: 'filledBy',
+  consentAt: 'consentAt',
+  consentVersion: 'consentVersion',
+  sentBackStep: 'sentBackStep',
+  sentBackReason: 'sentBackReason',
+  otpFailedCount: 'otpFailedCount',
+  otpBlockedUntil: 'otpBlockedUntil',
+  submittedAt: 'submittedAt',
+  approvedAt: 'approvedAt',
+  agentId: 'agentId',
+  version: 'version',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type PartnerOnboardingScalarFieldEnum = (typeof PartnerOnboardingScalarFieldEnum)[keyof typeof PartnerOnboardingScalarFieldEnum]
+
+
+export const PartnerOnboardingPhotoScalarFieldEnum = {
+  id: 'id',
+  onboardingId: 'onboardingId',
+  kind: 'kind',
+  content: 'content',
+  bytes: 'bytes',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerOnboardingPhotoScalarFieldEnum = (typeof PartnerOnboardingPhotoScalarFieldEnum)[keyof typeof PartnerOnboardingPhotoScalarFieldEnum]
+
+
+export const PartnerOnboardingOtpScalarFieldEnum = {
+  id: 'id',
+  onboardingId: 'onboardingId',
+  otpHash: 'otpHash',
+  providerRef: 'providerRef',
+  status: 'status',
+  expiresAt: 'expiresAt',
+  resendAfter: 'resendAfter',
+  verifiedAt: 'verifiedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerOnboardingOtpScalarFieldEnum = (typeof PartnerOnboardingOtpScalarFieldEnum)[keyof typeof PartnerOnboardingOtpScalarFieldEnum]
+
+
+export const PartnerOnboardingSessionScalarFieldEnum = {
+  id: 'id',
+  onboardingId: 'onboardingId',
+  tokenHash: 'tokenHash',
+  expiresAt: 'expiresAt',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerOnboardingSessionScalarFieldEnum = (typeof PartnerOnboardingSessionScalarFieldEnum)[keyof typeof PartnerOnboardingSessionScalarFieldEnum]
+
+
+export const PartnerOnboardingEventScalarFieldEnum = {
+  id: 'id',
+  onboardingId: 'onboardingId',
+  by: 'by',
+  what: 'what',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerOnboardingEventScalarFieldEnum = (typeof PartnerOnboardingEventScalarFieldEnum)[keyof typeof PartnerOnboardingEventScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -2819,6 +3275,20 @@ export type EnumSupportStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$Pr
 export type ListEnumSupportStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SupportStatus[]'>
     
 
+
+/**
+ * Reference to a field of type 'OnboardingStatus'
+ */
+export type EnumOnboardingStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OnboardingStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'OnboardingStatus[]'
+ */
+export type ListEnumOnboardingStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'OnboardingStatus[]'>
+    
+
 /**
  * Batch Payload for updateMany & deleteMany & createMany
  */
@@ -2992,6 +3462,11 @@ export type GlobalOmitConfig = {
   partnerTicket?: Prisma.PartnerTicketOmit
   partnerTicketMessage?: Prisma.PartnerTicketMessageOmit
   supportRequest?: Prisma.SupportRequestOmit
+  partnerOnboarding?: Prisma.PartnerOnboardingOmit
+  partnerOnboardingPhoto?: Prisma.PartnerOnboardingPhotoOmit
+  partnerOnboardingOtp?: Prisma.PartnerOnboardingOtpOmit
+  partnerOnboardingSession?: Prisma.PartnerOnboardingSessionOmit
+  partnerOnboardingEvent?: Prisma.PartnerOnboardingEventOmit
 }
 
 /* Types for Logging */

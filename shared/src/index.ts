@@ -258,4 +258,6 @@ export { lenderNameFor, lenderNameHi } from "./lender-name.js";
 export { accountTypeFor, accountTypeHi } from "./lender-name.js";
 export { COMMISSION_OFFER, COMMISSION_POLICY, commissionMismatches, type CommissionMismatch, type EligibleCustomers } from "./commission-policy.js";
 export { COMMISSION_COLUMNS, COMMISSION_LABELS, csvCells, readPartnerSheet, type CommissionColumn, type SheetRow } from "./partner-sheet.js";
+export * from "./onboarding.js";
+export { BANKS, knownBank, nameKey, readable, stateName, STATES } from "./banks.js";
 export { isDevanagariName, nameToHindi } from "./name-hindi.js";

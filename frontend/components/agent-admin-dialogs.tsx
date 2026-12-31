@@ -27,6 +27,8 @@ export type Agent = {
   scans: number; uniqueScans: number; referrals: number; viaQr: number; onboarded: number; createdAt: string; archivedAt: string | null;
   commission: CommissionFigures | null;
   eligible?: EligibleCustomers; // Super Admin only: their own customers who count for commission
+  person: string | null; city: string | null; // from their onboarding form, when they filled one in
+  onboardingId?: string | null; // Super Admin only: opens that form and the documents
 };
 /** A QR code to show: a partner's default one, or (label) a merchant's pamphlet. contact: printed on a merchant's pamphlets. */
 export type AgentQr = { agent: Pick<Agent, "name" | "kind" | "mobile" | "active">; link: string; image: string; label?: string; contact?: string | null };

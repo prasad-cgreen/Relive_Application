@@ -4,6 +4,8 @@
 
 On screen a merchant is called a **CSP**. In the code and database it is still `MERCHANT`, so existing shops, QR codes and sign-ins carry on unchanged.
 
+**New partners fill in a form with their documents, and work after the Super Admin approves them:** [partner-onboarding.md](partner-onboarding.md) (31 December 2026). It is on when the server has `KYC_ENCRYPTION_KEY`. What changes here then is marked "with onboarding on".
+
 ## Who signs in where
 
 | Level | Signs in at (on `admin.relive.co.in`) | With | Opens |
@@ -20,6 +22,7 @@ On screen a merchant is called a **CSP**. In the code and database it is still `
 | | Super Admin | Super distributor | Distributor |
 |---|---|---|---|
 | Add partners (one, or a sheet) | Any level | Distributors, and CSPs under one of their distributors | CSPs under themselves |
+| The same, with onboarding on | One at a time with the form, or a sheet without it | One at a time with the form, no sheet | One at a time with the form, no sheet |
 | Add a number that is already registered | Updates that partner | Refused | Refused |
 | See scans, referrals and onboarded customers | Everyone | Their network | Their network |
 | See customers | Full name, full mobile number and loan status; also scan locations | First name, last 4 digits and loan status | First name, last 4 digits and loan status |
@@ -34,7 +37,7 @@ On screen a merchant is called a **CSP**. In the code and database it is still `
 - A super distributor's or distributor's numbers are the totals of everyone under them. They have no QR code, and their mobile number is not a referral code.
 - Switching off a distributor signs them out. The CSPs under them keep working.
 - Someone with partners under them can't be deleted until those are moved or deleted.
-- To change someone's level, delete them, then add the number again at the new level. Their history stays.
+- To change someone's level, delete them, then add the number again at the new level. Their history stays. With onboarding on, the Super Admin can change it before approving them, and nothing has to be filled in again.
 - Moving a CSP or distributor moves all their numbers, past ones too, to the new network.
 
 ## The dashboard, top to bottom
@@ -120,7 +123,7 @@ The Super Admin uploads the company's sheet ("Relive Import Format.xlsx") at **P
 - Uploading the sheet again doesn't switch on someone who is switched off. Someone deleted earlier does come back; the page says so first.
 - A row with a problem is listed by its row number and left out; the others are saved. Fix it and upload the same sheet again: partners already added are updated, not doubled.
 - The "anything else" columns are stored encrypted and only the Super Admin sees them. Of an Aadhaar number only the last 4 digits are kept; the rest never leaves the browser.
-- Super distributors and distributors can upload a sheet too, but only its names and mobile numbers are used.
+- Super distributors and distributors can upload a sheet too, but only its names and mobile numbers are used. Not with onboarding on: their new partners fill in the form.
 
 Later, partners are meant to come from the company's own user table instead of a sheet.
 
@@ -136,7 +139,7 @@ Later, partners are meant to come from the company's own user table instead of a
 
 ## Release
 
-No new environment variables.
+No new environment variables, except for onboarding: see [its release steps](partner-onboarding.md#release).
 
 1. Run the migrations on the live database **before** deploying: `npm run db:migrate`. They only add to the database, and the code already running keeps working with it. The two for the levels and the commission figures ran on 26 December 2026; the one for help tickets (`20261228120000_partner_tickets`) is separate.
 2. Deploy the API and the website together. Every existing merchant becomes a CSP directly under the Super Admin.

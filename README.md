@@ -67,6 +67,8 @@ ORDER BY users_via_qr DESC, a.name;
 
 Super Admin > super distributor > distributor > CSP (a merchant). Who can see and do what, where each level signs in, and how to release it: [docs/partner-hierarchy.md](docs/partner-hierarchy.md).
 
+How a new partner fills in their details and documents, confirms their number and gets approved: [docs/partner-onboarding.md](docs/partner-onboarding.md). It is off until `KYC_ENCRYPTION_KEY` is set.
+
 ## Audit trail
 
 Every login and onboarding step is recorded in the audit database (`audit_logs` events plus one `onboarding_journeys` row per user). See [docs/login-onboarding-flow.md](docs/login-onboarding-flow.md). `npm run journey -w backend` lists unfinished onboardings; add a mobile number to see one user's timeline.
