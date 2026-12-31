@@ -8,7 +8,7 @@ It is **off** until the server has `KYC_ENCRYPTION_KEY` (see "Release"). While i
 
 | | Who | What happens | Status |
 |---|---|---|---|
-| 1 | The Super Admin, a super distributor or a distributor | **Add partner** on their dashboard: only the level, who they work under and the mobile number. Then either "They fill it in themselves" (a message to forward, with the link) or "I fill it in with them" | Not finished (`DRAFT`) |
+| 1 | The Super Admin, a super distributor or a distributor | **Add partner** on their dashboard: only the level, who they work under and the mobile number. Then either "I fill it in with them" (the main button) or "They fill it in themselves" (a message to forward, with the link) | Not finished (`DRAFT`) |
 | 2 | The new partner | Types their number at the normal sign-in page (`/merchant/login`). Their form opens instead of a dashboard, without an OTP | Not finished |
 | 3 | The new partner, or whoever fills it in with them | Five steps: basic information, area of operations, KYC, bank details, a last look. Everything is saved while they type | Not finished |
 | 4 | The same | **Save and submit.** The details are saved first. Only then the OTP is asked | OTP pending (`OTP_PENDING`) |

@@ -160,7 +160,7 @@ function AddPartner({ viewer, base, me, kinds, agents, start, fail, onClose, onA
   };
 
   return (
-    <Modal open onOpenChange={(open) => !open && onClose()} title={levels.length > 1 ? "Add a partner" : `Add ${aLevel(level)}`} description={`Only their ${levels.length > 1 ? "level and " : ""}mobile number. They fill in the rest themselves, or you do it together.`}>
+    <Modal open onOpenChange={(open) => !open && onClose()} title={levels.length > 1 ? "Add a partner" : `Add ${aLevel(level)}`} description={`Only their ${levels.length > 1 ? "level and " : ""}mobile number. Then you fill in the rest with them, or they do it themselves.`}>
       <div className="space-y-5">
         {levels.length > 1 && (
           <div>
@@ -201,7 +201,7 @@ function AddPartner({ viewer, base, me, kinds, agents, start, fail, onClose, onA
           <div className="rounded-xl bg-[#f3f6f4] p-3.5"><p className={`mb-1.5 text-xs ${ui.muted}`}>This is where they will be:</p><Chain above={chainTo(agents, parent?.id)} last={`New ${kindNoun(level)}${mobile.length === 10 ? `, ending ${last4(mobile)}` : ""}`} /></div>
         )}
         <div className="grid gap-2 sm:grid-cols-2">
-          {([["THEMSELVES", "They fill it in themselves", MessageCircle, ui.primary], ["TOGETHER", "I fill it in with them", Smartphone, ui.secondary]] as const).map(([how, text, Icon, look]) => (
+          {([["TOGETHER", "I fill it in with them", Smartphone, ui.primary], ["THEMSELVES", "They fill it in themselves", MessageCircle, ui.secondary]] as const).map(([how, text, Icon, look]) => (
             <button key={how} type="button" disabled={busy !== ""} onClick={() => void submit(how)} className={`${look} h-auto min-h-11 py-2.5`}>{busy === how ? <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden="true" /> : <Icon className="size-4 shrink-0" aria-hidden="true" />} {text}</button>
           ))}
         </div>
