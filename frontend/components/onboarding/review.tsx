@@ -1,15 +1,16 @@
 "use client";
 
 // The Super Admin's check, at ?onboarding=<id> (partner-board.tsx): what was typed beside the photo it came from, and what
-// doesn't fit marked first. A wrong level or a wrong person above is put right here, before approving. After that it stays as
-// the partner's form and documents. Every time a photo is opened is recorded.
+// doesn't fit marked first. A wrong level or a wrong person above is put right here, before approving, and any detail or photo
+// can be edited at any time. After that it stays as the partner's form and documents. Every time a photo is opened is recorded.
 import { aLevel, calledAs, hasFirm, LEVEL_NAME, ONBOARDING_STEPS, PARENT_KIND, PARTNER_KINDS, photoLabel, type OnboardingReview, type OnboardingStep, type PartnerKind, type PhotoKind } from "@relive/shared";
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ExternalLink, Loader2, RotateCw, Undo2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ExternalLink, Loader2, Pencil, RotateCw, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, apiErrorCode } from "../../lib/api";
 import { KIND_LABEL, Modal, ui, type Agent, type Fail } from "../agent-admin-dialogs";
 import { Content, day, dayTime, Hero, Row, Section, Waiting } from "../dashboard-ui";
+import { EditPart } from "./form";
 import { Chain, chainTo, Coordinates, Details, detailsOf, last4, lookalikes, MUST, Note, placed, Problem, StatusBadge, StoredPhoto, Upline, uplinesFor, useStoredPhoto } from "./parts";
 
 /** What only a person can compare, one photo at a time. */
@@ -38,6 +39,7 @@ export function Review({ base, id, agents, backTo, onBack, onChanged, fail }: { 
   const [big, setBig] = useState<PhotoKind | null>(null);
   const [sending, setSending] = useState(false);
   const [placing, setPlacing] = useState<"LEVEL" | "UPLINE" | null>(null);
+  const [editing, setEditing] = useState<0 | 1 | 2 | 3 | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => api.get<OnboardingReview>(path).then(({ data }) => { setReview(data); setProblem(""); }, (error) => { setReview(null); setProblem(fail(error)); }), [path, fail]);
   useEffect(() => { void load(); }, [load]);
@@ -96,6 +98,14 @@ export function Review({ base, id, agents, backTo, onBack, onChanged, fail }: { 
     } catch (error) { return wentWrong(error); }
   };
 
+  const edited = () => {
+    setEditing(null);
+    setSame({}); // to be compared with the photos again
+    void load();
+    void onChanged();
+    toast.success("Saved.");
+  };
+
   const { details, status, photos, checks, kind: level } = review;
   const title = calledAs(level, details) || `New ${LEVEL_NAME[level]}, number ending ${last4(review.mobile)}`;
   const done = status === "APPROVED";
@@ -126,7 +136,15 @@ export function Review({ base, id, agents, backTo, onBack, onChanged, fail }: { 
             )}
             <Section title="All details" hint={review.consentAt ? `Everything they filled in. They agreed on ${day(review.consentAt)} that Relive keeps it.` : "Everything they filled in so far."}>
               <div className="mt-4 grid gap-x-8 gap-y-6 md:grid-cols-2">
-                {detailsOf({ ...details, kind: level, mobile: review.mobile, createdAt: review.createdAt, above: review.above }).map(({ step, rows }) => <section key={step} aria-label={ONBOARDING_STEPS[step]}><h3 className="border-b border-[#eef3f0] pb-2 text-sm font-semibold">{ONBOARDING_STEPS[step]}</h3><Details rows={rows} /></section>)}
+                {detailsOf({ ...details, kind: level, mobile: review.mobile, createdAt: review.createdAt, above: review.above }).map(({ step, rows }) => (
+                  <section key={step} aria-label={ONBOARDING_STEPS[step]}>
+                    <div className="flex items-center justify-between gap-3 border-b border-[#eef3f0] pb-2">
+                      <h3 className="text-sm font-semibold">{ONBOARDING_STEPS[step]}</h3>
+                      <button type="button" onClick={() => setEditing(step)} aria-label={`Edit: ${ONBOARDING_STEPS[step]}`} className="inline-flex items-center gap-1 text-[13px] font-medium text-emerald-700 hover:underline"><Pencil className="size-3.5" aria-hidden="true" /> Edit</button>
+                    </div>
+                    <Details rows={rows} />
+                  </section>
+                ))}
               </div>
             </Section>
             <Section title={status === "WAITING" ? "Compare with the photos" : "Photos"} hint={status === "WAITING" ? "Tick each one after you have looked. Tap a photo to make it bigger." : "Tap a photo to make it bigger."}>
@@ -171,9 +189,9 @@ export function Review({ base, id, agents, backTo, onBack, onChanged, fail }: { 
                 <div className="mt-3 space-y-2">
                   {status === "DRAFT" || status === "SENT_BACK" ? <p className={`text-sm ${ui.muted}`}>{status === "DRAFT" ? "They are still filling it in." : `Sent back to them: ${review.sentBack?.reason ?? ""}`} You can decide after they submit it.</p> : (
                     <>
-                      {status === "OTP_PENDING" ? <p className="text-sm text-amber-900">First the OTP. Until their number is confirmed, you can look but not approve.</p>
+                      {status === "OTP_PENDING" ? <p className="text-sm text-amber-900">First the OTP. Until their number is confirmed, you can look and edit, but not approve.</p>
                         : uplineOpen ? <p className="text-sm text-amber-900">First settle their level and who they work under.</p>
-                          : noFirm ? <p className="text-sm text-amber-900">Their firm name is missing, and {aLevel(level)} needs one. Send the form back for it.</p>
+                          : noFirm ? <p className="text-sm text-amber-900">Their firm name is missing, and {aLevel(level)} needs one. Add it with Edit at Basic information.</p>
                           : left > 0 && <p className={`text-sm ${ui.muted}`}>{left} photo{left === 1 ? "" : "s"} still to compare.</p>}
                       <button type="button" disabled={busy || left > 0 || uplineOpen || noFirm || status !== "WAITING"} onClick={() => void approve()} className={`${ui.primary} h-11 w-full`}>{busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />} Approve</button>
                       <button type="button" disabled={busy} onClick={() => setSending(true)} className={`${ui.secondary} h-11 w-full`}><Undo2 className="size-4" aria-hidden="true" /> Send back</button>
@@ -189,6 +207,7 @@ export function Review({ base, id, agents, backTo, onBack, onChanged, fail }: { 
         </Row>
       </Content>
       {big && <BigPhoto base={stored} kind={big} label={photoLabel(big, level)} at={photos[big]?.at} rows={list.find(({ kind }) => kind === big)?.rows ?? (big === "panBack" ? [["PAN", details.pan]] : [["Document", details.otherDoc || "No name given"]])} onClose={() => setBig(null)} />}
+      {editing !== null && <EditPart key={`${editing} ${review.version}`} base={stored} step={editing} first={review} fail={fail} onClose={() => setEditing(null)} onSaved={edited} />}
       {sending && <SendBack onClose={() => setSending(false)} onSend={sendBack} />}
       {placing && <Place key={review.version} review={review} title={title} agents={agents} withLevel={placing === "LEVEL"} onClose={() => setPlacing(null)} onChange={place} />}
     </>

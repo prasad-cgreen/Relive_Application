@@ -14,7 +14,7 @@ import { STAFF_LOGIN } from "./testing/cgreen-staff.js";
 vi.mock("./database/cgreen.js", () => import("./testing/cgreen-staff.js"));
 
 // Numbers used only here.
-const numbers = Array.from({ length: 60 }, (_, i) => `91234580${String(i).padStart(2, "0")}`);
+const numbers = Array.from({ length: 80 }, (_, i) => `91234580${String(i).padStart(2, "0")}`);
 let next = 0;
 const fresh = () => numbers[next++]!;
 type Client = ReturnType<typeof request.agent>;
@@ -445,7 +445,7 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
     const moved = await place(id, "MERCHANT", ids.d) as OnboardingReview;
     expect(moved.history[0]).toMatchObject({ what: "Level changed from agent to CSP, under Patil Traders" });
     expect(moved.checks.find(({ title }) => title === "Firm name")).toMatchObject({ ok: false });
-    expect((await approve(id, 422)).error).toMatchObject({ code: "FIRM_MISSING", message: "A CSP needs a firm name. Send the form back for it" });
+    expect((await approve(id, 422)).error).toMatchObject({ code: "FIRM_MISSING", message: "A CSP needs a firm name first" });
     await staff.post(`${ADMIN}/${id}/send-back`).send({ version: moved.version, step: 0, reason: "Please add the name of your shop." }).expect(204);
     expect((await submit(client).expect(422)).body.error).toMatchObject({ details: { step: 0, problems: { firm: "Enter the firm name" } } });
     await client.put(FORM).send({ firm: "Sharma Stores" }).expect(200);
@@ -473,6 +473,54 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
     expect((await submit(distributor, `${NETWORK}/${id}/form`).expect(200)).body.status).toBe("OTP_PENDING");
     // Confirmed once, so the number can't be exchanged for another one.
     await distributor.put(`${NETWORK}/${id}/form/mobile`).send({ mobile: fresh() }).expect(409);
+  });
+
+  it("the Super Admin edits a submitted form, which nobody else can, and the history says what was changed", async () => {
+    const account = "700100200300";
+    const { id, client } = await waiting({ account, accountAgain: account });
+    const at = `${ADMIN}/${id}/form`;
+    const { version } = await review(id);
+    await client.put(FORM).send({ name: "Someone Else" }).expect(409);
+    await distributor.put(`${NETWORK}/${id}/form`).send({ name: "Someone Else" }).expect(409);
+    await staff.put(at).send({ name: "Ramesh Sureshbhai Sharma", firm: "Ganesh Telecom", address: "Room 4, Sai Plaza, Gokhale Road" }).expect(200);
+    expect(await review(id)).toMatchObject({ status: "WAITING", filledBy: null, details: { name: "RAMESH SURESHBHAI SHARMA", firm: "GANESH TELECOM" } });
+    expect((await review(id)).history[0]).toMatchObject({ by: "Super Admin", what: "Changed: Name, Firm name" });
+    expect((await staff.post(`${ADMIN}/${id}/approve`).send({ version }).expect(409)).body.error.code).toBe("ONBOARDING_CHANGED"); // looked at before the change
+    // What was right can't be broken by it, and the level has its own window.
+    expect((await staff.put(at).send({ account: "12" }).expect(422)).body.error).toMatchObject({ code: "ONBOARDING_INCOMPLETE", message: "Enter the account number, 9 to 18 digits" });
+    await staff.put(at).send({ name: "" }).expect(422);
+    await staff.put(at).send({ placement: "WRONG", placementNote: "no" }).expect(200);
+    expect(await review(id)).toMatchObject({ details: { placement: "RIGHT", placementNote: "", name: "RAMESH SURESHBHAI SHARMA", account } });
+    // Photos: a new one takes the place of the old one, and only those that aren't needed can go.
+    expect((await staff.delete(`${at}/photos/panFront`).expect(422)).body.error.code).toBe("PHOTO_NEEDED");
+    await staff.put(`${at}/photos/panFront`).set("Content-Type", "image/jpeg").send(jpeg(7000)).expect(200);
+    await staff.put(`${at}/photos/other1`).set("Content-Type", "image/jpeg").send(jpeg()).expect(200);
+    await staff.delete(`${at}/photos/other1`).expect(200);
+    const now = await review(id);
+    expect(now.photos).toMatchObject({ panFront: { bytes: 7004 } });
+    expect(now.photos.other1).toBeUndefined();
+    expect(now.history.slice(0, 3).map(({ what }) => what.split(":")[0])).toEqual(["Photo removed", "New photo", "New photo"]);
+    expect((await staff.post(`${at}/submit`).send({ consent: true }).expect(409)).body.error.code).toBe("ONBOARDING_CLOSED");
+    // Approved: still the Super Admin only, and the dashboards show the new name.
+    const { agentId } = (await staff.post(`${ADMIN}/${id}/approve`).send({ version: now.version }).expect(200)).body;
+    expect(await production.agent.findUniqueOrThrow({ where: { id: agentId } })).toMatchObject({ name: "GANESH TELECOM" });
+    await staff.put(at).send({ firm: "Ganesh Mobile World", account: "998877665544", accountAgain: "998877665544" }).expect(200);
+    expect(await production.agent.findUniqueOrThrow({ where: { id: agentId } })).toMatchObject({ name: "GANESH MOBILE WORLD", active: true });
+    expect((await review(id)).history[0]).toMatchObject({ what: "Changed: Firm name, Account number" });
+    await distributor.put(`${NETWORK}/${id}/form`).send({ firm: "Mine" }).expect(409);
+    expect((await staff.put(`${at}/mobile`).send({ mobile: fresh() }).expect(409)).body.error.code).toBe("NUMBER_CONFIRMED");
+  });
+
+  it("the Super Admin corrects a number that was confirmed: the new one needs an OTP before the approval", async () => {
+    const { id, mobile } = await waiting();
+    const right = fresh();
+    expect((await staff.put(`${ADMIN}/${id}/form/mobile`).send({ mobile: right }).expect(200)).body).toMatchObject({ status: "OTP_PENDING", mobile: right, mobileConfirmed: false });
+    expect((await review(id)).history[0]).toMatchObject({ by: "Super Admin", what: `Mobile number corrected from the one ending ${mobile.slice(-4)}. The new one needs an OTP` });
+    expect((await staff.post(`${ADMIN}/${id}/approve`).send({ version: (await review(id)).version }).expect(409)).body.error.code).toBe("NOT_WAITING");
+    await login(visitor(), mobile).expect(403);
+    await noWait(id);
+    expect((await signIn(right)).body).toEqual({ onboarding: true });
+    expect(await review(id)).toMatchObject({ status: "WAITING", mobileConfirmed: true });
   });
 
   it("marks what doesn't fit: the same PAN and account, a PAN of someone else, a PIN code and a shop far away", async () => {

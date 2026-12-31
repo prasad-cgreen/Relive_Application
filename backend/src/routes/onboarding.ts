@@ -10,7 +10,7 @@ import { perIp, scenario } from "../lib/requests.js";
 import { writeAudit } from "../services/audit.js";
 import { branchesOf, districtsOf, findIfsc, findPin, placesOf } from "../services/directories.js";
 import {
-  addOnboarding, approveOnboarding, confirmOtp, correctMobile, endOnboardingSession, findOnboarding, listOnboardings, ONBOARDING_SESSION_MS, onboardingOfSession, onboardingsOf, photoOf,
+  addOnboarding, approveOnboarding, confirmOtp, correctMobile, endOnboardingSession, findOnboarding, isSubmitted, listOnboardings, ONBOARDING_SESSION_MS, onboardingOfSession, onboardingsOf, photoOf,
   placeOnboarding, removeOnboarding, removePhoto, reviewOf, saveDetails, savePhoto, sendBack, sendOnboardingOtp, startOnboardingSession, submitOnboarding, viewOf, type Actor,
 } from "../services/onboarding.js";
 import { emailPartner } from "../services/partner-email.js";
@@ -36,19 +36,28 @@ const photoKind = z.enum(PHOTO_KINDS, "Unknown photo");
 
 forms.get("/", async (req, res) => { const { row, actor } = req.form!; res.json(await viewOf(row, actor)); });
 
+/** The Super Admin put something right after it was submitted. What it was is in its history. */
+const recordEdit = async (req: Request, row: Row) => { if (isSubmitted(row)) await record(req, "ONBOARDING_EDITED", row, { status: row.status }); };
+
 forms.put("/", saveLimiter, async (req, res) => {
   const { row, actor } = req.form!;
-  res.json(await viewOf(await saveDetails(row, actor, onboardingDetailsSchema.partial().parse(req.body)), actor));
+  const saved = await saveDetails(row, actor, onboardingDetailsSchema.partial().parse(req.body));
+  await recordEdit(req, saved);
+  res.json(await viewOf(saved, actor));
 });
 
 forms.put("/photos/:kind", photoLimiter, express.raw({ type: "image/jpeg", limit: PHOTO_MAX_BYTES }), async (req, res) => {
   const { row, actor } = req.form!;
   if (!Buffer.isBuffer(req.body)) throw new HttpError(415, "NOT_A_PHOTO", "This photo can't be used. Take it again, or choose another one");
-  res.json(await viewOf(await savePhoto(row, actor, photoKind.parse(req.params.kind), req.body), actor));
+  const saved = await savePhoto(row, actor, photoKind.parse(req.params.kind), req.body);
+  await recordEdit(req, saved);
+  res.json(await viewOf(saved, actor));
 });
 forms.delete("/photos/:kind", async (req, res) => {
   const { row, actor } = req.form!;
-  res.json(await viewOf(await removePhoto(row, actor, photoKind.parse(req.params.kind)), actor));
+  const saved = await removePhoto(row, actor, photoKind.parse(req.params.kind));
+  await recordEdit(req, saved);
+  res.json(await viewOf(saved, actor));
 });
 // Documents are only opened by whose they are, and by the Super Admin, which is recorded. A distributor sees the photos they
 // take themselves on their own screen, but can't get them back from here.

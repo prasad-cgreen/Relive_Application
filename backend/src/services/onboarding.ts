@@ -1,7 +1,7 @@
 // Partner onboarding: from the mobile number someone above adds, through the form and the OTP, to the Super Admin's approval.
 // Only then is there a partner (a row in agents), so nothing that works for partners works before. Design: docs/partner-onboarding.md.
 import {
-  aboutKm, aLevel, BLANK_DETAILS, calledAs, COARSE_LOCATION, firstOpenStep, hasFirm, kmBetween, LEVEL_NAME, metres, mobileSchema, ONBOARDING_CONSENT_VERSION, PAN_CODE, PARENT_KIND, panOdd, problemsIn,
+  aboutKm, aLevel, BLANK_DETAILS, calledAs, COARSE_LOCATION, firstOpenStep, hasFirm, kmBetween, LEVEL_NAME, metres, mobileSchema, NEEDED_PHOTOS, ONBOARDING_CONSENT_VERSION, PAN_CODE, PARENT_KIND, panOdd, photoLabel, problemsIn,
   type OnboardingAbove, type OnboardingAnswers, type OnboardingCheck, type OnboardingDetails, type OnboardingReview, type OnboardingRow, type OnboardingStatus,
   type OnboardingStep, type OnboardingView, type PartnerKind, type PhotoKind,
 } from "@relive/shared";
@@ -77,7 +77,9 @@ async function sameAs(row: Row) {
   };
 }
 
-const OPEN: OnboardingStatus[] = ["DRAFT", "SENT_BACK"]; // can be filled in
+const OPEN: OnboardingStatus[] = ["DRAFT", "SENT_BACK"]; // can be filled in. The Super Admin can put something right at any time
+export const isSubmitted = (row: Row) => !OPEN.includes(row.status);
+const closed = () => new HttpError(409, "ONBOARDING_CLOSED", "This form was already submitted, so it can't be changed now");
 /** The form, for whoever has it open. After submitting, only the partner and the Super Admin still see what is in it. */
 export async function viewOf(row: Row, actor: Actor): Promise<OnboardingView> {
   const details = read(row);
@@ -157,18 +159,23 @@ export async function removeOnboarding(row: Row, manager: Manager) {
 
 // ─── Filling it in ───────────────────────────────────────────────────────────
 
-/** Saves while the form is open and nobody else saved at the same moment; then it is tried again with what they saved. */
-async function change(row: Row, actor: Actor, data: (row: Row) => Prisma.PartnerOnboardingUncheckedUpdateManyInput, also?: (tx: Prisma.TransactionClient) => Promise<unknown>): Promise<Row> {
+/**
+ * Saves while the form is open and nobody else saved at the same moment; then it is tried again with what they saved. After it
+ * is submitted only the Super Admin can still change it. `what`: that change in words, for the history.
+ */
+async function change(row: Row, actor: Actor, data: (row: Row) => Prisma.PartnerOnboardingUncheckedUpdateManyInput, also?: (tx: Prisma.TransactionClient, row: Row) => Promise<unknown>, what?: (row: Row) => string): Promise<Row> {
   for (let attempt = 0, now = row; attempt < 5; attempt += 1, now = await findOnboarding({ id: row.id })) {
-    if (!OPEN.includes(now.status)) throw new HttpError(409, "ONBOARDING_CLOSED", "This form was already submitted, so it can't be changed now");
-    const starts = helps(actor) && now.filledBy !== actor.name;
+    const late = isSubmitted(now);
+    if (late && actor.as !== "STAFF") throw closed();
+    const helped = helps(actor) && !late;
+    const told = late ? what?.(now) : helped && now.filledBy !== actor.name && (now.status === "DRAFT" ? "Fills it in for them" : "Fixes it for them");
     const saved = await production.$transaction(async (tx) => {
       const { count } = await tx.partnerOnboarding.updateMany({
-        where: { id: row.id, version: now.version, status: { in: OPEN } }, data: { ...data(now), ...(helps(actor) && { filledBy: actor.name }), version: { increment: 1 } },
+        where: { id: row.id, version: now.version, status: now.status }, data: { ...data(now), ...(helped && { filledBy: actor.name }), version: { increment: 1 } },
       });
       if (!count) return false;
-      if (starts) await tx.partnerOnboardingEvent.create({ data: { onboardingId: row.id, by: actor.name, what: now.status === "DRAFT" ? "Fills it in for them" : "Fixes it for them" } });
-      await also?.(tx);
+      if (told) await tx.partnerOnboardingEvent.create({ data: { onboardingId: row.id, by: actor.name, what: told } });
+      await also?.(tx, now);
       return true;
     });
     if (saved) return findOnboarding({ id: row.id });
@@ -176,23 +183,59 @@ async function change(row: Row, actor: Actor, data: (row: Row) => Prisma.Partner
   throw changed();
 }
 
-export const saveDetails = (row: Row, actor: Actor, changes: Partial<OnboardingDetails>) => change(row, actor, (now) => {
-  const details = { ...read(now), ...changes };
-  return {
-    details: sealBytes(Buffer.from(JSON.stringify(details)), `${row.id}:details`), panHash: PAN_CODE.test(details.pan) ? hashPan(details.pan) : null,
-    accountHash: details.account.length >= 9 ? hashAccount(details.account) : null,
-    ...(changes.placement && { placedByRelive: false }), // their own answer again
+/** As the form calls them, for the history: what was changed, never from what to what. */
+const FIELD_NAME: Partial<Record<keyof OnboardingDetails, string>> = {
+  name: "Name", firm: "Firm name", whatsapp: "WhatsApp no.", email: "Email ID", pin: "Pincode", state: "State", district: "District", taluka: "Taluka", city: "City / village", address: "Full address",
+  shopAddress: "Shop or work address", place: "Location", aadhaarLast4: "Aadhaar number", pan: "PAN number", otherDoc: "Other document", ifsc: "IFSC code", bankType: "Bank type", bank: "Bank name",
+  bankState: "Bank branch state", branch: "Bank branch name", account: "Account number",
+};
+const allProblems = (form: OnboardingAnswers) => Object.assign({}, ...([0, 1, 2, 3] as const).map((step) => problemsIn(step, form))) as Record<string, string>;
+
+export async function saveDetails(row: Row, actor: Actor, changes: Partial<OnboardingDetails>) {
+  const merged = (now: Row) => {
+    const before = read(now);
+    // The Super Admin settles the level and who they work under in its own window.
+    return { before, details: { ...before, ...changes, ...(isSubmitted(now) && { placement: before.placement, placementNote: before.placementNote }) } };
   };
-});
+  if (isSubmitted(row) && actor.as === "STAFF") {
+    // What was complete stays complete.
+    const { before, details } = merged(row);
+    const [was, is] = (await Promise.all([answers(row, before, { full: true }), answers(row, details, { full: true })])).map(allProblems) as [Record<string, string>, Record<string, string>];
+    const problems = Object.fromEntries(Object.entries(is).filter(([key]) => !was[key]));
+    const [first] = Object.values(problems);
+    if (first) throw new HttpError(422, "ONBOARDING_INCOMPLETE", first, false, { problems });
+  }
+  return change(row, actor, (now) => {
+    const { details } = merged(now);
+    return {
+      details: sealBytes(Buffer.from(JSON.stringify(details)), `${row.id}:details`), panHash: PAN_CODE.test(details.pan) ? hashPan(details.pan) : null,
+      accountHash: details.account.length >= 9 ? hashAccount(details.account) : null,
+      ...(changes.placement && !isSubmitted(now) && { placedByRelive: false }), // their own answer again
+    };
+  }, async (tx, now) => {
+    if (!now.agentId) return;
+    // Already a partner: the dashboards show the new name too.
+    const [was, is] = [read(now), merged(now).details].map((details) => calledAs(now.kind, details));
+    if (was !== is) await tx.agent.update({ where: { id: now.agentId }, data: { name: is } });
+  }, (now) => {
+    const { before, details } = merged(now);
+    const names = (Object.keys(FIELD_NAME) as (keyof OnboardingDetails)[]).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(details[key])).map((key) => FIELD_NAME[key]);
+    return names.length ? `Changed: ${names.join(", ")}` : "";
+  });
+}
 
 /** Only JPEG: the browser always sends that, and nothing else is ever shown on the Super Admin's page. */
 export function savePhoto(row: Row, actor: Actor, kind: PhotoKind, photo: Buffer) {
   if (photo.length < 1000 || photo.subarray(0, 3).toString("hex") !== "ffd8ff") throw new HttpError(422, "NOT_A_PHOTO", "This photo can't be used. Take it again, or choose another one");
   const content = sealBytes(photo, `${row.id}:${kind}`);
   const given = { content, bytes: photo.length, createdAt: new Date() };
-  return change(row, actor, () => ({}), (tx) => tx.partnerOnboardingPhoto.upsert({ where: { onboardingId_kind: { onboardingId: row.id, kind } }, create: { onboardingId: row.id, kind, ...given }, update: given }));
+  return change(row, actor, () => ({}), (tx) => tx.partnerOnboardingPhoto.upsert({ where: { onboardingId_kind: { onboardingId: row.id, kind } }, create: { onboardingId: row.id, kind, ...given }, update: given }),
+    (now) => `New photo: ${photoLabel(kind, now.kind)}`);
 }
-export const removePhoto = (row: Row, actor: Actor, kind: PhotoKind) => change(row, actor, () => ({}), (tx) => tx.partnerOnboardingPhoto.deleteMany({ where: { onboardingId: row.id, kind } }));
+export async function removePhoto(row: Row, actor: Actor, kind: PhotoKind) {
+  if (isSubmitted(row) && actor.as === "STAFF" && Object.values(NEEDED_PHOTOS).flat().includes(kind)) throw new HttpError(422, "PHOTO_NEEDED", "This photo is needed. Choose the new one, and it takes its place");
+  return change(row, actor, () => ({}), (tx) => tx.partnerOnboardingPhoto.deleteMany({ where: { onboardingId: row.id, kind } }), (now) => `Photo removed: ${photoLabel(kind, now.kind)}`);
+}
 
 export async function photoOf(id: string, kind: PhotoKind) {
   const photo = await production.partnerOnboardingPhoto.findUnique({ where: { onboardingId_kind: { onboardingId: id, kind } }, select: { content: true } });
@@ -200,18 +243,23 @@ export async function photoOf(id: string, kind: PhotoKind) {
   return openBytes(photo.content, `${id}:${kind}`);
 }
 
-/** Only until the number is confirmed: after that it is how they sign in. `session`: the phone this is done on stays signed in. */
+/**
+ * Only until the number is confirmed: after that it is how they sign in. The Super Admin can until the approval, and the new
+ * number needs an OTP again. `session`: the phone this is done on stays signed in.
+ */
 export async function correctMobile(row: Row, actor: Actor, given: string, session?: string) {
   const mobile = mobileSchema.parse(given);
   const mobileHash = hashMobile(mobile);
   if (mobileHash === row.mobileHash) return row;
-  if (row.mobileConfirmedAt) throw new HttpError(409, "NUMBER_CONFIRMED", "This number is confirmed, so it can't be changed here");
+  const staff = actor.as === "STAFF" && row.status !== "APPROVED";
+  if (row.mobileConfirmedAt && !staff) throw new HttpError(409, "NUMBER_CONFIRMED", "This number is confirmed, so it can't be changed here");
   if (await production.agent.findFirst({ where: { mobileHash, archivedAt: null }, select: { id: true } })) throw new HttpError(409, "PARTNER_EXISTS", "This number is already registered with Relive");
   const details = read(row);
   try {
     const { count } = await production.partnerOnboarding.updateMany({
-      where: { id: row.id, version: row.version, mobileConfirmedAt: null, status: { in: ["DRAFT", "SENT_BACK", "OTP_PENDING"] } },
+      where: { id: row.id, version: row.version, ...(!staff && { mobileConfirmedAt: null }), status: row.status },
       data: {
+        mobileConfirmedAt: null, ...(row.status === "WAITING" && { status: "OTP_PENDING" }),
         mobileHash, mobileLast4: mobile.slice(-4), mobileEncrypted: encrypt(mobile), mobileWasLast4: row.mobileWasLast4 ?? row.mobileLast4, version: { increment: 1 },
         ...(row.details && details.whatsapp === decrypt(row.mobileEncrypted) && { details: sealBytes(Buffer.from(JSON.stringify({ ...details, whatsapp: mobile })), `${row.id}:details`) }),
       },
@@ -222,7 +270,7 @@ export async function correctMobile(row: Row, actor: Actor, given: string, sessi
     throw error;
   }
   await production.$transaction([
-    production.partnerOnboardingEvent.create({ data: { onboardingId: row.id, by: helps(actor) ? actor.name : titleOf(row, details), what: `Mobile number corrected from the one ending ${row.mobileLast4}` } }),
+    production.partnerOnboardingEvent.create({ data: { onboardingId: row.id, by: helps(actor) ? actor.name : titleOf(row, details), what: `Mobile number corrected from the one ending ${row.mobileLast4}${row.mobileConfirmedAt ? ". The new one needs an OTP" : ""}` } }),
     production.partnerOnboardingOtp.updateMany({ where: { onboardingId: row.id, status: "PENDING" }, data: { status: "EXPIRED" } }),
     production.partnerOnboardingSession.deleteMany({ where: { onboardingId: row.id, ...(session && { tokenHash: { not: hashToken(session) } }) } }),
   ]);
@@ -234,6 +282,7 @@ export async function correctMobile(row: Row, actor: Actor, given: string, sessi
  * it doesn't arrive. It isn't asked again of a partner who fixes something themselves.
  */
 export async function submitOnboarding(row: Row, actor: Actor) {
+  if (isSubmitted(row)) throw closed();
   const details = read(row);
   const form = await answers(row, details, { full: true, consent: true });
   const step = firstOpenStep(form);
@@ -361,7 +410,7 @@ async function checksOf(row: Row): Promise<OnboardingCheck[]> {
         : { ok: true, title: "Mobile number", text: "Confirmed with an OTP sent to their phone" },
     details.placement === "WRONG" ? { ok: false, title: "Level and who they work under", text: `They say “${place_}” is wrong. They wrote: “${details.placementNote}”` }
       : { ok: !missing, title: "Level and who they work under", text: `${row.placedByRelive ? "Corrected by the Super Admin" : "They confirmed it"}: ${place_}` },
-    ...(hasFirm(row.kind) && !details.firm ? [{ ok: false, title: "Firm name", text: `Not filled in, and ${aLevel(row.kind)} needs one. Send the form back for it` }] : []), // they were an agent first
+    ...(hasFirm(row.kind) && !details.firm ? [{ ok: false, title: "Firm name", text: `Not filled in, and ${aLevel(row.kind)} needs one` }] : []), // they were an agent first
     { ok: !odd, title: "Name", text: `${odd ?? "The first letter of the surname fits the PAN"}. Compare the name with the PAN photo` },
     { ok: !same.pan.length, title: "PAN", text: same.pan.length ? `Already used by ${same.pan.join(", ")}` : "Not used by anyone else" },
     { ok: !same.account.length, title: "Bank account", text: same.account.length ? `Already used by ${same.account.join(", ")}` : "Not used by anyone else" },
@@ -415,7 +464,7 @@ export async function approveOnboarding(row: Row, version: number) {
   const parentId = (await placeUnder(null, row.kind, row.parentId)) ?? null;
   const needed = PARENT_KIND[row.kind];
   if (needed && !parentId) throw new HttpError(422, "PARENT_REQUIRED", `Choose the ${LEVEL_NAME[needed]} they work under first`);
-  if (hasFirm(row.kind) && !details.firm) throw new HttpError(422, "FIRM_MISSING", `${aLevel(row.kind).replace(/^a/, "A")} needs a firm name. Send the form back for it`);
+  if (hasFirm(row.kind) && !details.firm) throw new HttpError(422, "FIRM_MISSING", `${aLevel(row.kind).replace(/^a/, "A")} needs a firm name first`);
   const wrong = (await checksOf(row)).filter((check) => !check.ok).length;
   const name = calledAs(row.kind, details);
   // First this version is taken, so nobody else decides at the same moment. If something fails after the partner is saved,

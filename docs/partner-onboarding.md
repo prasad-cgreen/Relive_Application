@@ -26,12 +26,12 @@ Relive hires them, so only the Super Admin adds them, and nobody is asked who th
 
 - There is no firm name.
 - "Shop address" is "Work address", and the shop selfie is a selfie at the place where they work. The location is still needed.
-- If the Super Admin makes an agent a CSP, distributor or super distributor before approving them, the firm name is missing. The form has to be sent back for it first.
+- If the Super Admin makes an agent a CSP, distributor or super distributor before approving them, the firm name is missing. The Super Admin adds it with **Edit** (or sends the form back for it) before approving.
 
 ## What guards against mistakes
 
 - **Who is under whom** isn't typed. The new partner sees "You will be a CSP under Joshi Agencies" and says yes or no. If they say no, the Super Admin has to settle it (**Change level**, **Change who they work under**) before approving.
-- **A wrong mobile number** can be corrected until it is confirmed. The Super Admin sees that it was changed.
+- **A wrong mobile number** can be corrected until it is confirmed. The Super Admin sees that it was changed. The Super Admin can also correct a confirmed one until the approval; the new number then needs an OTP.
 - **Everything is in capitals**, however it is typed, and so are the names in the lists. The same name is then never written in two ways. Emails go to the address in small letters, which is the same mailbox.
 - **PIN code, place, IFSC and branch fill each other in**, both ways, and the account number is typed twice.
 - **The Super Admin's page lists what doesn't fit:** the PAN's letters against the name, a PAN or bank account that someone else has too, a location more than 10 km from the PIN code, a PIN code or IFSC that isn't in our lists. These are only shown, never refused.
@@ -48,9 +48,15 @@ The PAN isn't checked with the tax department: that lookup is off for customers 
 | Fill in, and enter the OTP | Everyone | Those who will work in their network | Those who will work under them | Their own |
 | See the details after submitting | Yes | Name and firm only | Name and firm only | Their own |
 | Open the photos | Yes, and every look is recorded | No | No | Their own |
+| Change something after submitting | Yes, at any time, also after the approval | No | No | Only when it was sent back |
 | Remove | Anyone not approved yet | Only while nothing is filled in | Only while nothing is filled in | |
 | Change the level, send back, approve | Yes | No | No | |
 
+- **The Super Admin can edit everything**, on the page where they check it: **Edit** at each part of the details, with the same fields and auto-fill as the form. Nothing changes before **Save**.
+  - What was complete has to stay complete, and a photo that is needed can be replaced but not removed.
+  - The history says what was changed ("Changed: Account number"), never from what to what.
+  - The photos then have to be compared again, and an approval of what was on screen before is refused.
+  - After the approval, a new firm name (an agent's: their own name) also changes on the dashboards. The mobile number can't be changed any more: it is how they sign in.
 - With onboarding on, super distributors and distributors can't add partners directly or by sheet any more. The Super Admin can still upload the sheet, and those partners work at once, without a form.
 - Without an OTP a form only opens while nothing personal is in it, or on the phone where it was opened before (for 7 days). In every other case the OTP comes first.
 - After the approval the Super Admin opens the form and the documents from the partner's page ("Form and documents").
@@ -61,7 +67,7 @@ The PAN isn't checked with the tax department: that lookup is off for customers 
 - **Details and photos are encrypted** in the database with `KYC_ENCRYPTION_KEY`, each one sealed to its own row. Photos are made smaller in the browser (at most 1600 pixels, about 300 KB) and are only accepted as JPEG, up to 3 MB. A small photo of a document (under 800 pixels) is taken with a note to check that it can be read; only tiny ones (under 160 pixels) are refused.
 - PAN and account number are also kept as a hash, to find the same one with someone else.
 - The consent is recorded with its time and version (`partner-onboarding-v1`).
-- The audit log records what was done and by whom (`ONBOARDING_ADDED`, `_OPENED`, `_SUBMITTED`, `_OTP_SENT`, `_CONFIRMED`, `_MOBILE_CORRECTED`, `_VIEWED`, `_PHOTO_VIEWED`, `_PLACED`, `_SENT_BACK`, `_APPROVED`, `_REMOVED`), never what is in the form.
+- The audit log records what was done and by whom (`ONBOARDING_ADDED`, `_OPENED`, `_SUBMITTED`, `_OTP_SENT`, `_CONFIRMED`, `_MOBILE_CORRECTED`, `_VIEWED`, `_EDITED`, `_PHOTO_VIEWED`, `_PLACED`, `_SENT_BACK`, `_APPROVED`, `_REMOVED`), never what is in the form.
 - Removing someone deletes their details and photos for good.
 - **Nothing is deleted by itself.** How long to keep the documents of people who never finish still has to be decided.
 

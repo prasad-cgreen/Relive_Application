@@ -10,7 +10,7 @@ import {
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Loader2, MapPin, Pencil, RotateCw, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiErrorCode, apiErrorDetails, apiMessage, apiRetryAfter } from "../../lib/api";
-import { KIND_LABEL, ui, type Fail } from "../agent-admin-dialogs";
+import { KIND_LABEL, Modal, ui, type Fail } from "../agent-admin-dialogs";
 import { day } from "../dashboard-ui";
 import { branchesOf, districtsOf, findIfsc, findPin, placesLike, placesOf, type Branch, type Place } from "./lookups";
 import { Coordinates, Details, detailsOf, Field, last4, MUST, Note, PhotoField, PickOrType, Problem, SelectField, StoredPhoto, TextField, whoIs } from "./parts";
@@ -172,18 +172,9 @@ function CorrectNumber({ ask, save, mobile, base, gone, first, onSaved }: { ask:
 /** Red messages go away as soon as that answer changes. */
 const FIXES: Record<string, string> = { aadhaarLast4: "aadhaar", pinLookup: "pin", ifscLookup: "ifsc" };
 
-function Steps({ first, base, who, onView, gone, onDone, onSaved }: Shared & { first: OnboardingView }) {
-  const { form, set: save, setPhoto: sendPhoto, flush, saving, problem: notSaved, replace } = useForm(base, first, gone, onSaved);
-  const [step, setStep] = useState<OnboardingStep>(() => form.sentBack?.step ?? firstOpenStep(form));
-  const [reached, setReached] = useState<OnboardingStep>(() => (form.sentBack ? 4 : firstOpenStep(form)));
+/** What is wrong, in red below each answer until it changes. `top`: where to look for the first one. */
+function useProblems({ set: save, setPhoto: sendPhoto }: Pick<ReturnType<typeof useForm>, "set" | "setPhoto">, top: React.RefObject<HTMLDivElement | null>) {
   const [problems, setProblems] = useState<OnboardingProblems>({});
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState("");
-  const top = useRef<HTMLDivElement>(null);
-  const moved = useRef(false);
-  const helping = who !== "SELF";
-  useEffect(() => { if (moved.current) top.current?.scrollIntoView({ block: "start" }); moved.current = true; }, [step]);
-
   const settled = (keys: string[]) => setProblems((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !keys.includes(key))));
   const set = (changes: Changes) => { save(changes); settled(Object.keys(changes).flatMap((key) => [key, FIXES[key] ?? key])); };
   const setPhoto = async (kind: PhotoKind, photo: Chosen | null) => { const wrong = await sendPhoto(kind, photo); if (!wrong) settled([kind]); return wrong; };
@@ -191,6 +182,22 @@ function Steps({ first, base, who, onView, gone, onDone, onSaved }: Shared & { f
     setProblems(found);
     window.setTimeout(() => top.current?.querySelector("[role=alert]")?.scrollIntoView({ block: "center" }), 0);
   };
+  return { problems, setProblems, set, setPhoto, show };
+}
+
+function Steps({ first, base, who, onView, gone, onDone, onSaved }: Shared & { first: OnboardingView }) {
+  const saved = useForm(base, first, gone, onSaved);
+  const { form, flush, saving, problem: notSaved, replace } = saved;
+  const [step, setStep] = useState<OnboardingStep>(() => form.sentBack?.step ?? firstOpenStep(form));
+  const [reached, setReached] = useState<OnboardingStep>(() => (form.sentBack ? 4 : firstOpenStep(form)));
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState("");
+  const top = useRef<HTMLDivElement>(null);
+  const { problems, setProblems, set, setPhoto, show } = useProblems(saved, top);
+  const moved = useRef(false);
+  const helping = who !== "SELF";
+  useEffect(() => { if (moved.current) top.current?.scrollIntoView({ block: "start" }); moved.current = true; }, [step]);
+
   const go = (to: OnboardingStep) => { setProblems({}); setFailed(""); setStep(to); setReached((now) => Math.max(now, to) as OnboardingStep); };
   /** Runs one thing at a time, and says what went wrong. */
   const run = async (work: () => Promise<void>) => {
@@ -256,7 +263,7 @@ function Steps({ first, base, who, onView, gone, onDone, onSaved }: Shared & { f
         {helping && step === 0 && <Note tone="good">You are filling this in for them. At the end they check everything, and an OTP goes to their phone.</Note>}
         {helping && step === 4 && <Note tone="look"><strong>Now hand them the phone.</strong> They read everything and tick the box at the bottom.</Note>}
         {step < 4 && <p className={`text-xs ${ui.muted}`}><span className="font-semibold text-red-600">*</span> has to be filled in</p>}
-        {step === 0 && <BasicInformation {...body} correct={<CorrectNumber ask="Is it wrong?" save="Save this number" mobile={form.mobile} base={base} gone={gone} first={flush} onSaved={(view) => { replace(view); onSaved?.(); }} />} />}
+        {step === 0 && <BasicInformation {...body} correct={!form.mobileConfirmed && <CorrectNumber ask="Is it wrong?" save="Save this number" mobile={form.mobile} base={base} gone={gone} first={flush} onSaved={(view) => { replace(view); onSaved?.(); }} />} />}
         {step === 1 && <AreaOfOperations {...body} />}
         {step === 2 && <Kyc {...body} />}
         {step === 3 && <BankDetails {...body} />}
@@ -278,7 +285,7 @@ function Steps({ first, base, who, onView, gone, onDone, onSaved }: Shared & { f
 }
 
 /** stored: where photos that were added earlier can be seen, or null for a distributor. */
-type Body = { form: Form; problems: OnboardingProblems; set: (changes: Changes) => void; setPhoto: (kind: PhotoKind, photo: Chosen | null) => Promise<string | null>; stored: string | null };
+type Body = { editing?: boolean; form: Form; problems: OnboardingProblems; set: (changes: Changes) => void; setPhoto: (kind: PhotoKind, photo: Chosen | null) => Promise<string | null>; stored: string | null };
 
 /** Two answers as big buttons. */
 function YesNo({ label, yes, no, value, onChange }: { label: string; yes: string; no: string; value: boolean | null; onChange: (yes: boolean) => void }) {
@@ -303,13 +310,14 @@ const linkButton = "text-[13px] font-medium text-emerald-700 underline underline
 
 // ─── 1. Basic information ────────────────────────────────────────────────────
 
-function BasicInformation({ form, problems, set, correct }: Body & { correct: React.ReactNode }) {
+/** editing: the Super Admin puts something right. The level and who they work under have their own window. */
+function BasicInformation({ form, problems, set, correct, editing }: Body & { correct: React.ReactNode }) {
   const upline = form.above.at(-1);
   const same = form.whatsapp === form.mobile;
   return (
     <>
       <div className="grid grid-cols-2 gap-3"><Field label="Date" value={day(form.createdAt)} filled /><Field label="Onboarding type" value={KIND_LABEL[form.kind]} filled /></div>
-      <section className={`space-y-4 rounded-xl border p-4 ${problems.placement ? "border-red-300" : "border-[#d8e3dc]"}`}>
+      {!editing && <section className={`space-y-4 rounded-xl border p-4 ${problems.placement ? "border-red-300" : "border-[#d8e3dc]"}`}>
         {form.above.map((one) => <Field key={one.kind} label={`${KIND_LABEL[one.kind]} name`} value={[one.name, one.city].filter(Boolean).join(", ")} hint={`${one.person ? `${one.person}, ` : ""}number ending ${one.mobileLast4}`} filled />)}
         <div>
           <p className={`text-sm ${MUST}`}>You will be <strong>{aLevel(form.kind)}</strong>{upline ? <> under <strong>{[upline.name, upline.city].filter(Boolean).join(", ")}</strong></> : ", directly under Relive"}.</p>
@@ -317,12 +325,12 @@ function BasicInformation({ form, problems, set, correct }: Body & { correct: Re
           <Problem>{problems.placement}</Problem>
         </div>
         {form.placement === "WRONG" && <Field must label="What should it be?" value={form.placementNote} onChange={(placementNote) => set({ placementNote })} problem={problems.placementNote} placeholder="For example: CSP under Patil Traders, Thane" maxLength={120} hint="Your level, and who you work under. You can carry on: Relive corrects it before approving you." />}
-      </section>
+      </section>}
       <Field must label={`${KIND_LABEL[form.kind]} name`} value={form.name} onChange={(name) => set({ name })} problem={problems.name} autoComplete="name" maxLength={80} hint="Your full name, as on your PAN card." />
       {hasFirm(form.kind) && <Field must label="Firm name" value={form.firm} onChange={(firm) => set({ firm })} problem={problems.firm} maxLength={80} hint="As on the shop's or office's name board." />}
       <div>
         <Field label="Mobile no." value={form.mobile} filled hint={form.mobileConfirmed ? "Confirmed with the OTP." : "The OTP goes to this number after you submit, so check each digit."} />
-        {!form.mobileConfirmed && correct}
+        {correct}
       </div>
       <div>
         <label className="mb-3 flex items-center gap-2.5 text-sm"><input type="checkbox" checked={same} onChange={(event) => set({ whatsapp: event.target.checked ? form.mobile : "" })} className="size-4 accent-emerald-700" /> My WhatsApp is on this same number</label>
@@ -584,7 +592,8 @@ function BankDetails(body: Body) {
           {branches?.list && branches.total > branches.list.length && <p className={`text-xs ${ui.muted}`}>Showing {branches.list.length} of {branches.total.toLocaleString("en-IN")} branches. Type more of the name to find yours.</p>}
         </div>
       )}
-      <Field must label="Account number" value={form.account} onChange={(value) => set({ account: digits(value, 18) })} problem={problems.account} inputMode="numeric" autoComplete="off" />
+      {/* A new number has to be typed twice again. */}
+      <Field must label="Account number" value={form.account} onChange={(value) => set({ account: digits(value, 18), ...(form.accountAgain === form.account && { accountAgain: "" }) })} problem={problems.account} inputMode="numeric" autoComplete="off" />
       {/* Pasting would repeat the same mistake. */}
       <Field must label="Re-enter bank account no." value={form.accountAgain} onChange={(value) => set({ accountAgain: digits(value, 18) })} onPaste={(event) => event.preventDefault()} style={hidden} problem={problems.accountAgain} inputMode="numeric" autoComplete="off" hint={form.accountAgain && form.accountAgain === form.account ? "Both are the same." : "Type it again from the passbook. Pasting is switched off here."} />
       {form.accountUsed && <Note tone="look">This account is already used by another partner. You can carry on, but Relive will check it before approving.</Note>}
@@ -621,6 +630,56 @@ function CheckAll({ form, problems, set, stored, go }: Body & { go: (step: Onboa
         <Problem>{problems.consent}</Problem>
       </div>
     </>
+  );
+}
+
+// ─── The Super Admin puts something right ─────────────────────────────────────
+
+/** One part of the form, whatever its status, also after the approval. Nothing changes before Save. */
+export function EditPart({ base, step, first, fail, onClose, onSaved }: { base: string; step: 0 | 1 | 2 | 3; first: OnboardingView; fail: Fail; onClose: () => void; onSaved: () => void }) {
+  const gone = useCallback((error: unknown) => { if (!SIGNED_OUT.has(apiErrorCode(error) ?? "")) return false; fail(error); return true; }, [fail]);
+  const saved = useForm(base, first, gone, undefined, true);
+  const { form, changed, saveAll } = saved;
+  const top = useRef<HTMLDivElement>(null);
+  const { problems, set, setPhoto, show } = useProblems(saved, top);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [leaving, setLeaving] = useState(false);
+  const open = first.status === "DRAFT" || first.status === "SENT_BACK"; // still being filled in, so it needn't be complete
+  const save = async () => {
+    const found = open ? {} : problemsIn(step, form);
+    if (Object.keys(found).length) return show(found);
+    setBusy(true);
+    const wrong = await saveAll();
+    setBusy(false);
+    if (wrong === null) onSaved(); else setFailed(wrong);
+  };
+  const close = () => (changed ? setLeaving(true) : onClose());
+  const body: Body = { editing: true, form, problems, set, setPhoto, stored: base };
+  const correct = first.status !== "APPROVED" && (
+    <CorrectNumber ask={form.mobileConfirmed ? "Is it wrong? A new number needs an OTP again." : "Is it wrong?"} save="Save this number" mobile={form.mobile} base={base} gone={gone} first={async () => (await saveAll()) === null} onSaved={onSaved} />
+  );
+  return (
+    <Modal open onOpenChange={(stay) => !stay && close()} title={`Edit: ${ONBOARDING_STEPS[step]}`} description="Nothing changes before you save. The history shows what you changed.">
+      <div ref={top} className="space-y-5">
+        {step === 0 && <BasicInformation {...body} correct={correct} />}
+        {step === 1 && <AreaOfOperations {...body} />}
+        {step === 2 && <Kyc {...body} />}
+        {step === 3 && <BankDetails {...body} />}
+        <Problem>{failed}</Problem>
+        {leaving ? (
+          <div role="alert" className="rounded-xl bg-amber-50 p-3.5 text-sm text-amber-950">
+            <p className="font-medium">Your changes aren&apos;t saved yet.</p>
+            <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => { setLeaving(false); void save(); }} className={ui.primary}>Save</button><button type="button" onClick={onClose} className={ui.secondary}>Close without saving</button></div>
+          </div>
+        ) : (
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" disabled={busy} onClick={close} className={`${ui.secondary} h-11`}>Cancel</button>
+            <button type="button" disabled={busy || !changed} onClick={() => void save()} className={`${ui.primary} h-11`}>{busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} Save</button>
+          </div>
+        )}
+      </div>
+    </Modal>
   );
 }
 
