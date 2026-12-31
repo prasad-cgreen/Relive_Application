@@ -1,6 +1,6 @@
 "use client";
 
-import { TICKET_MESSAGE_MAX, TICKET_TOPICS, ticketSchema, type PartnerKind, type TicketTopic } from "@relive/shared";
+import { isManager, TICKET_MESSAGE_MAX, TICKET_TOPICS, ticketSchema, type PartnerKind, type TicketTopic } from "@relive/shared";
 import { ArrowLeft, ChevronRight, CircleHelp, Loader2, Mail, MessageSquareText, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -197,7 +197,7 @@ function NewTicket({ kind, fail, onCancel, onSent }: { kind: PartnerKind; fail: 
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const topics = (Object.keys(TICKET_TOPICS) as TicketTopic[]).filter((one) => one !== "PARTNERS" || kind !== "MERCHANT"); // a CSP has nobody under them
+  const topics = (Object.keys(TICKET_TOPICS) as TicketTopic[]).filter((one) => one !== "PARTNERS" || isManager(kind)); // CSPs and agents have nobody under them
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();

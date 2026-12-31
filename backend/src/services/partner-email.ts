@@ -1,5 +1,5 @@
 // Tells a new partner by email that they are approved, or what to fix. There is no SMS text approved for this yet.
-import { LEVEL_NAME, ONBOARDING_STEPS, refersCustomers } from "@relive/shared";
+import { aLevel, ONBOARDING_STEPS, refersCustomers } from "@relive/shared";
 import { env } from "../config/env.js";
 import { SUPPORT_EMAIL } from "../lib/errors.js";
 import { writeAudit } from "./audit.js";
@@ -14,7 +14,7 @@ export function partnerEmail({ what, name, level, bringsCustomers, step, reason,
   const approved = what === "APPROVED";
   const title = approved ? "You're a Relive partner now" : "One thing to fix in your Relive form";
   const lines = approved
-    ? [`Hello ${name},`, `Relive has approved you as a ${level}. Sign in with the mobile number ending ${mobileLast4} to open your dashboard.`, bringsCustomers ? "Your QR code is there and works from now on." : "You can add the partners who work under you there."]
+    ? [`Hello ${name},`, `Relive has approved you as ${level}. Sign in with the mobile number ending ${mobileLast4} to open your dashboard.`, bringsCustomers ? "Your QR code is there and works from now on." : "You can add the partners who work under you there."]
     : [`Hello ${name},`, `Please fix this in your form, under “${step}”: ${reason}`, `Sign in with the mobile number ending ${mobileLast4}. Everything else you filled in is still there.`];
   return {
     subject: title,
@@ -46,7 +46,7 @@ export function emailPartner(what: PartnerEmail["what"], onboardingId: string, r
     await mailer.sendMail({
       from: `Relive partners <${sender}>`, to: details.email, replyTo: SUPPORT_EMAIL,
       ...partnerEmail({
-        what, name: details.name, level: LEVEL_NAME[row.kind], bringsCustomers: refersCustomers(row.kind), mobileLast4: row.mobileLast4,
+        what, name: details.name, level: aLevel(row.kind), bringsCustomers: refersCustomers(row.kind), mobileLast4: row.mobileLast4,
         ...(sentBack && { step: ONBOARDING_STEPS[sentBack.step], reason: sentBack.reason }),
       }),
     });

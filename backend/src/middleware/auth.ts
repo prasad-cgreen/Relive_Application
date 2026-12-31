@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { isManager, type PartnerKind } from "@relive/shared";
+import { isManager, refersCustomers, type PartnerKind } from "@relive/shared";
 import type { NextFunction, Request, Response } from "express";
 import { env } from "../config/env.js";
 import { production } from "../database/clients.js";
@@ -45,17 +45,17 @@ export async function requireAdmin(req: Request, _res: Response, next: NextFunct
   } catch (error) { next(error); }
 }
 
-// Partners who sign in: CSPs (/merchant), super distributors and distributors (/network). Their own sessions
+// Partners who sign in: CSPs and agents (/merchant), super distributors and distributors (/network). Their own sessions
 // (partner_sessions) and cookie, sent only to /api/v1/merchant, so a partner who is also a customer is signed in to each
 // independently.
 export const MERCHANT_COOKIE = "relive_merchant";
 
-/** Who may sign in at /merchant/login: everyone but company agents, while active and not archived. */
-export const canSignIn = (partner: { kind: PartnerKind; active: boolean; archivedAt: Date | null }) => partner.kind !== "AGENT" && partner.active && !partner.archivedAt;
+/** Who may sign in at /merchant/login: every partner, while active and not archived. */
+export const canSignIn = (partner: { active: boolean; archivedAt: Date | null }) => partner.active && !partner.archivedAt;
 
 /**
  * The live partner session behind the request's cookie, with its partner, or null. Checked on every request, so
- * deactivating or archiving a partner (or making them an agent) ends their sessions at once.
+ * deactivating or archiving a partner ends their sessions at once.
  */
 export async function findPartnerSession(req: Request) {
   const token = req.cookies?.[MERCHANT_COOKIE] as string | undefined;
@@ -75,7 +75,7 @@ async function partnerSession(req: Request) {
 }
 const wrongLevel = () => new HttpError(403, "WRONG_PARTNER_LEVEL", "This isn't available for your account");
 
-/** Anyone signed in at /merchant/login: a CSP, distributor or super distributor. */
+/** Anyone signed in at /merchant/login. */
 export async function requirePartner(req: Request, _res: Response, next: NextFunction) {
   try {
     req.partnerId = (await partnerSession(req)).partnerId;
@@ -83,11 +83,11 @@ export async function requirePartner(req: Request, _res: Response, next: NextFun
   } catch (error) { next(error); }
 }
 
-/** A signed-in CSP. */
+/** A signed-in CSP or agent: those who bring in customers themselves. */
 export async function requireMerchant(req: Request, _res: Response, next: NextFunction) {
   try {
     const { partnerId, partner } = await partnerSession(req);
-    if (partner.kind !== "MERCHANT") throw wrongLevel();
+    if (!refersCustomers(partner.kind)) throw wrongLevel();
     req.partnerId = partnerId; // merchant data is always scoped by this, never by the URL or body
     next();
   } catch (error) { next(error); }

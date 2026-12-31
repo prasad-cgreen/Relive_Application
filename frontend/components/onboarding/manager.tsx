@@ -3,7 +3,7 @@
 // New partners on the dashboards of whoever adds them: the Super Admin, super distributors and distributors
 // (partner-board.tsx). They pick instead of typing: only the level and the mobile number are entered, and who the new partner
 // works under comes from the sign-in or a list. Only the Super Admin approves them (review.tsx).
-import { LEVEL_NAME, ONBOARDING_STEPS, PARENT_KIND, type LevelKind, type OnboardingRow, type OnboardingStatus } from "@relive/shared";
+import { aLevel, calledAs, LEVEL_NAME, ONBOARDING_STEPS, PARENT_KIND, type OnboardingRow, type OnboardingStatus, type PartnerKind } from "@relive/shared";
 import { AlertTriangle, ChevronRight, Copy, KeyRound, Loader2, MessageCircle, Phone, Search, Smartphone, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -33,16 +33,16 @@ export function useNewPartners(base: string, fail: Fail) {
 type Shown = OnboardingRow["status"];
 const ORDER: Shown[] = ["WAITING", "OTP_PENDING", "SENT_BACK", "DRAFT"];
 /** How someone is called: their firm, or their name, or their number while neither is known. */
-const titleOf = (row: Pick<OnboardingRow, "firm" | "name" | "kind" | "mobileLast4">) => row.firm || row.name || `New ${LEVEL_NAME[row.kind]}, number ending ${row.mobileLast4}`;
+const titleOf = (row: Pick<OnboardingRow, "firm" | "name" | "kind" | "mobileLast4">) => calledAs(row.kind, row) || `New ${LEVEL_NAME[row.kind]}, number ending ${row.mobileLast4}`;
 
 /** `starting`: the Add partner window is open, for this level or person above. onReview: opens the Super Admin's check. */
 export function NewPartners({ list, viewer, base, me, kinds, agents, rows, load, fail, starting, onStarted, onReview }: {
-  list: boolean; viewer: Viewer; base: string; me: string; kinds: readonly LevelKind[]; agents: Agent[]; rows: OnboardingRow[]; load: () => Promise<void>; fail: Fail;
+  list: boolean; viewer: Viewer; base: string; me: string; kinds: readonly PartnerKind[]; agents: Agent[]; rows: OnboardingRow[]; load: () => Promise<void>; fail: Fail;
   starting: Start | null; onStarted: () => void; onReview: (id: string) => void;
 }) {
   const admin = viewer === "ADMIN";
-  const [filling, setFilling] = useState<{ id: string; title: string; kind: LevelKind } | null>(null);
-  const [invited, setInvited] = useState<{ kind: LevelKind; mobile: string } | null>(null);
+  const [filling, setFilling] = useState<{ id: string; title: string; kind: PartnerKind } | null>(null);
+  const [invited, setInvited] = useState<{ kind: PartnerKind; mobile: string } | null>(null);
   const [removing, setRemoving] = useState<OnboardingRow | null>(null);
   // Until one is chosen, the first list with someone in it: what is to be done comes first.
   const [chosen, setChosen] = useState<Shown | null>(null);
@@ -115,19 +115,19 @@ export function NewPartners({ list, viewer, base, me, kinds, agents, rows, load,
 // ─── Add partner ─────────────────────────────────────────────────────────────
 
 /** kind and parentId: already known, when it starts from a distributor's page or a list of one level. */
-export type Start = { kind?: LevelKind; parentId?: string };
+export type Start = { kind?: PartnerKind; parentId?: string };
 
 function AddPartner({ viewer, base, me, kinds, agents, start, fail, onClose, onAdded }: {
-  viewer: Viewer; base: string; me: string; kinds: readonly LevelKind[]; agents: Agent[]; start: Start; fail: Fail; onClose: () => void;
-  onAdded: (id: string, kind: LevelKind, mobile: string, together: boolean) => void;
+  viewer: Viewer; base: string; me: string; kinds: readonly PartnerKind[]; agents: Agent[]; start: Start; fail: Fail; onClose: () => void;
+  onAdded: (id: string, kind: PartnerKind, mobile: string, together: boolean) => void;
 }) {
   const under = agents.find((agent) => agent.id === start.parentId);
   const levels = under && start.kind ? [start.kind] : kinds;
   /** One level below whoever adds them: under them, with nothing to choose. */
-  const isMine = (kind: LevelKind) => PARENT_KIND[kind] === viewer;
-  const possible = (kind: LevelKind) => !PARENT_KIND[kind] || isMine(kind) || uplinesFor(agents, PARENT_KIND[kind]).length > 0;
+  const isMine = (kind: PartnerKind) => PARENT_KIND[kind] === viewer;
+  const possible = (kind: PartnerKind) => !PARENT_KIND[kind] || isMine(kind) || uplinesFor(agents, PARENT_KIND[kind]).length > 0;
   // The lowest level that can be added: a new super distributor has no distributor yet for a CSP to work under.
-  const [level, setLevel] = useState<LevelKind>(() => start.kind ?? [...levels].reverse().find(possible) ?? levels[0]!);
+  const [level, setLevel] = useState<PartnerKind>(() => start.kind ?? [...levels].reverse().find((kind) => kind !== "AGENT" && possible(kind)) ?? levels[0]!);
   const [picked, setPicked] = useState<string | null>(null);
   const [mobile, setMobile] = useState("");
   const [search, setSearch] = useState("");
@@ -160,7 +160,7 @@ function AddPartner({ viewer, base, me, kinds, agents, start, fail, onClose, onA
   };
 
   return (
-    <Modal open onOpenChange={(open) => !open && onClose()} title={levels.length > 1 ? "Add a partner" : `Add a ${kindNoun(level)}`} description={`Only their ${levels.length > 1 ? "level and " : ""}mobile number. They fill in the rest themselves, or you do it together.`}>
+    <Modal open onOpenChange={(open) => !open && onClose()} title={levels.length > 1 ? "Add a partner" : `Add ${aLevel(level)}`} description={`Only their ${levels.length > 1 ? "level and " : ""}mobile number. They fill in the rest themselves, or you do it together.`}>
       <div className="space-y-5">
         {levels.length > 1 && (
           <div>
@@ -211,8 +211,8 @@ function AddPartner({ viewer, base, me, kinds, agents, start, fail, onClose, onA
 }
 
 /** How the new partner hears about it: a message from the person who added them, with the normal sign-in page. */
-function Invite({ kind, mobile, onClose }: { kind: LevelKind; mobile: string; onClose: () => void }) {
-  const message = `You have been added to Relive as a ${kindNoun(kind)}. Open this page and type this mobile number to fill in your details: ${window.location.origin}/merchant/login`;
+function Invite({ kind, mobile, onClose }: { kind: PartnerKind; mobile: string; onClose: () => void }) {
+  const message = `You have been added to Relive as ${aLevel(kind)}. Open this page and type this mobile number to fill in your details: ${window.location.origin}/merchant/login`;
   return (
     <Modal open onOpenChange={(open) => !open && onClose()} title="Added. Now tell them" description={`Send this to the number ending ${last4(mobile)}, for example on WhatsApp.`}>
       <p className="break-words rounded-xl bg-[#f3f6f4] p-4 text-sm">{message}</p>

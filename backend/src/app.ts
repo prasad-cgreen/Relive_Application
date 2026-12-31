@@ -1291,18 +1291,19 @@ app.delete("/api/v1/merchant/pamphlets/:id", requireMerchant, async (req, res) =
 
 app.put("/api/v1/merchant/contact", requireMerchant, async (req, res) => {
   const { publicPhone } = contactSchema.parse(req.body);
-  await setPublicPhone(req.partnerId!, publicPhone);
+  if (!(await setPublicPhone(req.partnerId!, publicPhone))) throw new HttpError(403, "WRONG_PARTNER_LEVEL", "Your own number is on your pamphlets, so there is nothing to change"); // an agent
   await writeAudit({ eventType: "PARTNER_CONTACT_SAVED", status: "SUCCESS", requestId: req.requestId, metadata: { agentId: req.partnerId!, by: "MERCHANT", contact: Boolean(publicPhone) } });
   res.status(204).end();
 });
 
 app.get("/api/v1/merchant/pamphlets/:id/qr", requireMerchant, async (req, res) => {
-  const qr = await production.qrCode.findFirst({ where: { id: uuid.parse(req.params.id), partnerId: req.partnerId!, archivedAt: null }, include: { partner: { select: { publicPhone: true } } } });
+  const qr = await production.qrCode.findFirst({ where: { id: uuid.parse(req.params.id), partnerId: req.partnerId!, archivedAt: null }, include: { partner: true } });
   if (!qr) throw new HttpError(404, "QR_NOT_FOUND", "This QR code no longer exists");
   const site = siteFor(req);
   const pamphlet = qr.isDefault ? undefined : qr.id;
   res.json({
     label: qr.label, link: referralLink(site, qr.partnerId, pamphlet), image: await agentQr(site, qr.partnerId, pamphlet), contact: qr.partner.publicPhone,
+    ...(qr.partner.kind === "AGENT" && { mobile: decrypt(qr.partner.mobileEncrypted) }), // printed as their referral code
   });
 });
 

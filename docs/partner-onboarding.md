@@ -1,6 +1,6 @@
 # Partner onboarding
 
-How someone new becomes a super distributor, distributor or CSP: they fill in their details and documents, confirm their mobile number with an OTP, and work after the Super Admin approves them. Built 30 and 31 December 2026. The levels themselves are in [partner-hierarchy.md](partner-hierarchy.md).
+How someone new becomes a super distributor, distributor, CSP or agent: they fill in their details and documents, confirm their mobile number with an OTP, and work after the Super Admin approves them. Built 30 and 31 December 2026. The levels themselves are in [partner-hierarchy.md](partner-hierarchy.md).
 
 It is **off** until the server has `KYC_ENCRYPTION_KEY` (see "Release"). While it is off, partners are added as before and the new tables aren't needed.
 
@@ -17,8 +17,16 @@ It is **off** until the server has `KYC_ENCRYPTION_KEY` (see "Release"). While i
 | 7 | The new partner | Gets an email. Signs in as always: now their dashboard opens, and a CSP's QR code works | |
 
 - **Someone who never gives the OTP isn't lost.** Their details stay as a lead, and the Super Admin sees the number to call. They can't be approved without the OTP.
-- **There is no partner before the approval.** The row in `agents`, the QR code and the referral code are made when the Super Admin approves. Their name on the dashboards is the firm name.
+- **There is no partner before the approval.** The row in `agents`, the QR code and the referral code are made when the Super Admin approves. Their name on the dashboards is the firm name, and an agent's is their own name.
 - A form that was sent back opens at the part to fix, and the rest is still there. A partner who fixes it themselves isn't asked for an OTP again. When someone else fixed it for them, they are.
+
+## Agents
+
+Relive hires them, so only the Super Admin adds them, and nobody is asked who they work under: always directly under Relive. The form is the same, except:
+
+- There is no firm name.
+- "Shop address" is "Work address", and the shop selfie is a selfie at the place where they work. The location is still needed.
+- If the Super Admin makes an agent a CSP, distributor or super distributor before approving them, the firm name is missing. The form has to be sent back for it first.
 
 ## What guards against mistakes
 
@@ -35,7 +43,7 @@ The PAN isn't checked with the tax department: that lookup is off for customers 
 
 | | Super Admin | Super distributor | Distributor | New partner |
 |---|---|---|---|---|
-| Add | Any level | Distributors, and CSPs under one of their distributors | CSPs under themselves | |
+| Add | Any level, and agents | Distributors, and CSPs under one of their distributors | CSPs under themselves | |
 | Fill in, and enter the OTP | Everyone | Those who will work in their network | Those who will work under them | Their own |
 | See the details after submitting | Yes | Name and firm only | Name and firm only | Their own |
 | Open the photos | Yes, and every look is recorded | No | No | Their own |

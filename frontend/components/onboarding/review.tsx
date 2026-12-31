@@ -3,26 +3,28 @@
 // The Super Admin's check, at ?onboarding=<id> (partner-board.tsx): what was typed beside the photo it came from, and what
 // doesn't fit marked first. A wrong level or a wrong person above is put right here, before approving. After that it stays as
 // the partner's form and documents. Every time a photo is opened is recorded.
-import { LEVEL_KINDS, LEVEL_NAME, ONBOARDING_STEPS, PARENT_KIND, PHOTO_LABEL, type LevelKind, type OnboardingReview, type OnboardingStep, type PhotoKind } from "@relive/shared";
+import { aLevel, calledAs, hasFirm, LEVEL_NAME, ONBOARDING_STEPS, PARENT_KIND, PARTNER_KINDS, photoLabel, type OnboardingReview, type OnboardingStep, type PartnerKind, type PhotoKind } from "@relive/shared";
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ExternalLink, Loader2, RotateCw, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, apiErrorCode } from "../../lib/api";
-import { KIND_LABEL, kindNoun, Modal, ui, type Agent, type Fail } from "../agent-admin-dialogs";
+import { KIND_LABEL, Modal, ui, type Agent, type Fail } from "../agent-admin-dialogs";
 import { Content, day, dayTime, Hero, Row, Section, Waiting } from "../dashboard-ui";
 import { Chain, chainTo, Coordinates, Details, detailsOf, last4, lookalikes, MUST, Note, placed, Problem, StatusBadge, StoredPhoto, Upline, uplinesFor, useStoredPhoto } from "./parts";
 
 /** What only a person can compare, one photo at a time. */
-const comparisons = ({ details }: OnboardingReview): { kind: PhotoKind; rows: [string, string][]; tick: string }[] => [
+const comparisons = ({ details, kind }: OnboardingReview): { kind: PhotoKind; rows: [string, string][]; tick: string }[] => [
   { kind: "panFront", rows: [["Name", details.name], ["PAN", details.pan]], tick: "The name and PAN are the same on the card" },
   { kind: "bankProof", rows: [["Account", details.account.replace(/(\d{4})(?=\d)/g, "$1 ")], ["IFSC", details.ifsc], ["Bank", [details.bank, details.branch].filter(Boolean).join(", ")]], tick: "The account number is the same, digit by digit" },
   { kind: "aadhaarFront", rows: [["Name", details.name], ["Last 4 digits", details.aadhaarLast4]], tick: "It is the same person" },
   { kind: "aadhaarBack", rows: [["Full address", [details.address, details.city, details.pin].filter(Boolean).join(", ")]], tick: "The address is the same" },
-  { kind: "shop", rows: [["Firm", details.firm], ["Shop address", [details.shopAddress, details.city].filter(Boolean).join(", ")]], tick: "It is this person, at this shop" },
+  hasFirm(kind)
+    ? { kind: "shop", rows: [["Firm", details.firm], ["Shop address", [details.shopAddress, details.city].filter(Boolean).join(", ")]], tick: "It is this person, at this shop" }
+    : { kind: "shop", rows: [["Name", details.name], ["Work address", [details.shopAddress, details.city].filter(Boolean).join(", ")]], tick: "It is the person on the PAN and Aadhaar" },
 ];
 const REASONS: { step: OnboardingStep; reason: string }[] = [
   { step: 0, reason: "The name or firm name needs to be corrected." },
-  { step: 1, reason: "The address or the shop selfie needs to be corrected." },
+  { step: 1, reason: "The address or the selfie needs to be corrected." },
   { step: 2, reason: "A document photo is hard to read. Please take it again in good light." },
   { step: 3, reason: "The account number doesn't match the passbook photo. Please check each digit." },
 ];
@@ -83,24 +85,25 @@ export function Review({ base, id, agents, backTo, onBack, onChanged, fail }: { 
       return "";
     } catch (error) { return wentWrong(error); }
   };
-  const place = async (kind: LevelKind, to: Agent | undefined) => {
+  const place = async (kind: PartnerKind, to: Agent | undefined) => {
     try {
       const { data } = await api.put<OnboardingReview>(`${path}/placement`, { version: review.version, kind, parentId: to?.id ?? null });
       setReview(data);
       setPlacing(null);
       void onChanged();
-      toast.success(`Now a ${kindNoun(kind)} ${to ? `under ${placed(to)}` : "directly under Relive"}.`);
+      toast.success(`Now ${aLevel(kind)} ${to ? `under ${placed(to)}` : "directly under Relive"}.`);
       return "";
     } catch (error) { return wentWrong(error); }
   };
 
   const { details, status, photos, checks, kind: level } = review;
-  const title = details.firm || details.name || `New ${LEVEL_NAME[level]}, number ending ${last4(review.mobile)}`;
+  const title = calledAs(level, details) || `New ${LEVEL_NAME[level]}, number ending ${last4(review.mobile)}`;
   const done = status === "APPROVED";
   const wrong = checks.filter((check) => !check.ok);
   const list = comparisons(review);
   const left = list.filter(({ kind }) => !same[kind]).length;
   const uplineOpen = details.placement === "WRONG";
+  const noFirm = hasFirm(level) && !details.firm; // they were an agent first
   const stored = `${path}/form`;
 
   return (
@@ -131,10 +134,10 @@ export function Review({ base, id, agents, backTo, onBack, onChanged, fail }: { 
                 {list.map(({ kind, rows, tick }) => (
                   <li key={kind} className="grid gap-4 rounded-xl border border-[#e1e9e4] p-3.5 sm:grid-cols-[13rem_1fr]">
                     {photos[kind] ? (
-                      <button type="button" onClick={() => setBig(kind)} aria-label={`Make bigger: ${PHOTO_LABEL[kind]}`} className="overflow-hidden rounded-lg border border-[#e1e9e4] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-600/25"><StoredPhoto base={stored} kind={kind} at={photos[kind].at} className="h-32 w-full object-cover" /></button>
+                      <button type="button" onClick={() => setBig(kind)} aria-label={`Make bigger: ${photoLabel(kind, level)}`} className="overflow-hidden rounded-lg border border-[#e1e9e4] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-600/25"><StoredPhoto base={stored} kind={kind} label={photoLabel(kind, level)} at={photos[kind].at} className="h-32 w-full object-cover" /></button>
                     ) : <span className="grid h-32 place-items-center rounded-lg border border-[#e1e9e4] text-xs text-red-700">No photo</span>}
                     <div className="flex min-w-0 flex-col">
-                      <p className="text-sm font-semibold">{PHOTO_LABEL[kind]}</p>
+                      <p className="text-sm font-semibold">{photoLabel(kind, level)}</p>
                       <dl className="mt-2 space-y-1 text-sm">{rows.map(([label, value]) => <div key={label} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2"><dt className={ui.muted}>{label}</dt><dd className="font-medium tabular-nums [overflow-wrap:anywhere]">{value || "—"}</dd></div>)}</dl>
                       {kind === "shop" && details.place && <p className="mt-1 grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 text-sm"><span className={ui.muted}>GPS</span><Coordinates place={details.place} /></p>}
                       {status === "WAITING" && <label className="mt-auto flex items-center gap-2.5 pt-3 text-sm"><input type="checkbox" checked={Boolean(same[kind])} onChange={(event) => setSame((current) => ({ ...current, [kind]: event.target.checked }))} className="size-4 accent-emerald-700" /> {tick}</label>}
@@ -145,7 +148,7 @@ export function Review({ base, id, agents, backTo, onBack, onChanged, fail }: { 
               {(["panBack", "other1", "other2"] as const).some((kind) => photos[kind]) && (
                 <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
                   <span className={ui.muted}>Also sent:</span>
-                  {(["panBack", "other1", "other2"] as const).filter((kind) => photos[kind]).map((kind) => <button key={kind} type="button" onClick={() => setBig(kind)} className={`${ui.secondary} h-9`}>{PHOTO_LABEL[kind]}</button>)}
+                  {(["panBack", "other1", "other2"] as const).filter((kind) => photos[kind]).map((kind) => <button key={kind} type="button" onClick={() => setBig(kind)} className={`${ui.secondary} h-9`}>{photoLabel(kind, level)}</button>)}
                   {details.otherDoc && <span className="font-medium">{details.otherDoc}</span>}
                 </div>
               )}
@@ -170,8 +173,9 @@ export function Review({ base, id, agents, backTo, onBack, onChanged, fail }: { 
                     <>
                       {status === "OTP_PENDING" ? <p className="text-sm text-amber-900">First the OTP. Until their number is confirmed, you can look but not approve.</p>
                         : uplineOpen ? <p className="text-sm text-amber-900">First settle their level and who they work under.</p>
+                          : noFirm ? <p className="text-sm text-amber-900">Their firm name is missing, and {aLevel(level)} needs one. Send the form back for it.</p>
                           : left > 0 && <p className={`text-sm ${ui.muted}`}>{left} photo{left === 1 ? "" : "s"} still to compare.</p>}
-                      <button type="button" disabled={busy || left > 0 || uplineOpen || status !== "WAITING"} onClick={() => void approve()} className={`${ui.primary} h-11 w-full`}>{busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />} Approve</button>
+                      <button type="button" disabled={busy || left > 0 || uplineOpen || noFirm || status !== "WAITING"} onClick={() => void approve()} className={`${ui.primary} h-11 w-full`}>{busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />} Approve</button>
                       <button type="button" disabled={busy} onClick={() => setSending(true)} className={`${ui.secondary} h-11 w-full`}><Undo2 className="size-4" aria-hidden="true" /> Send back</button>
                     </>
                   )}
@@ -184,21 +188,21 @@ export function Review({ base, id, agents, backTo, onBack, onChanged, fail }: { 
           </div>
         </Row>
       </Content>
-      {big && <BigPhoto base={stored} kind={big} at={photos[big]?.at} rows={list.find(({ kind }) => kind === big)?.rows ?? (big === "panBack" ? [["PAN", details.pan]] : [["Document", details.otherDoc || "No name given"]])} onClose={() => setBig(null)} />}
+      {big && <BigPhoto base={stored} kind={big} label={photoLabel(big, level)} at={photos[big]?.at} rows={list.find(({ kind }) => kind === big)?.rows ?? (big === "panBack" ? [["PAN", details.pan]] : [["Document", details.otherDoc || "No name given"]])} onClose={() => setBig(null)} />}
       {sending && <SendBack onClose={() => setSending(false)} onSend={sendBack} />}
       {placing && <Place key={review.version} review={review} title={title} agents={agents} withLevel={placing === "LEVEL"} onClose={() => setPlacing(null)} onChange={place} />}
     </>
   );
 }
 
-function BigPhoto({ base, kind, at, rows, onClose }: { base: string; kind: PhotoKind; at?: string; rows: [string, string][]; onClose: () => void }) {
+function BigPhoto({ base, kind, label, at, rows, onClose }: { base: string; kind: PhotoKind; label: string; at?: string; rows: [string, string][]; onClose: () => void }) {
   const { url, failed, again } = useStoredPhoto(base, kind, at);
   return (
-    <Modal open onOpenChange={(open) => !open && onClose()} title={PHOTO_LABEL[kind]} description={rows.map(([label, value]) => `${label}: ${value || "—"}`).join(" · ")}>
+    <Modal open onOpenChange={(open) => !open && onClose()} title={label} description={rows.map(([label, value]) => `${label}: ${value || "—"}`).join(" · ")}>
       {url ? (
         <>
           {/* eslint-disable-next-line @next/next/no-img-element -- comes with the sign-in, not from a public address */}
-          <img src={url} alt={PHOTO_LABEL[kind]} className="w-full rounded-xl border border-[#e1e9e4]" />
+          <img src={url} alt={label} className="w-full rounded-xl border border-[#e1e9e4]" />
           <a href={url} target="_blank" rel="noopener" className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 hover:underline"><ExternalLink className="size-4" aria-hidden="true" /> Open in full size</a>
         </>
       ) : failed ? <button type="button" onClick={again} className={ui.secondary}><RotateCw className="size-4" aria-hidden="true" /> The photo didn&apos;t load. Try again</button>
@@ -233,9 +237,9 @@ function SendBack({ onClose, onSend }: { onClose: () => void; onSend: (step: Onb
 }
 
 /** Another person above, or another level, which needs another person above as well. */
-function Place({ review, title, agents, withLevel, onClose, onChange }: { review: OnboardingReview; title: string; agents: Agent[]; withLevel: boolean; onClose: () => void; onChange: (level: LevelKind, to: Agent | undefined) => Promise<string> }) {
+function Place({ review, title, agents, withLevel, onClose, onChange }: { review: OnboardingReview; title: string; agents: Agent[]; withLevel: boolean; onClose: () => void; onChange: (level: PartnerKind, to: Agent | undefined) => Promise<string> }) {
   const { kind: current, parentId, details } = review;
-  const [level, setLevel] = useState<LevelKind | null>(withLevel ? null : current);
+  const [level, setLevel] = useState<PartnerKind | null>(withLevel ? null : current);
   const [pickedId, setPicked] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -246,7 +250,7 @@ function Place({ review, title, agents, withLevel, onClose, onChange }: { review
   const near = (one: Agent) => Number(one.parentId !== null && one.parentId === chain.at(-1)?.parentId);
   const uplines = needs ? uplinesFor(agents, needs).sort((a, b) => near(b) - near(a)) : [];
   const alike = picked ? lookalikes(picked, uplines) : [];
-  const choose = (to: LevelKind) => { setLevel(to); setPicked(chain.find((one) => one.kind === PARENT_KIND[to])?.id ?? null); };
+  const choose = (to: PartnerKind) => { setLevel(to); setPicked(chain.find((one) => one.kind === PARENT_KIND[to])?.id ?? null); };
   const submit = async () => {
     if (!level) return;
     setBusy(true);
@@ -254,11 +258,11 @@ function Place({ review, title, agents, withLevel, onClose, onChange }: { review
     setBusy(false);
   };
   return (
-    <Modal open onOpenChange={(open) => !open && onClose()} title={withLevel ? "Change level" : "Change who they work under"} description={details.placementNote ? `They wrote: “${details.placementNote}”` : withLevel ? `${title} was added as a ${LEVEL_NAME[current]}. Everything they filled in stays.` : "Pick from the list. Check the place and the number too."}>
+    <Modal open onOpenChange={(open) => !open && onClose()} title={withLevel ? "Change level" : "Change who they work under"} description={details.placementNote ? `They wrote: “${details.placementNote}”` : withLevel ? `${title} was added as ${aLevel(current)}. Everything they filled in stays.` : "Pick from the list. Check the place and the number too."}>
       <div className="space-y-4">
         {withLevel && (
-          <div role="radiogroup" aria-label="New level" className="grid grid-cols-3 gap-2">
-            {LEVEL_KINDS.map((one) => (
+          <div role="radiogroup" aria-label="New level" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {PARTNER_KINDS.map((one) => (
               <button key={one} type="button" role="radio" aria-checked={level === one} disabled={one === current} onClick={() => choose(one)} className={`rounded-xl border px-2 py-2.5 text-sm font-medium disabled:opacity-50 ${level === one ? "border-emerald-700 bg-emerald-50" : "border-[#d8e3dc] hover:bg-[#f4f8f6]"}`}>
                 {KIND_LABEL[one]}{one === current && <span className="block text-xs font-normal">Now</span>}
               </button>
@@ -281,7 +285,7 @@ function Place({ review, title, agents, withLevel, onClose, onChange }: { review
         {alike.length > 0 && <Note tone="look">Careful: {alike.map((one) => `${placed(one)} (${last4(one.mobile)})`).join(" and ")} has almost the same name.</Note>}
         {level && (picked || !needs) && <div className="rounded-xl bg-[#f3f6f4] p-3.5"><p className={`mb-1.5 text-xs ${ui.muted}`}>This is where they will be:</p><Chain above={chainTo(agents, needs ? pickedId : null)} last={`${title} (${KIND_LABEL[level]})`} /></div>}
         <Problem>{problem}</Problem>
-        <button type="button" disabled={busy || !level || Boolean(needs && !picked)} onClick={() => void submit()} className={`${ui.primary} h-11 w-full`}>{busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {!withLevel ? "Move them" : level ? `Make them a ${LEVEL_NAME[level]}` : "Choose the new level"}</button>
+        <button type="button" disabled={busy || !level || Boolean(needs && !picked)} onClick={() => void submit()} className={`${ui.primary} h-11 w-full`}>{busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {!withLevel ? "Move them" : level ? `Make them ${aLevel(level)}` : "Choose the new level"}</button>
       </div>
     </Modal>
   );

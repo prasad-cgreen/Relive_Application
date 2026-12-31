@@ -31,7 +31,6 @@ CREATE TABLE "partner_onboardings" (
   "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" TIMESTAMPTZ(3) NOT NULL,
   CONSTRAINT "partner_onboardings_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "partner_onboardings_kind_check" CHECK ("kind" <> 'AGENT'),
   -- Approved, and only then, there is a partner.
   CONSTRAINT "partner_onboardings_approved_check" CHECK (("status" = 'APPROVED') = ("agent_id" IS NOT NULL AND "approved_at" IS NOT NULL)),
   -- Nobody gets as far as an approval without the OTP.

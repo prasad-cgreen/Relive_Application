@@ -5,8 +5,8 @@
 // Phones get bottom sheets, larger screens centred dialogs.
 
 import {
-  AGENT_IMPORT_BATCH, checkSheetRow, COMMISSION_LABELS, commissionMismatches, findAbove, LEVEL_NAME, PARENT_KIND, PARTNER_KINDS, refersCustomers,
-  type CheckedRow, type Commission, type CommissionColumn, type CommissionMismatch, type EligibleCustomers, type LevelKind, type ManagerKind, type PartnerKind, type SheetRow,
+  AGENT_IMPORT_BATCH, aLevel, checkSheetRow, COMMISSION_LABELS, commissionMismatches, findAbove, LEVEL_NAME, PARENT_KIND, PARTNER_KINDS, refersCustomers,
+  type CheckedRow, type Commission, type CommissionColumn, type CommissionMismatch, type EligibleCustomers, type ManagerKind, type PartnerKind, type SheetRow,
 } from "@relive/shared";
 import { AlertCircle, Check, CheckCircle2, Copy, Download, FileSpreadsheet, Loader2, QrCode, UploadCloud, UserPlus, X } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -190,10 +190,11 @@ function batches(rows: PreviewRow[]) {
 }
 
 /** What each level does, in a few words. */
-export const LEVEL_DOES: Record<LevelKind, string> = {
+export const LEVEL_DOES: Record<PartnerKind, string> = {
   SUPER_DISTRIBUTOR: "Looks after distributors", DISTRIBUTOR: "Looks after CSPs", MERCHANT: "A shop with a QR code that brings in customers",
+  AGENT: "Hired by Relive, works directly under you",
 };
-const NAME_HINT: Record<LevelKind, string> = { SUPER_DISTRIBUTOR: "e.g. Mehta Enterprises, Mumbai", DISTRIBUTOR: "e.g. Joshi Agencies, Thane", MERCHANT: "e.g. Sharma Medical, Andheri" };
+const NAME_HINT: Record<PartnerKind, string> = { SUPER_DISTRIBUTOR: "e.g. Mehta Enterprises, Mumbai", DISTRIBUTOR: "e.g. Joshi Agencies, Thane", MERCHANT: "e.g. Sharma Medical, Andheri", AGENT: "e.g. Priya Nair" };
 
 /**
  * One partner by hand, or many from a sheet (`tab`). `base`: the API these partners live at. `kinds`: the levels this viewer
@@ -202,7 +203,7 @@ const NAME_HINT: Record<LevelKind, string> = { SUPER_DISTRIBUTOR: "e.g. Mehta En
  * details, all kept as they are; a distributor's gives names and numbers.
  */
 export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClose, onAdded, onImported, fail }: {
-  tab: "one" | "csv"; base: string; viewer: Viewer; kinds: readonly LevelKind[]; agents: Agent[]; start: { kind: LevelKind; parentId?: string };
+  tab: "one" | "csv"; base: string; viewer: Viewer; kinds: readonly PartnerKind[]; agents: Agent[]; start: { kind: PartnerKind; parentId?: string };
   onClose: () => void; onAdded: (agentId: string) => void; onImported: () => void; fail: Fail;
 }) {
   const [busy, setBusy] = useState(false);
@@ -211,7 +212,7 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
   const [usePolicy, setUsePolicy] = useState(false); // save the policy's commission where the sheet's is different
   const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
-  const [kind, setKind] = useState<LevelKind>(start.kind); // for one, or for every row of a CSV
+  const [kind, setKind] = useState<PartnerKind>(start.kind); // for one, or for every row of a CSV
   const [parentId, setParentId] = useState(start.parentId ?? "");
   const noun = kindNoun(kind);
   const parentKind = PARENT_KIND[kind];
@@ -291,7 +292,7 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
   return (
     <Modal
       open onOpenChange={(open) => !open && onClose()}
-      title={tab === "csv" ? "Upload sheet" : kinds.length > 1 && !start.parentId ? "Add a partner" : `Add a ${noun}`}
+      title={tab === "csv" ? "Upload sheet" : kinds.length > 1 && !start.parentId ? "Add a partner" : `Add ${aLevel(kind)}`}
       description={tab === "csv" ? "Add many partners at once. You check every row before anything is saved."
         : `${over ? `They will work under ${over}. ` : ""}They sign in at ${signInAddress()} with their mobile number.`}
     >
@@ -327,7 +328,7 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
       {tab === "one" ? (
         <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void addOne(event.currentTarget); }}>
           <div>
-            <label htmlFor="agent-name" className="text-sm font-medium">{kind === "MERCHANT" ? "Shop name" : "Name or business name"}</label>
+            <label htmlFor="agent-name" className="text-sm font-medium">{kind === "MERCHANT" ? "Shop name" : kind === "AGENT" ? "Name" : "Name or business name"}</label>
             <input
               id="agent-name" name="name" required minLength={2} maxLength={80} autoComplete="off" autoFocus
               placeholder={NAME_HINT[kind]} className={`${ui.input} mt-1.5`}
@@ -567,13 +568,13 @@ const cardLine = ({ agent, label }: AgentQr) =>
 const saveAs = (href: string, name: string) => Object.assign(document.createElement("a"), { href, download: name }).click();
 const fileBase = ({ agent, label }: AgentQr) =>
   // English letters and digits only (a name in Hindi drops out of the file name).
-  `${agent.name}-${agent.kind === "MERCHANT" ? label ?? "main" : agent.mobile.slice(-4)}`.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
+  `${agent.name}-${agent.kind === "MERCHANT" || (label && label !== "Default") ? label ?? "main" : agent.mobile.slice(-4)}`.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
 
 export function QrDialog({ qr, onClose }: { qr: AgentQr; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(""); // the design being drawn
   const { agent } = qr;
-  const title = agent.kind === "MERCHANT" && qr.label && qr.label !== "Default" ? `${agent.name}: ${qr.label}` : `${agent.name}'s QR code`;
+  const title = qr.label && qr.label !== "Default" ? `${agent.name}: ${qr.label}` : `${agent.name}'s QR code`;
 
   const copy = async () => {
     try {

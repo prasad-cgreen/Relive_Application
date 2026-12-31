@@ -106,13 +106,14 @@ describe("checkSheetRow", () => {
   it("reads levels and mobile numbers as people write them", () => {
     expect(row({ mobile: "+91 98765-00001", level: "Super Distributor" })).toEqual({ row: 2, name: "Sharma Medical", mobile: "9876500001", kind: "SUPER_DISTRIBUTOR", details: [] });
     expect(row({ level: "csp" })).toMatchObject({ kind: "MERCHANT" });
+    expect(row({ level: "Agent" })).toMatchObject({ kind: "AGENT" });
     expect(row({}, "DISTRIBUTOR")).toMatchObject({ kind: "DISTRIBUTOR" }); // blank: the one picked on the page
   });
 
   it("refuses what it can't be sure of", () => {
     expect(errorOf({ mobile: "12345" })).toBe("Enter a valid mobile number");
     expect(errorOf({ level: "Manager" })).toContain("User type “Manager” isn't known");
-    expect(errorOf({ level: "Agent" })).toContain("Write Super distributor, Distributor or CSP"); // agents are no longer added
+    expect(errorOf({ level: "Agent", under: "Someone" })).toContain("An agent can't work under another partner");
     expect(errorOf({ level: "Super distributor", under: "Someone" })).toContain("can't work under another partner");
   });
 

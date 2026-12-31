@@ -2,7 +2,7 @@
 // It adds nothing they can't already see. The partners come from listAgents (their own network only). The customers: every
 // customer for the Super Admin, in full, also those who came without a partner (allCustomers); for everyone else the ones
 // their network brought in, masked (customersOf).
-import { LEVEL_KINDS, LEVEL_NAME, refersCustomers } from "@relive/shared";
+import { LEVEL_KINDS, LEVEL_NAME, PARTNER_KINDS, refersCustomers } from "@relive/shared";
 import { production } from "../database/clients.js";
 import { indianDay, type Cell, type Table } from "../lib/spreadsheet.js";
 import type { LoanCategory } from "./bureau.js";
@@ -84,7 +84,7 @@ export async function networkReport(manager: Manager): Promise<Report> {
   // Everyone right under their manager, as in the page's list. A distributor's numbers are their network's added up.
   const under = (id: string) => agents.filter(({ parentId }) => parentId === id).sort((a, b) => a.name.localeCompare(b.name));
   const team = (partner: Partner): Partner[] => [partner, ...under(partner.id).flatMap(team)];
-  const levels = [...LEVEL_KINDS, "AGENT"] as Partner["kind"][];
+  const levels: readonly Partner["kind"][] = PARTNER_KINDS;
   const inOrder = agents.filter((partner) => !above(partner)).sort((a, b) => levels.indexOf(a.kind) - levels.indexOf(b.kind) || a.name.localeCompare(b.name)).flatMap(team);
   // The sheet's other columns (WhatsApp number, email...), for the Super Admin: one column per heading.
   const headings = new Map([...(details?.values() ?? [])].flat().reverse().map(({ label }) => [label.toLowerCase(), label])); // "Firm Name" and "firm name" are one
@@ -142,7 +142,7 @@ export async function networkReport(manager: Manager): Promise<Report> {
   const levelRows: Cell[][] = LEVEL_KINDS.slice(manager ? LEVEL_KINDS.indexOf(manager.kind) + 1 : 0).map((kind) => [`${levelTitle(kind)}s`, count(kind)]);
   const tables = [
     summary(me ? `${me.name} (${levelTitle(manager!.kind)})` : "Super Admin: everyone", [
-      ...levelRows, ...(count("AGENT") ? [["Company agents", count("AGENT")]] : []),
+      ...levelRows, ...(manager ? [] : [["Agents, hired by Relive", count("AGENT")]]),
       ["QR scans", add(referring.map(({ scans }) => scans))], ["   Different people", add(referring.map(({ uniqueScans }) => uniqueScans))],
       ...(manager ? [] : [
         ["All customers, with or without a partner", customers.length], ["   Came without a partner", customers.length - viaPartner.length],
@@ -162,10 +162,10 @@ export async function networkReport(manager: Manager): Promise<Report> {
   return { tables, partners, customers: customerTable };
 }
 
-/** For a CSP: their own numbers. */
+/** For a CSP or agent: their own numbers. */
 export async function cspReport(id: string): Promise<Report> {
-  const [{ name }, { totals, qrCodes }, customers, { days }, commission] = await Promise.all([
-    production.agent.findUniqueOrThrow({ where: { id }, select: { name: true } }), partnerPerformance(id), customersFrom([id]), partnerActivity(id, "MERCHANT"), commissionOf(id),
+  const [{ name, kind }, { totals, qrCodes }, customers, { days }, commission] = await Promise.all([
+    production.agent.findUniqueOrThrow({ where: { id }, select: { name: true, kind: true } }), partnerPerformance(id), customersFrom([id]), partnerActivity(id, "MERCHANT"), commissionOf(id),
   ]);
   const customerTable: Table = {
     name: "Customers", filter: true,
@@ -175,7 +175,7 @@ export async function cspReport(id: string): Promise<Report> {
     ]),
   };
   const tables = [
-    summary(`${name} (CSP)`, [
+    summary(`${name} (${levelTitle(kind)})`, [
       ["QR scans", totals.scans], ["   Different people", totals.uniqueScans], ["New sign-ins", totals.mobileVerified],
       ["Registered (gave their PAN)", totals.registrations], ["Onboarded (credit report ready)", totals.onboarded], ...loanRows(totals.onboardedBy),
       ...commissionRows("Your commission", commission),

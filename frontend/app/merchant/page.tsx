@@ -1,10 +1,10 @@
 "use client";
 
-import { PAMPHLET_LIMIT, pamphletSchema, type PartnerKind } from "@relive/shared";
+import { PAMPHLET_LIMIT, pamphletSchema, refersCustomers, type PartnerKind } from "@relive/shared";
 import { Loader2, LogOut, Plus, QrCode } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Toaster, toast } from "sonner";
-import { ContactDialog, formatMobile, Modal, plural, QrDialog, ui, type AgentQr } from "../../components/agent-admin-dialogs";
+import { ContactDialog, formatMobile, KIND_LABEL, Modal, plural, QrDialog, ui, type AgentQr } from "../../components/agent-admin-dialogs";
 import { barButton, Content, Hero, initials, onDark, Shell } from "../../components/dashboard-ui";
 import { DownloadReport } from "../../components/download-report";
 import { Fact } from "../../components/partner-detail";
@@ -13,11 +13,11 @@ import { PerformanceView, type Performance, type PerformanceQr } from "../../com
 import { api, apiErrorCode, apiMessage } from "../../lib/api";
 import { partnerHome } from "../../lib/partner-home";
 
-// A CSP's (kind MERCHANT) own dashboard: their scans, sign-ups and onboarded customers (masked by the server), their
+// A CSP's (kind MERCHANT) or agent's own dashboard: their scans, sign-ups and onboarded customers (masked by the server), their
 // commission as the Super Admin's sheet has it, and their QR pamphlets: one per place they put it ("Counter", "Flyer"), to see which brings people in. Everything here is scoped
 // to the signed-in merchant by the server; nothing in the page decides whose data it is.
 
-type Me = { name: string; mobileLast4: string; publicPhone: string | null }; // publicPhone: printed on their pamphlets
+type Me = { name: string; kind: PartnerKind; mobileLast4: string; publicPhone: string | null }; // publicPhone: printed on a CSP's pamphlets. An agent's have their own number, their referral code
 const toLogin = () => window.location.replace("/merchant/login");
 
 export default function MerchantDashboard() {
@@ -47,8 +47,9 @@ export default function MerchantDashboard() {
     api.get<{ authenticated: boolean; kind?: PartnerKind } & Partial<Me>>("/merchant/session")
       .then(({ data: session }) => {
         if (!session.authenticated) return toLogin();
-        if (session.kind && session.kind !== "MERCHANT") return window.location.replace(partnerHome(session.kind));
-        setMe({ name: session.name ?? "", mobileLast4: session.mobileLast4 ?? "", publicPhone: session.publicPhone ?? null });
+        if (!session.kind) return toLogin();
+        if (!refersCustomers(session.kind)) return window.location.replace(partnerHome(session.kind));
+        setMe({ name: session.name ?? "", kind: session.kind, mobileLast4: session.mobileLast4 ?? "", publicPhone: session.publicPhone ?? null });
         void load();
       })
       .catch(() => toast.error("Unable to reach Relive. Check your connection and refresh."));
@@ -58,8 +59,8 @@ export default function MerchantDashboard() {
     if (!me) return;
     setBusyQr(pamphlet.id);
     try {
-      const { data: code } = await api.get<{ label: string; link: string; image: string; contact: string | null }>(`/merchant/pamphlets/${pamphlet.id}/qr`);
-      setQr({ agent: { name: me.name, kind: "MERCHANT", mobile: "", active: true }, ...code });
+      const { data: code } = await api.get<{ label: string; link: string; image: string; contact: string | null; mobile?: string }>(`/merchant/pamphlets/${pamphlet.id}/qr`);
+      setQr({ agent: { name: me.name, kind: me.kind, mobile: code.mobile ?? "", active: true }, ...code });
     } catch (requestError) { toast.error(fail(requestError)); }
     finally { setBusyQr(""); }
   };
@@ -117,10 +118,10 @@ export default function MerchantDashboard() {
   const atLimit = data.qrCodes.length >= PAMPHLET_LIMIT;
   return (
     <Shell
-      badge="CSP"
+      badge={KIND_LABEL[me.kind]}
       bar={(
         <>
-          <HelpButton kind="MERCHANT" fail={fail} />
+          <HelpButton kind={me.kind} fail={fail} />
           <button type="button" onClick={() => void logout()} className={barButton}>
             <LogOut className="size-4" aria-hidden="true" /> <span className="max-sm:sr-only">Sign out</span>
           </button>
@@ -148,11 +149,11 @@ export default function MerchantDashboard() {
         )}
       >
         <dl className="mt-6 flex flex-wrap gap-x-12 gap-y-4 border-t border-white/10 pt-5 text-sm">
-          <Fact label="Number on your pamphlets">
+          {me.kind === "MERCHANT" && <Fact label="Number on your pamphlets">
             {me.publicPhone ? formatMobile(me.publicPhone) : "None"}
             <button type="button" onClick={() => setEditingContact(true)} className="ml-2 rounded-md px-1.5 py-0.5 text-emerald-300 underline-offset-2 transition hover:bg-white/10 hover:underline">{me.publicPhone ? "Change" : "Add a number"}</button>
-          </Fact>
-          <Fact label="Sign-in number (private)">•••••• {me.mobileLast4}</Fact>
+          </Fact>}
+          <Fact label={me.kind === "MERCHANT" ? "Sign-in number (private)" : "Your number, also your referral code"}>•••••• {me.mobileLast4}</Fact>
         </dl>
       </Hero>
 

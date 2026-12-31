@@ -67,10 +67,8 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
   it("merchant sign-in: only active, unarchived merchants; one-use OTP; 3 wrong lock it; deactivating ends the session", async () => {
     await saveAgent("Lock Merchant", mLock!, "MERCHANT");
     await saveAgent("An Agent", agentNo!, "AGENT");
-    for (const number of [agentNo!, "9000000001"]) {
-      const refused = await request(app).post("/api/v1/merchant/auth/request-otp").send({ mobile: number }).expect(403);
-      expect(refused.body.error.code).toBe("MERCHANT_NOT_FOUND");
-    }
+    const refused = await request(app).post("/api/v1/merchant/auth/request-otp").send({ mobile: "9000000001" }).expect(403);
+    expect(refused.body.error.code).toBe("MERCHANT_NOT_FOUND");
     await request(app).post("/api/v1/merchant/auth/request-otp").send({ mobile: "123" }).expect(400);
 
     const client = request.agent(app);

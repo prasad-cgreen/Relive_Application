@@ -52,11 +52,11 @@ export const referralSchema = z.union([
 ]);
 
 // Partner levels, top down: super distributor > distributor > CSP (kind MERCHANT, a shop). They sign in at
-// /merchant/login: CSPs to /merchant, distributors to /network.
+// /merchant/login: CSPs and agents to /merchant, distributors to /network.
 export const LEVEL_KINDS = ["SUPER_DISTRIBUTOR", "DISTRIBUTOR", "MERCHANT"] as const;
 export type LevelKind = (typeof LEVEL_KINDS)[number];
-// Company agents (AGENT) are from before the levels: the page and the sheet no longer add them, but those already there
-// keep their QR codes and referral codes.
+// Agents (AGENT) are Relive's own people: hired by the Relive team, added only by the Super Admin, and directly under
+// Relive, beside the three levels. They bring in customers like a CSP, but have no shop.
 export const PARTNER_KINDS = [...LEVEL_KINDS, "AGENT"] as const;
 export const partnerKindSchema = z.enum(PARTNER_KINDS);
 export type PartnerKind = (typeof PARTNER_KINDS)[number];
@@ -115,10 +115,11 @@ export const agentImportSchema = z.object({
   parentId: parentIdSchema.optional(),
 });
 
-/** How a level is written inside a sentence. */
+/** How a level is written inside a sentence. aLevel: with "a" or "an" before it. */
 export const LEVEL_NAME: Record<PartnerKind, string> = { SUPER_DISTRIBUTOR: "super distributor", DISTRIBUTOR: "distributor", MERCHANT: "CSP", AGENT: "agent" };
+export const aLevel = (kind: PartnerKind) => `${kind === "AGENT" ? "an" : "a"} ${LEVEL_NAME[kind]}`;
 const LEVELS: Record<string, PartnerKind> = {
-  superdistributor: "SUPER_DISTRIBUTOR", sd: "SUPER_DISTRIBUTOR", distributor: "DISTRIBUTOR", dt: "DISTRIBUTOR", csp: "MERCHANT", merchant: "MERCHANT", shop: "MERCHANT",
+  superdistributor: "SUPER_DISTRIBUTOR", sd: "SUPER_DISTRIBUTOR", distributor: "DISTRIBUTOR", dt: "DISTRIBUTOR", csp: "MERCHANT", merchant: "MERCHANT", shop: "MERCHANT", agent: "AGENT",
 };
 
 // Aadhaar numbers aren't kept, only their last 4 digits. The page does this before sending, the server again before saving.
@@ -155,9 +156,9 @@ export function checkSheetRow(cells: SheetRow, kind: PartnerKind | undefined): C
   const long = cells.details?.find(({ value }) => value.length > DETAIL_LIMITS.characters);
   if (long) return wrong(`The text under “${long.label}” is too long: at most ${DETAIL_LIMITS.characters} characters`);
   const level = cells.level ? LEVELS[cells.level.toLowerCase().replace(/[^a-z]/g, "")] : kind;
-  if (cells.level && !level) return wrong(`User type “${cells.level}” isn't known. Write Super distributor, Distributor or CSP`);
+  if (cells.level && !level) return wrong(`User type “${cells.level}” isn't known. Write Super distributor, Distributor, CSP or Agent`);
   const under = cells.under?.trim();
-  if (under && !(level && PARENT_KIND[level])) return wrong(`${level === "AGENT" ? "An agent" : level ? `A ${LEVEL_NAME[level]}` : "This partner"} can't work under another partner. Leave “Works under” blank`);
+  if (under && !(level && PARENT_KIND[level])) return wrong(`${level ? aLevel(level).replace(/^a/, "A") : "This partner"} can't work under another partner. Leave “Works under” blank`);
   const commission = cells.commission && readCommission(cells.commission);
   if (typeof commission === "string") return wrong(commission);
   return { row: cells.row, ...partner.data, ...(level && { kind: level }), ...(under && { under }), ...(commission && { commission }), details: (cells.details ?? []).map(safeDetail) };

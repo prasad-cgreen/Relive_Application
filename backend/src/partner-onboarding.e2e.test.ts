@@ -27,7 +27,7 @@ const ids = {} as Record<"sd" | "d" | "rivalD", string>;
 async function cleanUp() {
   const mobileHash = { in: numbers.map(hashMobile) };
   await production.partnerOnboarding.deleteMany({ where: { OR: [{ mobileHash }, { agent: { mobileHash } }] } });
-  for (const kind of ["MERCHANT", "DISTRIBUTOR", "SUPER_DISTRIBUTOR"] as const) await production.agent.deleteMany({ where: { mobileHash, kind } });
+  for (const kind of ["MERCHANT", "AGENT", "DISTRIBUTOR", "SUPER_DISTRIBUTOR"] as const) await production.agent.deleteMany({ where: { mobileHash, kind } });
 }
 
 const jpeg = (size = 5000) => Buffer.concat([Buffer.from("ffd8ffe0", "hex"), randomBytes(size)]);
@@ -114,8 +114,17 @@ describe("Adding a new partner", { timeout: 20_000 }, () => {
     expect((await add(staff, ADMIN, { kind: "MERCHANT", mobile: fresh() }, 422)).error.code).toBe("PARENT_REQUIRED");
     expect((await add(staff, ADMIN, { kind: "MERCHANT", mobile: fresh(), parentId: ids.sd }, 422)).error.code).toBe("PARENT_INVALID");
     await add(distributor, NETWORK, { kind: "DISTRIBUTOR", mobile: fresh() }, 403);
-    await add(staff, ADMIN, { kind: "AGENT", mobile: fresh() }, 400);
     expect(await row((await add(staff, ADMIN, { kind: "SUPER_DISTRIBUTOR", mobile: fresh() })).id)).toMatchObject({ parentId: null });
+  });
+
+  it("agents only by the Super Admin, always directly under Relive", async () => {
+    for (const client of [distributor, boss]) await add(client, NETWORK, { kind: "AGENT", mobile: fresh() }, 403);
+    for (const parentId of [ids.d, ids.sd]) expect((await add(staff, ADMIN, { kind: "AGENT", mobile: fresh(), parentId }, 422)).error).toMatchObject({ code: "PARENT_INVALID", message: "An agent can't work under another partner" });
+    const mobile = fresh();
+    const { id } = await add(staff, ADMIN, { kind: "AGENT", mobile });
+    expect(await row(id)).toMatchObject({ kind: "AGENT", parentId: null });
+    for (const client of [distributor, boss]) expect((await rows(client)).map((one) => one.id)).not.toContain(id);
+    expect((await add(staff, ADMIN, { kind: "MERCHANT", mobile, parentId: ids.d }, 409)).error.message).toContain(`number ending ${mobile.slice(-4)}, an agent. Nobody was added`);
   });
 
   it("nobody is added twice, and a stranger's number isn't named", async () => {
@@ -396,6 +405,47 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
     expect(await production.agent.findUniqueOrThrow({ where: { id: agentId }, include: { qrCodes: true } })).toMatchObject({ kind: "DISTRIBUTOR", parentId: ids.sd, qrCodes: [] });
   });
 
+  it("an agent needs no firm, and after the approval has a CSP's dashboard under their own name", async () => {
+    const mobile = fresh();
+    const { id, client } = await waiting({ firm: "" }, (async () => ({ mobile, id: (await add(staff, ADMIN, { kind: "AGENT", mobile })).id as string }))());
+    const { version, checks, above } = await review(id);
+    expect(above).toEqual([]);
+    expect(checks.filter(({ ok }) => !ok)).toEqual([]);
+    expect(checks.map(({ title }) => title)).toContain("Work location");
+    const { agentId } = (await staff.post(`${ADMIN}/${id}/approve`).send({ version }).expect(200)).body;
+    expect(await production.agent.findUniqueOrThrow({ where: { id: agentId }, include: { qrCodes: true } })).toMatchObject({ name: "Ramesh Suresh Sharma", kind: "AGENT", parentId: null, active: true, qrCodes: [{ isDefault: true }] });
+    await client.get(FORM).expect(401);
+    const agent = await signIn(mobile);
+    expect(agent.body).toMatchObject({ kind: "AGENT", name: "Ramesh Suresh Sharma" });
+    const { qrCodes } = (await agent.client.get("/api/v1/merchant/performance").expect(200)).body;
+    expect((await agent.client.get(`/api/v1/merchant/pamphlets/${qrCodes[0].id}/qr`).expect(200)).body).toMatchObject({ mobile, contact: null });
+    await agent.client.get("/api/v1/merchant/report?file=excel").expect(200);
+    await agent.client.put("/api/v1/merchant/contact").send({ publicPhone: "9876543210" }).expect(403); // their own number is on their posters
+    await agent.client.get("/api/v1/merchant/network").expect(403);
+  });
+
+  it("an agent who turns out to be a CSP needs a firm name first, and the other way round their own name is used", async () => {
+    const added = async () => { const mobile = fresh(); return { mobile, id: (await add(staff, ADMIN, { kind: "AGENT", mobile })).id as string }; };
+    const { id, client } = await waiting({ firm: "" }, added());
+    const place = async (one: string, kind: string, parentId: string | null, status = 200) => (await staff.put(`${ADMIN}/${one}/placement`).send({ version: (await review(one)).version, kind, parentId }).expect(status)).body;
+    const approve = async (one: string, status = 200) => (await staff.post(`${ADMIN}/${one}/approve`).send({ version: (await review(one)).version }).expect(status)).body;
+    const moved = await place(id, "MERCHANT", ids.d) as OnboardingReview;
+    expect(moved.history[0]).toMatchObject({ what: "Level changed from agent to CSP, under Patil Traders" });
+    expect(moved.checks.find(({ title }) => title === "Firm name")).toMatchObject({ ok: false });
+    expect((await approve(id, 422)).error).toMatchObject({ code: "FIRM_MISSING", message: "A CSP needs a firm name. Send the form back for it" });
+    await staff.post(`${ADMIN}/${id}/send-back`).send({ version: moved.version, step: 0, reason: "Please add the name of your shop." }).expect(204);
+    expect((await submit(client).expect(422)).body.error).toMatchObject({ details: { step: 0, problems: { firm: "Enter the firm name" } } });
+    await client.put(FORM).send({ firm: "Sharma Stores" }).expect(200);
+    await submit(client).expect(200);
+    const partner = async (agentId: string) => production.agent.findUniqueOrThrow({ where: { id: agentId } });
+    expect(await partner((await approve(id)).agentId)).toMatchObject({ kind: "MERCHANT", parentId: ids.d, name: "Sharma Stores" });
+
+    const shop = await waiting({ firm: "Kept For Later" });
+    await place(shop.id, "AGENT", ids.d, 422);
+    expect(await place(shop.id, "AGENT", null)).toMatchObject({ kind: "AGENT", above: [] });
+    expect(await partner((await approve(shop.id)).agentId)).toMatchObject({ kind: "AGENT", parentId: null, name: "Ramesh Suresh Sharma" });
+  });
+
   it("sends back with a reason; the partner fixes it without a new OTP, someone else with one", async () => {
     const { id, client } = await waiting();
     const back = async (reason: string) => staff.post(`${ADMIN}/${id}/send-back`).send({ version: (await review(id)).version, step: 3, reason });
@@ -439,7 +489,7 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
   });
 });
 
-describe("The auto-fill", () => {
+describe("The auto-fill", { timeout: 20_000 }, () => { // the first look-up reads the whole list
   const get = async (path: string, status = 200) => (await request(server).get(`/api/v1/public/directories/${path}`).expect(status)).body;
   it("PIN code to place, and place to PIN code", async () => {
     expect(await get("pin/410209")).toMatchObject({ lookup: "FOUND", state: "Maharashtra", district: "Raigad", places: [{ name: "Kamothe" }] });

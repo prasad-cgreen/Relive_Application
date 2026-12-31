@@ -104,13 +104,17 @@ describe("Partner hierarchy", () => {
     await expect(production.agent.delete({ where: { id: ids.d1 } })).rejects.toThrow();
   });
 
-  it("everyone but agents signs in, each to their own part", async () => {
+  it("everyone signs in, each to their own part", async () => {
     const { body } = await signIn(mobiles.d3);
     expect(body).toEqual({ name: "Partner d3", mobileLast4: mobiles.d3.slice(-4), kind: "DISTRIBUTOR" });
     expect((await signedIn.sd1.get("/api/v1/merchant/session").expect(200)).body).toMatchObject({ authenticated: true, kind: "SUPER_DISTRIBUTOR" });
     const agent = fresh();
-    await add(staff, ADMIN, { name: "Company Agent", mobile: agent, kind: "AGENT" });
-    await request(app).post("/api/v1/merchant/auth/request-otp").send({ mobile: agent }).expect(403);
+    await add(staff, ADMIN, { name: "Relive Agent", mobile: agent, kind: "AGENT" });
+    const asAgent = await signIn(agent);
+    expect(asAgent.body).toMatchObject({ name: "Relive Agent", kind: "AGENT" });
+    await asAgent.client.get("/api/v1/merchant/performance").expect(200);
+    await asAgent.client.get(NETWORK).expect(403);
+    await asAgent.client.get(ADMIN).expect(401);
     // A distributor has no CSP dashboard, a CSP no network, and neither is staff.
     for (const path of ["performance", `pamphlets/${randomUUID()}/qr`]) expect((await signedIn.d1.get(`/api/v1/merchant/${path}`).expect(403)).body.error.code).toBe("WRONG_PARTNER_LEVEL");
     await signedIn.c1.get("/api/v1/merchant/performance").expect(200);

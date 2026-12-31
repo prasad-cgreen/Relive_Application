@@ -1,9 +1,9 @@
 // Partner onboarding: from the mobile number someone above adds, through the form and the OTP, to the Super Admin's approval.
 // Only then is there a partner (a row in agents), so nothing that works for partners works before. Design: docs/partner-onboarding.md.
 import {
-  aboutKm, BLANK_DETAILS, COARSE_LOCATION, firstOpenStep, kmBetween, LEVEL_NAME, metres, mobileSchema, ONBOARDING_CONSENT_VERSION, PAN_CODE, PARENT_KIND, panOdd, problemsIn,
-  type LevelKind, type OnboardingAbove, type OnboardingAnswers, type OnboardingCheck, type OnboardingDetails, type OnboardingReview, type OnboardingRow, type OnboardingStatus,
-  type OnboardingStep, type OnboardingView, type PhotoKind,
+  aboutKm, aLevel, BLANK_DETAILS, calledAs, COARSE_LOCATION, firstOpenStep, hasFirm, kmBetween, LEVEL_NAME, metres, mobileSchema, ONBOARDING_CONSENT_VERSION, PAN_CODE, PARENT_KIND, panOdd, problemsIn,
+  type OnboardingAbove, type OnboardingAnswers, type OnboardingCheck, type OnboardingDetails, type OnboardingReview, type OnboardingRow, type OnboardingStatus,
+  type OnboardingStep, type OnboardingView, type PartnerKind, type PhotoKind,
 } from "@relive/shared";
 import { randomUUID } from "node:crypto";
 import { production } from "../database/clients.js";
@@ -41,17 +41,16 @@ export async function findOnboarding(where: Prisma.PartnerOnboardingWhereInput):
 
 const read = (row: { id: string; details: Uint8Array | null }): OnboardingDetails =>
   ({ ...BLANK_DETAILS, ...(row.details && JSON.parse(openBytes(row.details, `${row.id}:details`).toString("utf8")) as Partial<OnboardingDetails>) });
-const kindOf = (row: { kind: string }) => row.kind as LevelKind; // a database check keeps out agents
 const photosOf = (row: Row) => Object.fromEntries(row.photos.map(({ kind, bytes, createdAt }) => [kind, { bytes, at: createdAt.toISOString() }])) as OnboardingView["photos"];
-/** How someone is called: their firm, or their name, or their number while neither is known. */
-const titleOf = (row: Row, { firm, name } = read(row)) => firm || name || `New ${LEVEL_NAME[row.kind]}, number ending ${row.mobileLast4}`;
+/** How someone is called: their firm or their name, or their number while neither is known. */
+const titleOf = (row: Row, details = read(row)) => calledAs(row.kind, details) || `New ${LEVEL_NAME[row.kind]}, number ending ${row.mobileLast4}`;
 const event = (by: string, what: string) => ({ create: { by, what } });
 
 /** With what our lists say. full: also asks for a new IFSC that isn't in them yet; otherwise it only counts as not checked. */
 async function answers(row: Row, details: OnboardingDetails, { full, consent = false }: { full: boolean; consent?: boolean }): Promise<OnboardingAnswers & { pinSpot: [number, number] | null }> {
   const pin = /^\d{6}$/.test(details.pin) ? await findPin(details.pin) : null;
   const ifsc = details.ifsc.length === 11 ? (full ? (await findIfsc(details.ifsc)).lookup : (await isListedIfsc(details.ifsc)) ? "FOUND" : "OFFLINE") : null;
-  return { ...details, pinLookup: pin?.lookup ?? null, pinSpot: pin?.spot ?? null, ifscLookup: ifsc, photos: photosOf(row), consent };
+  return { ...details, kind: row.kind, pinLookup: pin?.lookup ?? null, pinSpot: pin?.spot ?? null, ifscLookup: ifsc, photos: photosOf(row), consent };
 }
 
 /** Name, person and city of partners, as they filled them in themselves when they were onboarded. */
@@ -62,7 +61,7 @@ export async function onboardedAs(agentIds: string[]) {
 async function chainOf(row: Row): Promise<OnboardingAbove[]> {
   const chain = [row.parent?.parent, row.parent].filter((one) => one != null);
   const known = await onboardedAs(chain.map(({ id }) => id));
-  return chain.map((one) => ({ kind: one.kind as LevelKind, name: one.name, person: known.get(one.id)?.person ?? "", city: known.get(one.id)?.city ?? "", mobileLast4: one.mobileLast4 }));
+  return chain.map((one) => ({ kind: one.kind, name: one.name, person: known.get(one.id)?.person ?? "", city: known.get(one.id)?.city ?? "", mobileLast4: one.mobileLast4 }));
 }
 
 /** Others with the same PAN or bank account. */
@@ -83,7 +82,7 @@ export async function viewOf(row: Row, actor: Actor): Promise<OnboardingView> {
   const [form, chain, same] = await Promise.all([answers(row, details, { full: true }), chainOf(row), sameAs(row)]);
   const { pinLookup, ifscLookup, pinSpot } = form;
   return {
-    id: row.id, kind: kindOf(row), status: row.status, mobile: decrypt(row.mobileEncrypted), mobileConfirmed: Boolean(row.mobileConfirmedAt), createdAt: row.createdAt.toISOString(), version: row.version,
+    id: row.id, kind: row.kind, status: row.status, mobile: decrypt(row.mobileEncrypted), mobileConfirmed: Boolean(row.mobileConfirmedAt), createdAt: row.createdAt.toISOString(), version: row.version,
     details: hidden ? { ...BLANK_DETAILS, name: details.name, firm: details.firm } : details, pinLookup, ifscLookup, pinSpot, photos: hidden ? {} : photosOf(row), above: chain,
     sentBack: row.sentBackReason ? { step: (row.sentBackStep ?? 0) as OnboardingStep, reason: row.sentBackReason } : null, filledBy: row.filledBy,
     panUsed: !hidden && same.pan.length > 0, accountUsed: !hidden && same.account.length > 0,
@@ -93,7 +92,7 @@ export async function viewOf(row: Row, actor: Actor): Promise<OnboardingView> {
 // ─── Adding someone ──────────────────────────────────────────────────────────
 
 /** Adds a new partner by level and number. Their form is open from then on, at the normal sign-in page. */
-export async function addOnboarding(manager: Manager, actor: Actor, given: { kind: LevelKind; parentId: string | null; mobile: string; together: boolean }) {
+export async function addOnboarding(manager: Manager, actor: Actor, given: { kind: PartnerKind; parentId: string | null; mobile: string; together: boolean }) {
   const mobile = mobileSchema.parse(given.mobile);
   const parentId = (await placeUnder(manager, given.kind, given.parentId)) ?? null;
   const needed = PARENT_KIND[given.kind];
@@ -108,7 +107,7 @@ export async function addOnboarding(manager: Manager, actor: Actor, given: { kin
   const taken = partner && !(partner.archivedAt && !manager) ? { title: partner.name, one: partner } : waiting ? { title: titleOf(waiting), one: waiting } : null;
   if (taken) {
     throw new HttpError(409, "PARTNER_EXISTS", mine(taken.one)
-      ? `This number is already ${taken.title}, a ${LEVEL_NAME[taken.one.kind]}. Nobody was added`
+      ? `This number is already ${taken.title}, ${aLevel(taken.one.kind)}. Nobody was added`
       : `This number is already registered with Relive, so it can't be added here. Email ${SUPPORT_EMAIL} for help`);
   }
   try {
@@ -135,7 +134,7 @@ export async function listOnboardings(manager: Manager): Promise<OnboardingRow[]
     const form = await answers(row, details, { full: false });
     const [last] = row.events;
     return {
-      id: row.id, kind: kindOf(row), parentId: row.parentId, status: row.status as OnboardingRow["status"], name: details.name, firm: details.firm, city: details.city, under: row.parent?.name ?? null,
+      id: row.id, kind: row.kind, parentId: row.parentId, status: row.status as OnboardingRow["status"], name: details.name, firm: details.firm, city: details.city, under: row.parent?.name ?? null,
       mobile: manager ? null : decrypt(row.mobileEncrypted), mobileLast4: row.mobileLast4, started: !isBlank(row), step: firstOpenStep(form),
       toLookAt: !manager && row.status === "WAITING" ? (await checksOf(row)).filter((check) => !check.ok).length : 0,
       sentBack: row.sentBackReason, last: last ? { what: last.what, at: last.createdAt.toISOString() } : null,
@@ -359,14 +358,15 @@ async function checksOf(row: Row): Promise<OnboardingCheck[]> {
         : { ok: true, title: "Mobile number", text: "Confirmed with an OTP sent to their phone" },
     details.placement === "WRONG" ? { ok: false, title: "Level and who they work under", text: `They say “${place_}” is wrong. They wrote: “${details.placementNote}”` }
       : { ok: !missing, title: "Level and who they work under", text: `${row.placedByRelive ? "Corrected by the Super Admin" : "They confirmed it"}: ${place_}` },
+    ...(hasFirm(row.kind) && !details.firm ? [{ ok: false, title: "Firm name", text: `Not filled in, and ${aLevel(row.kind)} needs one. Send the form back for it` }] : []), // they were an agent first
     { ok: !odd, title: "Name", text: `${odd ?? "The first letter of the surname fits the PAN"}. Compare the name with the PAN photo` },
     { ok: !same.pan.length, title: "PAN", text: same.pan.length ? `Already used by ${same.pan.join(", ")}` : "Not used by anyone else" },
     { ok: !same.account.length, title: "Bank account", text: same.account.length ? `Already used by ${same.account.join(", ")}` : "Not used by anyone else" },
     ...(details.pin && pinLookup === "MISSING" ? [{ ok: false, title: "PIN code", text: `${details.pin} isn't in the PIN code lists. Compare it with the address on the Aadhaar` }] : []),
     ...(details.ifsc && ifscLookup !== "FOUND" ? [{ ok: false, title: "IFSC", text: `${details.ifsc} isn't in our list of branches yet. Compare the bank and branch with the passbook` }] : []),
     ...(place ? [{
-      ok: !rough && (km ?? 0) <= 10, title: "Shop location",
-      text: rough ? `Only accurate to about ${metres(place.accuracy)}, so it doesn't show where the shop is` : km === null ? "Saved. The distance from this PIN code isn't known"
+      ok: !rough && (km ?? 0) <= 10, title: hasFirm(row.kind) ? "Shop location" : "Work location",
+      text: rough ? `Only accurate to about ${metres(place.accuracy)}, so it doesn't show where ${hasFirm(row.kind) ? "the shop is" : "they work"}` : km === null ? "Saved. The distance from this PIN code isn't known"
         : `${aboutKm(km)} ${km <= 10 ? "from the middle of" : "away from"} PIN ${details.pin}`,
     }] : []),
   ];
@@ -392,7 +392,7 @@ export const sendBack = (row: Row, { version, step, reason }: { version: number;
   decide(row, version, ["WAITING", "OTP_PENDING"], { status: "SENT_BACK", sentBackStep: step, sentBackReason: reason, consentAt: null, consentVersion: null }, `Sent back: ${reason}`);
 
 /** Another level, or someone else above them. Everything they filled in stays. */
-export async function placeOnboarding(row: Row, { version, kind, parentId }: { version: number; kind: LevelKind; parentId: string | null }) {
+export async function placeOnboarding(row: Row, { version, kind, parentId }: { version: number; kind: PartnerKind; parentId: string | null }) {
   const under = (await placeUnder(null, kind, parentId)) ?? null;
   const needed = PARENT_KIND[kind];
   if (needed && !under) throw new HttpError(422, "PARENT_REQUIRED", `Choose the ${LEVEL_NAME[needed]} they work under`);
@@ -409,17 +409,18 @@ export async function approveOnboarding(row: Row, version: number) {
   if (row.version !== version) throw changed();
   const details = read(row);
   if (details.placement !== "RIGHT") throw new HttpError(422, "PLACE_OPEN", "First settle their level and who they work under");
-  const parentId = (await placeUnder(null, kindOf(row), row.parentId)) ?? null;
+  const parentId = (await placeUnder(null, row.kind, row.parentId)) ?? null;
   const needed = PARENT_KIND[row.kind];
   if (needed && !parentId) throw new HttpError(422, "PARENT_REQUIRED", `Choose the ${LEVEL_NAME[needed]} they work under first`);
+  if (hasFirm(row.kind) && !details.firm) throw new HttpError(422, "FIRM_MISSING", `${aLevel(row.kind).replace(/^a/, "A")} needs a firm name. Send the form back for it`);
   const wrong = (await checksOf(row)).filter((check) => !check.ok).length;
-  const { firm } = details;
+  const name = calledAs(row.kind, details);
   // First this version is taken, so nobody else decides at the same moment. If something fails after the partner is saved,
   // approving again finds the same partner.
   const { count } = await production.partnerOnboarding.updateMany({ where: { id: row.id, version, status: "WAITING" }, data: { version: { increment: 1 } } });
   if (!count) throw changed();
-  const partner = await savePartner(null, { name: firm, mobile: decrypt(row.mobileEncrypted), kind: row.kind, parentId });
+  const partner = await savePartner(null, { name, mobile: decrypt(row.mobileEncrypted), kind: row.kind, parentId });
   await decide({ ...row, version: version + 1 }, version + 1, ["WAITING"], { status: "APPROVED", approvedAt: new Date(), agentId: partner.id }, wrong ? `Approved, with ${wrong} thing${wrong === 1 ? "" : "s"} marked to look at` : "Approved");
   await production.partnerOnboardingSession.deleteMany({ where: { onboardingId: row.id } });
-  return { agentId: partner.id, name: firm, email: details.email };
+  return { agentId: partner.id, name, email: details.email };
 }

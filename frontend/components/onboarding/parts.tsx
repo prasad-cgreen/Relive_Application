@@ -1,7 +1,7 @@
 "use client";
 
 // Small pieces the onboarding screens share: fields, photos, and who works under whom.
-import { metres, PHOTO_LABEL, type OnboardingAbove, type OnboardingDetails, type OnboardingStatus, type PhotoKind } from "@relive/shared";
+import { hasFirm, metres, photoLabel, type OnboardingAbove, type OnboardingDetails, type OnboardingStatus, type PartnerKind, type PhotoKind } from "@relive/shared";
 import { AlertTriangle, Camera, CheckCircle2, ChevronRight, ImageUp, Loader2, MapPin, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { api } from "../../lib/api";
@@ -120,10 +120,10 @@ export function detailsOf(form: Answers): { step: 0 | 1 | 2 | 3; rows: [string, 
       ["Date", day(form.createdAt)], ["Onboarding type", KIND_LABEL[form.kind]],
       ...form.above.map((one): [string, React.ReactNode] => [`${KIND_LABEL[one.kind]} name`, whoIs(one)]),
       ...(form.placement === "WRONG" ? [["They say", `That's wrong: ${form.placementNote}`] as [string, string]] : []),
-      [`${KIND_LABEL[form.kind]} name`, form.name], ["Firm name", form.firm], ["Mobile no.", form.mobile], ["WhatsApp no.", form.whatsapp], ["Email ID", form.email],
+      [`${KIND_LABEL[form.kind]} name`, form.name], ...(hasFirm(form.kind) ? [["Firm name", form.firm] as [string, string]] : []), ["Mobile no.", form.mobile], ["WhatsApp no.", form.whatsapp], ["Email ID", form.email],
     ] },
     { step: 1, rows: [
-      ["Pincode", form.pin], ["State", form.state], ["District", form.district], ["Taluka", form.taluka], ["City / village", form.city], ["Full address", form.address], ["Shop address", form.shopAddress],
+      ["Pincode", form.pin], ["State", form.state], ["District", form.district], ["Taluka", form.taluka], ["City / village", form.city], ["Full address", form.address], [hasFirm(form.kind) ? "Shop address" : "Work address", form.shopAddress],
       ["Latitude", place?.lat.toFixed(6)], ["Longitude", place?.lng.toFixed(6)], ["GPS", place && <Coordinates key="gps" place={place} short />], ["Location saved", place && dayTime(place.at)],
     ] },
     { step: 2, rows: [["Aadhaar number", form.aadhaarLast4 && `XXXX XXXX ${form.aadhaarLast4}`], ["PAN number", form.pan], ["Other document", form.otherDoc || "None"]] },
@@ -208,10 +208,10 @@ export function useStoredPhoto(base: string, kind: PhotoKind | null, at?: string
   const now = loaded?.key === key ? loaded : null;
   return { url: now?.url ?? null, failed: now !== null && now.url === null, again: () => setRound((value) => value + 1) };
 }
-export function StoredPhoto({ base, kind, at, className }: { base: string; kind: PhotoKind; at?: string; className: string }) {
+export function StoredPhoto({ base, kind, label, at, className }: { base: string; kind: PhotoKind; label: string; at?: string; className: string }) {
   const { url, failed, again } = useStoredPhoto(base, kind, at);
   // eslint-disable-next-line @next/next/no-img-element -- comes with the sign-in, not from a public address
-  if (url) return <img src={url} alt={PHOTO_LABEL[kind]} title={PHOTO_LABEL[kind]} className={className} />;
+  if (url) return <img src={url} alt={label} title={label} className={className} />;
   return (
     <span className={`${className} grid place-items-center bg-[#f3f6f4] text-xs ${ui.muted}`}>
       {failed ? <span role="button" tabIndex={0} onClick={(event) => { event.preventDefault(); event.stopPropagation(); again(); }} onKeyDown={(event) => event.key === "Enter" && again()} className="inline-flex items-center gap-1 text-red-700"><RefreshCw className="size-3.5" aria-hidden="true" /> Load again</span> : <Loader2 className="size-4 animate-spin" aria-label="Loading the photo" />}
@@ -220,13 +220,13 @@ export function StoredPhoto({ base, kind, at, className }: { base: string; kind:
 }
 
 /** `stored`: where photos that were added earlier can be seen, or null for a manager, who can't get them back. */
-export function PhotoField({ kind, photo, stored, problem, onChange }: {
-  kind: PhotoKind; photo: FormPhoto | undefined; stored: string | null; problem?: string; onChange: (photo: Chosen | null) => Promise<string | null>;
+export function PhotoField({ kind, level, photo, stored, problem, onChange }: {
+  kind: PhotoKind; level: PartnerKind; photo: FormPhoto | undefined; stored: string | null; problem?: string; onChange: (photo: Chosen | null) => Promise<string | null>;
 }) {
   const [busy, setBusy] = useState<"" | "Preparing the photo…" | "Sending the photo…" | "Removing…">("");
   const [failed, setFailed] = useState("");
   const [again, setAgain] = useState<Chosen | null>(null); // prepared, but it couldn't be sent
-  const label = PHOTO_LABEL[kind];
+  const label = photoLabel(kind, level);
   const optional = OPTIONAL.includes(kind);
   const send = async (next: Chosen | null) => {
     setBusy(next ? "Sending the photo…" : "Removing…");
@@ -259,13 +259,13 @@ export function PhotoField({ kind, photo, stored, problem, onChange }: {
       {busy ? <p role="status" className={`flex h-16 items-center justify-center gap-2 text-sm ${ui.muted}`}><Loader2 className="size-4 animate-spin" aria-hidden="true" /> {busy}</p> : photo ? (
         <div className="flex items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element -- a photo from this device */}
-          {photo.url ? <img src={photo.url} alt={label} className={thumb} /> : stored ? <StoredPhoto base={stored} kind={kind} className={thumb} /> : <span className={`${thumb} grid place-items-center bg-[#f3f6f4] px-2 text-center text-[11px] ${ui.muted}`}>Only Relive can open it</span>}
+          {photo.url ? <img src={photo.url} alt={label} className={thumb} /> : stored ? <StoredPhoto base={stored} kind={kind} label={label} className={thumb} /> : <span className={`${thumb} grid place-items-center bg-[#f3f6f4] px-2 text-center text-[11px] ${ui.muted}`}>Only Relive can open it</span>}
           <p className={`min-w-0 flex-1 text-xs ${ui.muted}`}><span className="flex items-center gap-1 font-medium text-emerald-800"><CheckCircle2 className="size-3.5" aria-hidden="true" /> Added</span>{photo.before && photo.bytes < photo.before * 0.95 ? `Made smaller: ${size(photo.before)} to ${size(photo.bytes)}` : `Size: ${size(photo.bytes)}`}</p>
           <button type="button" onClick={() => void send(null)} aria-label={`Remove: ${label}`} className="rounded-lg p-2 text-[#5d7367] hover:bg-[#f2f6f4] hover:text-red-700"><Trash2 className="size-4" /></button>
         </div>
       ) : (
         <>
-          <p className={`text-xs ${ui.muted}`}>{TIP[kind]}</p>
+          <p className={`text-xs ${ui.muted}`}>{kind === "shop" && !hasFirm(level) ? "A clear picture of your face, at the place where you work." : TIP[kind]}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">{kind === "shop" ? picker("Take selfie", Camera, "user") : picker("Take photo", Camera, "environment")}{picker("Gallery", ImageUp)}</div>
         </>
       )}

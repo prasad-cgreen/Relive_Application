@@ -4,7 +4,7 @@
 // fill it in, from their own dashboard. It is saved while they type, and the OTP from the partner's phone is asked after
 // everything is submitted, so nobody is lost when it doesn't arrive. The server checks everything again (services/onboarding.ts).
 import {
-  aboutKm, BANKS, COARSE_LOCATION, firstOpenStep, IFSC_CODE, isAadhaar, kmBetween, knownBank, LEVEL_NAME, metres, NEEDED_PHOTOS, ONBOARDING_STEPS, PAN_CODE, panOdd, panSoFar, PHOTO_LABEL, PIN_CODE, problemsIn,
+  aboutKm, BANKS, COARSE_LOCATION, firstOpenStep, IFSC_CODE, isAadhaar, kmBetween, knownBank, hasFirm, aLevel, metres, NEEDED_PHOTOS, ONBOARDING_STEPS, PAN_CODE, panOdd, panSoFar, photoLabel, PIN_CODE, problemsIn,
   refersCustomers, STATES, type OnboardingProblems, type OnboardingStep, type OnboardingView, type PhotoKind,
 } from "@relive/shared";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Loader2, MapPin, Pencil, RotateCw, Send } from "lucide-react";
@@ -296,7 +296,7 @@ function YesNo({ label, yes, no, value, onChange }: { label: string; yes: string
   );
 }
 
-const photoField = (kind: PhotoKind, { form, problems, setPhoto, stored }: Body) => <PhotoField key={kind} kind={kind} photo={form.photos[kind]} stored={stored} problem={problems[kind]} onChange={(photo) => setPhoto(kind, photo)} />;
+const photoField = (kind: PhotoKind, { form, problems, setPhoto, stored }: Body) => <PhotoField key={kind} kind={kind} level={form.kind} photo={form.photos[kind]} stored={stored} problem={problems[kind]} onChange={(photo) => setPhoto(kind, photo)} />;
 const digits = (value: string, most: number) => value.replace(/\D/g, "").slice(0, most);
 const Finding = ({ children }: { children: string }) => <p role="status" className={`-mt-3 flex items-center gap-2 text-xs ${ui.muted}`}><Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> {children}</p>;
 const linkButton = "text-[13px] font-medium text-emerald-700 underline underline-offset-2";
@@ -312,14 +312,14 @@ function BasicInformation({ form, problems, set, correct }: Body & { correct: Re
       <section className={`space-y-4 rounded-xl border p-4 ${problems.placement ? "border-red-300" : "border-[#d8e3dc]"}`}>
         {form.above.map((one) => <Field key={one.kind} label={`${KIND_LABEL[one.kind]} name`} value={[one.name, one.city].filter(Boolean).join(", ")} hint={`${one.person ? `${one.person}, ` : ""}number ending ${one.mobileLast4}`} filled />)}
         <div>
-          <p className={`text-sm ${MUST}`}>You will be a <strong>{LEVEL_NAME[form.kind]}</strong>{upline ? <> under <strong>{[upline.name, upline.city].filter(Boolean).join(", ")}</strong></> : ", directly under Relive"}.</p>
+          <p className={`text-sm ${MUST}`}>You will be <strong>{aLevel(form.kind)}</strong>{upline ? <> under <strong>{[upline.name, upline.city].filter(Boolean).join(", ")}</strong></> : ", directly under Relive"}.</p>
           <YesNo label="Is this right?" yes="Yes, that's right" no="No, that's wrong" value={form.placement === null ? null : form.placement === "RIGHT"} onChange={(yes) => set({ placement: yes ? "RIGHT" : "WRONG", ...(yes && { placementNote: "" }) })} />
           <Problem>{problems.placement}</Problem>
         </div>
         {form.placement === "WRONG" && <Field must label="What should it be?" value={form.placementNote} onChange={(placementNote) => set({ placementNote })} problem={problems.placementNote} placeholder="For example: CSP under Patil Traders, Thane" maxLength={120} hint="Your level, and who you work under. You can carry on: Relive corrects it before approving you." />}
       </section>
       <Field must label={`${KIND_LABEL[form.kind]} name`} value={form.name} onChange={(name) => set({ name })} problem={problems.name} autoComplete="name" maxLength={80} hint="Your full name, as on your PAN card." />
-      <Field must label="Firm name" value={form.firm} onChange={(firm) => set({ firm })} problem={problems.firm} maxLength={80} hint="As on the shop's or office's name board." />
+      {hasFirm(form.kind) && <Field must label="Firm name" value={form.firm} onChange={(firm) => set({ firm })} problem={problems.firm} maxLength={80} hint="As on the shop's or office's name board." />}
       <div>
         <Field label="Mobile no." value={form.mobile} filled hint={form.mobileConfirmed ? "Confirmed with the OTP." : "The OTP goes to this number after you submit, so check each digit."} />
         {!form.mobileConfirmed && correct}
@@ -352,6 +352,7 @@ function useList<T>(ask: (...of: string[]) => Promise<T[]>, of: string) {
 function AreaOfOperations(body: Body) {
   const { form, problems, set } = body;
   const { pin, place } = form;
+  const shop = hasFirm(form.kind); // an agent has no shop
   const [offices, setOffices] = useState<Place[]>([]);
   const [same, setSame] = useState(form.address !== "" && form.shopAddress === form.address);
   const [locating, setLocating] = useState(false);
@@ -466,11 +467,11 @@ function AreaOfOperations(body: Body) {
       {byPlace && form.city.trim().length > 2 && !pin && places?.list && !pins.length && !alike.length && <Note tone="look">We can&apos;t find a place with this name in {form.district}. Type its PIN code above, and the name stays.</Note>}
       <TextField must label="Full address" value={form.address} onChange={(address) => set({ address, ...(same && { shopAddress: address }) })} problem={problems.address} hint="Your home address, as on your Aadhaar." />
       <div>
-        <label className="mb-3 flex items-center gap-2.5 text-sm"><input type="checkbox" checked={same} onChange={(event) => { setSame(event.target.checked); set({ shopAddress: event.target.checked ? form.address : "" }); }} className="size-4 accent-emerald-700" /> The shop is at this same address</label>
-        {!same && <TextField must label="Shop address" value={form.shopAddress} onChange={(shopAddress) => set({ shopAddress })} problem={problems.shopAddress} />}
+        <label className="mb-3 flex items-center gap-2.5 text-sm"><input type="checkbox" checked={same} onChange={(event) => { setSame(event.target.checked); set({ shopAddress: event.target.checked ? form.address : "" }); }} className="size-4 accent-emerald-700" /> {shop ? "The shop is at this same address" : "I work from this same address"}</label>
+        {!same && <TextField must label={shop ? "Shop address" : "Work address"} value={form.shopAddress} onChange={(shopAddress) => set({ shopAddress })} problem={problems.shopAddress} />}
       </div>
-      {/* The selfie is taken at the shop, so that is the moment to ask for the location too. */}
-      <PhotoField kind="shop" photo={form.photos.shop} stored={body.stored} problem={problems.shop} onChange={(photo) => { if (photo && !place && !locating) locate(); return body.setPhoto("shop", photo); }} />
+      {/* The selfie is taken where they work, so that is the moment to ask for the location too. */}
+      <PhotoField kind="shop" level={form.kind} photo={form.photos.shop} stored={body.stored} problem={problems.shop} onChange={(photo) => { if (photo && !place && !locating) locate(); return body.setPhoto("shop", photo); }} />
       <fieldset className={`rounded-xl border p-3 ${problems.place || blocked ? "border-red-300" : "border-[#d8e3dc]"}`}>
         <legend className={`px-1 text-sm font-medium ${MUST}`}>GPS location</legend>
         <div className="grid grid-cols-2 gap-3"><Field label="Latitude" value={place ? place.lat.toFixed(6) : ""} filled placeholder="Not saved yet" /><Field label="Longitude" value={place ? place.lng.toFixed(6) : ""} filled placeholder="Not saved yet" /></div>
@@ -479,9 +480,9 @@ function AreaOfOperations(body: Body) {
           <div className="mt-3 space-y-2">
             <p className="text-sm"><Coordinates place={place} /></p>
             {place.accuracy > COARSE_LOCATION && <Note tone="look">Only accurate to about {metres(place.accuracy)}. Computers often can&apos;t do better. On a phone, switch on precise location and stand outside.</Note>}
-            {km !== null && <Note tone={km <= 10 ? "good" : "look"}>{km <= 10 ? `${aboutKm(km)} from the middle of PIN ${pin}. That fits.` : `About ${km} km from PIN ${pin}. Do this again when you are at the shop.`}</Note>}
+            {km !== null && <Note tone={km <= 10 ? "good" : "look"}>{km <= 10 ? `${aboutKm(km)} from the middle of PIN ${pin}. That fits.` : `About ${km} km from PIN ${pin}. Do this again when you are ${shop ? "at the shop" : "where you work"}.`}</Note>}
           </div>
-        ) : <p className={`mt-2 text-xs ${ui.muted}`}>Do this while standing at the shop. The numbers can&apos;t be typed.</p>}
+        ) : <p className={`mt-2 text-xs ${ui.muted}`}>Do this {shop ? "while standing at the shop" : "at the place where you work"}. The numbers can&apos;t be typed.</p>}
         <Problem>{blocked || problems.place}</Problem>
       </fieldset>
     </>
@@ -599,10 +600,11 @@ function CheckAll({ form, problems, set, stored, go }: Body & { go: (step: Onboa
   const small = "h-14 w-20 rounded-lg border border-[#e1e9e4] object-cover";
   const picture = (kind: PhotoKind) => {
     const photo = form.photos[kind];
-    if (!photo) return <span key={kind} className="text-xs text-red-700">{PHOTO_LABEL[kind]}: missing</span>;
+    const label = photoLabel(kind, form.kind);
+    if (!photo) return <span key={kind} className="text-xs text-red-700">{label}: missing</span>;
     // eslint-disable-next-line @next/next/no-img-element -- a photo from this device
-    if (photo.url) return <img key={kind} src={photo.url} alt={PHOTO_LABEL[kind]} title={PHOTO_LABEL[kind]} className={small} />;
-    return stored ? <StoredPhoto key={kind} base={stored} kind={kind} className={small} /> : <span key={kind} className="inline-flex items-center gap-1 text-xs text-emerald-800"><CheckCircle2 className="size-3.5" aria-hidden="true" /> {PHOTO_LABEL[kind]}</span>;
+    if (photo.url) return <img key={kind} src={photo.url} alt={label} title={label} className={small} />;
+    return stored ? <StoredPhoto key={kind} base={stored} kind={kind} label={label} className={small} /> : <span key={kind} className="inline-flex items-center gap-1 text-xs text-emerald-800"><CheckCircle2 className="size-3.5" aria-hidden="true" /> {label}</span>;
   };
   return (
     <>
@@ -638,7 +640,7 @@ function Waiting({ view, who, onDone, again }: { view: OnboardingView; who: Who;
       </p>
       {self && (
         <>
-          <p className={`mx-auto mt-3 max-w-xs text-sm ${ui.muted}`}>{view.details.placement === "WRONG" ? "You wrote that your level, or who you work under, is wrong. Relive corrects that first." : `You will be a ${LEVEL_NAME[view.kind]}${upline ? ` under ${whoIs(upline)}` : ""}.`}</p>
+          <p className={`mx-auto mt-3 max-w-xs text-sm ${ui.muted}`}>{view.details.placement === "WRONG" ? "You wrote that your level, or who you work under, is wrong. Relive corrects that first." : `You will be ${aLevel(view.kind)}${upline ? ` under ${whoIs(upline)}` : ""}.`}</p>
           <button type="button" disabled={asking} onClick={() => { setAsking(true); void again().finally(() => setAsking(false)); }} className={`${ui.secondary} mt-5`}><RotateCw className={`size-4 ${asking ? "animate-spin" : ""}`} aria-hidden="true" /> Check again</button>
         </>
       )}

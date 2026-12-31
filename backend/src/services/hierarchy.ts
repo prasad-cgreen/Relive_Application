@@ -1,5 +1,5 @@
 import {
-  checkSheetRow, COMMISSION_COLUMNS, findAbove, isManager, LEVEL_NAME, MANAGED_KINDS, PARENT_KIND, PARTNER_KINDS, refersCustomers,
+  aLevel, checkSheetRow, COMMISSION_COLUMNS, findAbove, isManager, LEVEL_NAME, MANAGED_KINDS, PARENT_KIND, PARTNER_KINDS, refersCustomers,
   type agentImportSchema, type CheckedRow, type Commission, type ManagerKind, type PartnerKind,
 } from "@relive/shared";
 import type { z } from "zod";
@@ -43,7 +43,7 @@ export async function placeUnder(manager: Manager, kind: PartnerKind | undefined
   if (!parent) {
     throw new HttpError(422, "PARENT_INVALID", parentKind
       ? `Choose a ${LEVEL_NAME[parentKind]} for them to work under. The one you chose isn't available`
-      : `${kind ? `A ${LEVEL_NAME[kind]}` : "This partner"} can't work under another partner`);
+      : `${kind ? aLevel(kind).replace(/^a/, "A") : "This partner"} can't work under another partner`);
   }
   return parent.id;
 }
@@ -67,11 +67,12 @@ function refusal(manager: Manager, existing: Existing, kind: PartnerKind | undef
       ? "This number is already in your network"
       : `This number is already registered with Relive, so it can't be added here. Email ${SUPPORT_EMAIL} for help`;
   }
-  const changesLevel = kind && kind !== existing.kind && (isManager(kind) || isManager(existing.kind));
+  // An agent's number is shown to customers as their referral code; a CSP's never is, so that isn't changed in passing either.
+  const changesLevel = kind && kind !== existing.kind && (isManager(kind) || isManager(existing.kind) || kind === "AGENT");
   if (!changesLevel) return null;
   // On purpose in two steps, so a CSV or a typo never turns a CSP into a distributor.
-  if (!existing.archivedAt) return `This number is already a ${LEVEL_NAME[existing.kind]} (${existing.name}). To change their level, delete them first, then add them again`;
-  return existing._count.children ? `This number was a ${LEVEL_NAME[existing.kind]} (${existing.name}) and still has partners recorded under them, so their level can't change` : null;
+  if (!existing.archivedAt) return `This number is already ${aLevel(existing.kind)} (${existing.name}). To change their level, delete them first, then add them again`;
+  return existing._count.children ? `This number was ${aLevel(existing.kind)} (${existing.name}) and still has partners recorded under them, so their level can't change` : null;
 }
 
 /** What the sheet they were added from says about a partner, besides what Relive uses itself. */

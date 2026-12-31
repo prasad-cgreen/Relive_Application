@@ -1,7 +1,7 @@
 // Partner onboarding: what a new partner fills in, and what each step still needs. The same rules run in the form and again
 // on the server when it is submitted. Design: docs/partner-onboarding.md.
 import { z } from "zod";
-import type { LevelKind } from "./index.js";
+import type { PartnerKind } from "./index.js";
 
 /** OTP_PENDING: submitted and saved, but the code from their phone is still missing. */
 export const ONBOARDING_STATUSES = ["DRAFT", "OTP_PENDING", "WAITING", "SENT_BACK", "APPROVED"] as const;
@@ -15,6 +15,8 @@ export const PHOTO_LABEL: Record<PhotoKind, string> = {
   shop: "Shop selfie", aadhaarFront: "Aadhaar front", aadhaarBack: "Aadhaar back", panFront: "PAN front", panBack: "PAN back",
   other1: "Other document 1", other2: "Other document 2", bankProof: "Passbook or cancelled cheque",
 };
+/** An agent has no shop: their selfie is taken where they work. */
+export const photoLabel = (photo: PhotoKind, kind: PartnerKind) => (photo === "shop" && kind === "AGENT" ? "Selfie" : PHOTO_LABEL[photo]);
 /** What has to be there, by step. The other documents are optional. */
 export const NEEDED_PHOTOS: Record<OnboardingStep, readonly PhotoKind[]> = { 0: [], 1: ["shop"], 2: ["aadhaarFront", "aadhaarBack", "panFront", "panBack"], 3: ["bankProof"], 4: [] };
 /** After the browser made it smaller. A photo of 1600 pixels is about 300 KB. */
@@ -44,7 +46,12 @@ export const BLANK_DETAILS: OnboardingDetails = {
 /** What our lists say about a code. MISSING: it isn't in them. OFFLINE: it couldn't be looked up, so the rest is filled in by hand. */
 export type Lookup = "FOUND" | "MISSING" | "OFFLINE" | null;
 /** Everything the rules look at. */
-export type OnboardingAnswers = OnboardingDetails & { pinLookup: Lookup; ifscLookup: Lookup; photos: Partial<Record<PhotoKind, unknown>>; consent: boolean };
+export type OnboardingAnswers = OnboardingDetails & { kind: PartnerKind; pinLookup: Lookup; ifscLookup: Lookup; photos: Partial<Record<PhotoKind, unknown>>; consent: boolean };
+
+/** An agent works for Relive under their own name. Everyone else has a firm, and is called by its name. */
+export const hasFirm = (kind: PartnerKind) => kind !== "AGENT";
+/** What they are called on the dashboards: "" while it isn't filled in. */
+export const calledAs = (kind: PartnerKind, { firm, name }: { firm: string; name: string }) => (hasFirm(kind) && firm) || name;
 
 // ─── The codes ───────────────────────────────────────────────────────────────
 
@@ -88,7 +95,7 @@ export function problemsIn(step: OnboardingStep, form: OnboardingAnswers): Onboa
     need(form.placement, "placement", "Tell us if this is right");
     if (form.placement === "WRONG") need(form.placementNote.trim(), "placementNote", "Write what it should be");
     need(/^[\p{L}][\p{L}\p{M} .']{2,}$/u.test(form.name.trim()), "name", "Enter the full name, letters only");
-    need(form.firm.trim().length > 1, "firm", "Enter the firm name");
+    if (hasFirm(form.kind)) need(form.firm.trim().length > 1, "firm", "Enter the firm name");
     need(MOBILE.test(form.whatsapp), "whatsapp", "Enter a 10-digit WhatsApp number");
     need(/^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(form.email), "email", "Enter an email address, like name@example.com");
   }
@@ -102,7 +109,7 @@ export function problemsIn(step: OnboardingStep, form: OnboardingAnswers): Onboa
       need(form.city.trim(), "city", "Choose the city or village");
     }
     need(form.address.trim().length > 7, "address", "Enter the full address");
-    need(form.shopAddress.trim().length > 7, "shopAddress", "Enter the shop address");
+    need(form.shopAddress.trim().length > 7, "shopAddress", hasFirm(form.kind) ? "Enter the shop address" : "Enter the work address");
     need(form.place, "place", "Save the location");
   }
   if (step === 2) {
@@ -131,7 +138,7 @@ export const firstOpenStep = (form: OnboardingAnswers): OnboardingStep => (([0, 
 
 // ─── Adding someone, and what the Super Admin decides ────────────────────────
 
-const levels = ["SUPER_DISTRIBUTOR", "DISTRIBUTOR", "MERCHANT"] as const satisfies readonly LevelKind[];
+const levels = ["SUPER_DISTRIBUTOR", "DISTRIBUTOR", "MERCHANT", "AGENT"] as const satisfies readonly PartnerKind[]; // an agent only by the Super Admin
 const parentId = z.uuid("Choose who they work under").nullable();
 /** together: whoever adds them fills in the form with them. */
 export const addOnboardingSchema = z.object({ kind: z.enum(levels), parentId: parentId.default(null), mobile: z.string().max(20), together: z.boolean().default(false) });
@@ -143,9 +150,9 @@ export const placementSchema = z.object({ version, kind: z.enum(levels), parentI
 // ─── What the API answers ────────────────────────────────────────────────────
 
 /** Someone above the new partner. person and city: known when they were onboarded with this form themselves. */
-export type OnboardingAbove = { kind: LevelKind; name: string; person: string; city: string; mobileLast4: string };
+export type OnboardingAbove = { kind: PartnerKind; name: string; person: string; city: string; mobileLast4: string };
 export type OnboardingView = {
-  id: string; kind: LevelKind; status: OnboardingStatus; mobile: string; mobileConfirmed: boolean; createdAt: string; version: number;
+  id: string; kind: PartnerKind; status: OnboardingStatus; mobile: string; mobileConfirmed: boolean; createdAt: string; version: number;
   details: OnboardingDetails; pinLookup: Lookup; pinSpot: [number, number] | null; ifscLookup: Lookup;
   photos: Partial<Record<PhotoKind, { bytes: number; at: string }>>;
   above: OnboardingAbove[]; // from just below Relive down to who they work under
@@ -158,6 +165,6 @@ export type OnboardingReview = OnboardingView & {
 };
 /** One line in the list of new partners. mobile: for the Super Admin, to call them; for others only the last 4 digits. */
 export type OnboardingRow = {
-  id: string; kind: LevelKind; parentId: string | null; status: Exclude<OnboardingStatus, "APPROVED">; name: string; firm: string; city: string; under: string | null;
+  id: string; kind: PartnerKind; parentId: string | null; status: Exclude<OnboardingStatus, "APPROVED">; name: string; firm: string; city: string; under: string | null;
   mobile: string | null; mobileLast4: string; started: boolean; step: OnboardingStep; toLookAt: number; sentBack: string | null; last: { what: string; at: string } | null;
 };

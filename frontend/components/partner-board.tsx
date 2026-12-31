@@ -12,7 +12,7 @@
 // approved yet show above the list, and the Super Admin opens one at ?onboarding=<id>.
 // Deleting a partner with history archives it (shown in All and under Archived) so the numbers stay.
 
-import { isManager, LEVEL_KINDS, MANAGED_KINDS, PARENT_KIND, refersCustomers, type LevelKind } from "@relive/shared";
+import { isManager, MANAGED_KINDS, PARENT_KIND, PARTNER_KINDS, refersCustomers, type PartnerKind } from "@relive/shared";
 import {
   ArrowDownWideNarrow, ArrowRightLeft, BadgeCheck, BarChart3, ChevronRight, CornerDownRight, FileCheck2, IndianRupee, Link2, Loader2, MoreHorizontal, Phone, Plus, QrCode, ScanLine, Search, ShieldCheck, Trash2,
   Upload, UserCheck, Users, UserX, X,
@@ -38,7 +38,7 @@ import { PartnerDetail, Status, THEIR_COMMISSION } from "./partner-detail";
 import type { PerformanceQr } from "./partner-performance";
 
 type Filter = "all" | "active" | "inactive" | "archived";
-type KindFilter = "all" | LevelKind;
+type KindFilter = "all" | PartnerKind;
 type Sort = "team" | "referrals" | "scans" | "commission" | "pending" | "newest" | "name";
 
 /** A partner with their whole network's numbers added to their own, and how many (not archived) work under them. Commission stays their own. */
@@ -68,10 +68,10 @@ const fromUrl = (name: "partner" | "customer" | "onboarding") => new URLSearchPa
 export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, switcher }: {
   viewer: Viewer; base: string; agents: Agent[]; load: () => Promise<Agent[]>; fail: Fail; title: string; intro: string; switcher?: React.ReactNode;
 }) {
-  const kinds: readonly LevelKind[] = viewer === "ADMIN" ? LEVEL_KINDS : MANAGED_KINDS[viewer]; // company agents show under Everyone
+  const kinds: readonly PartnerKind[] = viewer === "ADMIN" ? PARTNER_KINDS : MANAGED_KINDS[viewer];
   const [overview, setOverview] = useState<{ days: Day[]; commission: CommissionFigures | null } | null>(null);
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
-  const [adding, setAdding] = useState<{ tab: "one" | "csv"; start: { kind: LevelKind; parentId?: string } } | null>(null);
+  const [adding, setAdding] = useState<{ tab: "one" | "csv"; start: { kind: PartnerKind; parentId?: string } } | null>(null);
   const [qr, setQr] = useState<AgentQr | null>(null);
   const [openId, setOpenId] = useState(""); // the partner whose page is open; "" = the list
   const [customerId, setCustomerId] = useState(""); // Super Admin: the open partner's customer whose page is open
@@ -212,7 +212,7 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
   const shown = kindFilter === "all" ? partners : partners.filter((agent) => agent.kind === kindFilter);
   // With onboarding on, only the Super Admin can still add partners at once, with a sheet.
   const uploads = newPartners.on === false || (newPartners.on && viewer === "ADMIN");
-  const addTo = (start: { kind: LevelKind; parentId?: string }) => (newPartners.on ? setStarting(start) : setAdding({ tab: "one", start }));
+  const addTo = (start: { kind: PartnerKind; parentId?: string }) => (newPartners.on ? setStarting(start) : setAdding({ tab: "one", start }));
   const add = (tab: "one" | "csv") => (tab === "one" && newPartners.on ? setStarting(kindFilter === "all" ? {} : { kind: kindFilter }) : setAdding({ tab, start: { kind: kindFilter !== "all" ? kindFilter : viewer === "ADMIN" ? "MERCHANT" : kinds[0]! } }));
 
   const actions = (agent: Partner, options: { wide?: boolean; own?: boolean } = {}) => (
@@ -224,7 +224,7 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
   const list = (rows: Partner[], rowNoun: string, empty: React.ReactNode, more: { teams?: boolean; onClear?: () => void } = {}) => (
     <PartnerList rows={rows} noun={rowNoun} empty={empty} above={above} hideAbove={openId} actions={actions} onOpen={openPartner} {...more} />
   );
-  const showLevel = (kind: LevelKind) => {
+  const showLevel = (kind: PartnerKind) => {
     setKindFilter(kind);
     listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -366,27 +366,30 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
 const Count = ({ value }: { value: number }) => <span className={`ml-1 font-normal tabular-nums ${ui.muted}`}>{num(value)}</span>;
 
 /** Who manages whom, and how many of each there are. A click shows them in the list. */
-function Levels({ kinds, agents, onPick }: { kinds: readonly LevelKind[]; agents: Agent[]; onPick: (kind: LevelKind) => void }) {
+function Levels({ kinds, agents, onPick }: { kinds: readonly PartnerKind[]; agents: Agent[]; onPick: (kind: PartnerKind) => void }) {
   const count = (kind: Kind) => agents.filter((agent) => agent.kind === kind && agent.status !== "ARCHIVED").length;
+  const tile = (kind: PartnerKind) => (
+    <button
+      type="button" onClick={() => onPick(kind)}
+      className="flex h-full w-full items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-left transition hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20"
+    >
+      <span className="text-3xl font-semibold tabular-nums">{num(count(kind))}</span>
+      <span className="min-w-0"><span className="block text-sm font-semibold">{KIND_LABEL[kind]}{count(kind) === 1 ? "" : "s"}</span><span className="block text-xs text-white/65">{LEVEL_DOES[kind]}</span></span>
+    </button>
+  );
+  const chain = kinds.filter((kind) => kind !== "AGENT");
+  // Agents work directly under Relive, so they stand beside the chain and not in it.
   return (
-    <div className="mt-7">
-      <ol aria-label="Who manages whom" className="flex flex-col gap-1.5 sm:flex-row sm:gap-2">
-        {kinds.map((kind, index) => (
+    <div className="mt-7 flex flex-col gap-4 lg:flex-row lg:gap-6">
+      <ol aria-label="Who manages whom" className="flex flex-1 flex-col gap-1.5 sm:flex-row sm:gap-2">
+        {chain.map((kind, index) => (
           <Fragment key={kind}>
             {index > 0 && <li className="grid shrink-0 place-items-center text-white/40" aria-hidden="true"><ChevronRight className="size-5 max-sm:rotate-90" /></li>}
-            <li className="sm:flex-1">
-              <button
-                type="button" onClick={() => onPick(kind)}
-                className="flex h-full w-full items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-left transition hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20"
-              >
-                <span className="text-3xl font-semibold tabular-nums">{num(count(kind))}</span>
-                <span className="min-w-0"><span className="block text-sm font-semibold">{KIND_LABEL[kind]}{count(kind) === 1 ? "" : "s"}</span><span className="block text-xs text-white/65">{LEVEL_DOES[kind]}</span></span>
-              </button>
-            </li>
+            <li className="sm:flex-1">{tile(kind)}</li>
           </Fragment>
         ))}
       </ol>
-      {count("AGENT") > 0 && <p className="mt-2.5 text-xs text-white/65">Plus {plural(count("AGENT"), "company agent")} from before these levels. Their QR codes still work and count in the numbers below.</p>}
+      {kinds.includes("AGENT") && <div className="border-white/15 max-lg:border-t max-lg:pt-4 lg:w-64 lg:border-l lg:pl-6">{tile("AGENT")}</div>}
     </div>
   );
 }
@@ -465,7 +468,7 @@ function TopCsps({ csps, onOpen }: { csps: Partner[]; onOpen: (agent: Agent) => 
 
 // ─── The list ────────────────────────────────────────────────────────────────
 
-const LEVEL_ORDER: Kind[] = [...LEVEL_KINDS, "AGENT"];
+const LEVEL_ORDER: readonly Kind[] = PARTNER_KINDS;
 /** Everyone right under their manager, in the order given. depth: how many levels in. Someone whose manager isn't in the list starts a team. */
 function inTeams(rows: Partner[]): { agent: Partner; depth: number }[] {
   const here = new Set(rows.map((agent) => agent.id));

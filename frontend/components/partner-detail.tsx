@@ -53,7 +53,7 @@ export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBac
         )}
       >
         <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-white/10 pt-5 text-sm sm:grid-cols-3 lg:flex lg:flex-wrap lg:gap-x-12">
-          <Fact label={agent.kind === "AGENT" ? "Mobile (referral code)" : "Sign-in number (private)"}>{formatMobile(agent.mobile)}</Fact>
+          <Fact label={agent.kind === "AGENT" ? "Mobile (sign-in and referral code)" : "Sign-in number (private)"}>{formatMobile(agent.mobile)}</Fact>
           {agent.person && <Fact label="Name">{[agent.person, agent.city].filter(Boolean).join(", ")}</Fact>}
           {(above || onMove) && (
             <Fact label="Works under">
@@ -78,7 +78,7 @@ export function PartnerDetail({ base, agent, above, actions, team, busyQr, onBac
               )}
             </Fact>
           )}
-          {agent.kind !== "AGENT" && <Fact label="Last signed in">{when(activity?.lastSignInAt)}</Fact>}
+          <Fact label="Last signed in">{when(activity?.lastSignInAt)}</Fact>
           {refersCustomers(agent.kind) && <Fact label="Last QR scan">{when(activity?.lastScanAt)}</Fact>}
           <Fact label={agent.archivedAt ? "Deleted" : "Added"}>{day(agent.archivedAt ?? agent.createdAt)}</Fact>
           {onForm && <Fact label="Form and documents"><button type="button" onClick={onForm} className="text-emerald-300 underline-offset-2 hover:underline">Open</button></Fact>}
