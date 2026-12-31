@@ -43,17 +43,31 @@ export function Note({ tone, children }: { tone: "good" | "look"; children: Reac
 /** The red star of a question that has to be answered. */
 export const MUST = "after:ml-0.5 after:font-semibold after:text-red-600 after:content-['*']";
 
+/**
+ * Whatever is typed counts, and is shown, in capitals. What stands in the box itself stays as it was typed: changing that under
+ * someone's fingers moves the cursor, and makes some phone keyboards repeat letters.
+ */
+function useCapitals(value: string, onChange?: (value: string) => void) {
+  const [typed, setTyped] = useState(value);
+  return {
+    value: typed.toUpperCase() === value ? typed : value, autoCapitalize: "characters",
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { setTyped(event.target.value); onChange?.(event.target.value.toUpperCase()); },
+  };
+}
+const CAPITALS = "uppercase placeholder:normal-case";
+
 /** One question. `filled`: Relive looked it up, so there is nothing to type. `must`: it has to be answered. */
 export function Field({ label, hint, problem, value, onChange, filled, must, ...input }: {
   label: string; hint?: string; problem?: string; value: string; onChange?: (value: string) => void; filled?: boolean; must?: boolean;
 } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
   const id = useId();
+  const capitals = useCapitals(value, onChange);
   return (
     <div>
       <label htmlFor={id} className={`text-sm font-medium ${must ? MUST : ""}`}>{label}</label>
       <input
-        id={id} aria-required={must} value={value} onChange={(event) => onChange?.(event.target.value)} readOnly={filled} aria-invalid={problem ? true : undefined} aria-describedby={`${id}-note`}
-        {...input} className={`${ui.input} mt-1.5 ${filled ? "!bg-[#eef3f0] text-[#3d5247]" : ""} ${input.className ?? ""}`}
+        id={id} aria-required={must} {...capitals} readOnly={filled} aria-invalid={problem ? true : undefined} aria-describedby={`${id}-note`}
+        {...input} className={`${ui.input} ${CAPITALS} mt-1.5 ${filled ? "!bg-[#eef3f0] text-[#3d5247]" : ""} ${input.className ?? ""}`}
       />
       <div id={`${id}-note`}>{problem ? <Problem>{problem}</Problem> : hint && <p className={`mt-1.5 text-xs ${ui.muted}`}>{hint}</p>}</div>
     </div>
@@ -92,10 +106,11 @@ export function PickOrType({ options, value, onChange, ...field }: { label: stri
 
 export function TextField({ label, problem, value, onChange, hint, must }: { must?: boolean; label: string; problem?: string; value: string; onChange: (value: string) => void; hint?: string }) {
   const id = useId();
+  const capitals = useCapitals(value, onChange);
   return (
     <div>
       <label htmlFor={id} className={`text-sm font-medium ${must ? MUST : ""}`}>{label}</label>
-      <textarea id={id} aria-required={must} value={value} rows={2} maxLength={200} onChange={(event) => onChange(event.target.value)} aria-invalid={problem ? true : undefined} aria-describedby={`${id}-note`} className={`${ui.input} mt-1.5 h-auto py-2.5`} />
+      <textarea id={id} aria-required={must} {...capitals} rows={2} maxLength={200} aria-invalid={problem ? true : undefined} aria-describedby={`${id}-note`} className={`${ui.input} ${CAPITALS} mt-1.5 h-auto py-2.5`} />
       <div id={`${id}-note`}>{problem ? <Problem>{problem}</Problem> : hint && <p className={`mt-1.5 text-xs ${ui.muted}`}>{hint}</p>}</div>
     </div>
   );

@@ -517,8 +517,8 @@ function Kyc(body: Body) {
       />
       {(["aadhaarFront", "aadhaarBack"] as const).map((kind) => photoField(kind, body))}
       <Field
-        must label="PAN number" value={form.pan} onChange={(value) => set({ pan: value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) })} problem={problems.pan ?? (panSoFar(form.pan) ? undefined : PAN_LOOKS)} autoCapitalize="characters" autoComplete="off" spellCheck={false}
-        placeholder="ABCDE1234F" className="uppercase tracking-wider placeholder:tracking-normal" hint="5 letters, 4 digits, 1 letter."
+        must label="PAN number" value={form.pan} onChange={(value) => set({ pan: value.replace(/[^A-Z0-9]/g, "").slice(0, 10) })} problem={problems.pan ?? (panSoFar(form.pan) ? undefined : PAN_LOOKS)} autoComplete="off" spellCheck={false}
+        placeholder="ABCDE1234F" className="tracking-wider placeholder:tracking-normal" hint="5 letters, 4 digits, 1 letter."
       />
       {PAN_CODE.test(form.pan) && !problems.pan && (odd ? <Note tone="look">{odd}. Check the PAN and your name.</Note> : <Note tone="good">This PAN is written correctly{form.name ? " and fits your name" : ""}. Relive compares your name with the photo of the card.</Note>)}
       {PAN_CODE.test(form.pan) && form.panUsed && <Note tone="look">This PAN is already used by another partner. You can carry on, but Relive will check it before approving.</Note>}
@@ -570,7 +570,7 @@ function BankDetails(body: Body) {
   return (
     <>
       <p className={`text-sm ${ui.muted}`}>Your commission is paid here, so copy the numbers from your passbook, not from memory.</p>
-      <Field must label="IFSC code" value={form.ifsc} onChange={(value) => void chooseIfsc(value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 11))} problem={form.ifscLookup === "MISSING" ? "There is no such IFSC. Check it against the passbook" : problems.ifsc} autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="ABCD0123456" className="uppercase tracking-wider placeholder:tracking-normal" hint={form.ifscLookup === "OFFLINE" ? "This IFSC can't be looked up now. Fill in the rest by hand." : "Fills in the bank and branch. Don't know it? Choose your bank and branch below."} />
+      <Field must label="IFSC code" value={form.ifsc} onChange={(value) => void chooseIfsc(value.replace(/[^A-Z0-9]/g, "").slice(0, 11))} problem={form.ifscLookup === "MISSING" ? "There is no such IFSC. Check it against the passbook" : problems.ifsc} autoComplete="off" spellCheck={false} placeholder="ABCD0123456" className="tracking-wider placeholder:tracking-normal" hint={form.ifscLookup === "OFFLINE" ? "This IFSC can't be looked up now. Fill in the rest by hand." : "Fills in the bank and branch. Don't know it? Choose your bank and branch below."} />
       {IFSC_CODE.test(form.ifsc) && !form.ifscLookup && <Finding>Looking up the IFSC…</Finding>}
       <SelectField must label="Bank type" value={form.bankType} options={Object.keys(BANKS)} locked={found && knownBank(form.bank).bankType !== ""} onChange={(bankType) => set({ bankType, ...(!found && { bank: "" }) })} problem={problems.bankType} />
       {found ? <Field must label="Bank name" value={form.bank} filled /> : <PickOrType key={form.bankType} must label="Bank name" value={form.bank} options={BANKS[form.bankType] ?? Object.values(BANKS).flat()} onChange={chooseBank} problem={problems.bank} />}

@@ -224,13 +224,13 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
 
   const addOne = async (form: HTMLFormElement) => {
     const values = new FormData(form);
+    const name = String(values.get("name")).trim().toUpperCase(); // like a name from the onboarding form
     setBusy(true);
     setError("");
     try {
       const { data } = await api.post<{ id: string }>(base, {
-        name: values.get("name"), mobile: values.get("mobile"), ...place, publicPhone: values.get("publicPhone") || undefined,
+        name, mobile: values.get("mobile"), ...place, publicPhone: values.get("publicPhone") || undefined,
       });
-      const name = String(values.get("name")).trim();
       toast.success(refersCustomers(kind) ? `${name} is ready. Here's their QR code.` : `${name} is ready. They can sign in at ${signInAddress()}`);
       onAdded(data.id);
     } catch (requestError) {
@@ -331,7 +331,7 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
             <label htmlFor="agent-name" className="text-sm font-medium">{kind === "MERCHANT" ? "Shop name" : kind === "AGENT" ? "Name" : "Name or business name"}</label>
             <input
               id="agent-name" name="name" required minLength={2} maxLength={80} autoComplete="off" autoFocus
-              placeholder={NAME_HINT[kind]} className={`${ui.input} mt-1.5`}
+              placeholder={NAME_HINT[kind]} className={`${ui.input} mt-1.5 uppercase placeholder:normal-case`}
             />
           </div>
           <div>

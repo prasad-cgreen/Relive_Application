@@ -182,7 +182,7 @@ export const directories = express.Router();
 directories.use(perIp(10 * 60_000, 600));
 const kept = (res: Response) => res.setHeader("Cache-Control", "public, max-age=86400");
 const stateIn = z.enum(Object.keys(STATES) as [string, ...string[]], "Unknown state");
-directories.get("/pin/:pin", async (req, res) => { const pin = z.string().regex(PIN_CODE, "Enter the 6-digit PIN code").parse(req.params.pin); kept(res).json(await findPin(pin)); });
+directories.get("/pincode/:pin", async (req, res) => { const pin = z.string().regex(PIN_CODE, "Enter the 6-digit PIN code").parse(req.params.pin); kept(res).json(await findPin(pin)); });
 directories.get("/districts", async (req, res) => { const { state } = z.object({ state: stateIn }).parse(req.query); kept(res).json({ districts: await districtsOf(state) }); });
 directories.get("/places", async (req, res) => {
   const { state, district } = z.object({ state: stateIn, district: z.string().max(80) }).parse(req.query);

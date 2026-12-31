@@ -1,13 +1,13 @@
 // The form's auto-fill: PIN codes, places, IFSC codes and bank branches, from our own copies of the public lists
 // (backend/data, made by scripts/build-directories.mjs), so it doesn't depend on other people's websites. Read on first use.
-import { knownBank, nameKey, readable, stateName, STATES, type Lookup } from "@relive/shared";
+import { knownBank, nameKey, stateName, STATES, type Lookup } from "@relive/shared";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 
-// Like prompts/: from the working directory, which is backend/.
-const read = async (name: string) => (await promisify(gunzip)(await readFile(resolve(process.cwd(), "data", name)))).toString("utf8").split("\n");
+// Like prompts/: from the working directory, which is backend/. In capitals, like everything in the form.
+const read = async (name: string) => (await promisify(gunzip)(await readFile(resolve(process.cwd(), "data", name)))).toString("utf8").toUpperCase().split("\n");
 function once<T>(load: () => Promise<T>) {
   let loading: Promise<T> | undefined;
   return () => (loading ??= load().catch((error: unknown) => { loading = undefined; throw error; }));
@@ -68,7 +68,7 @@ async function ask(ifsc: string): Promise<Branch | null> {
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`IFSC lookup: ${response.status}`);
   const one = await response.json() as Partial<Record<"BANK" | "BRANCH" | "STATE" | "CITY", string>>;
-  return { ifsc, ...knownBank(one.BANK ?? ""), branch: readable(one.BRANCH ?? ""), state: stateName(one.STATE ?? ""), city: readable(one.CITY ?? "") };
+  return { ifsc, ...knownBank(one.BANK ?? ""), branch: (one.BRANCH ?? "").toUpperCase(), state: stateName(one.STATE ?? ""), city: (one.CITY ?? "").toUpperCase() };
 }
 /** MISSING: there is no such IFSC. OFFLINE: it isn't in our list, and the website didn't answer. */
 export async function findIfsc(ifsc: string): Promise<{ lookup: Exclude<Lookup, null>; branch: Branch | null }> {

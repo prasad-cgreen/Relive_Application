@@ -24,7 +24,8 @@ export const PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 
 export const ONBOARDING_CONSENT_VERSION = "partner-onboarding-v1";
 
-const text = (most: number) => z.string().trim().max(most, `Use at most ${most} characters`);
+/** Always in capitals, however it was typed, so that the same name is never written in two ways. */
+const text = (most: number) => z.string().trim().toUpperCase().max(most, `Use at most ${most} characters`);
 const typed = (pattern: RegExp) => z.string().regex(pattern, "Check what you typed");
 /** Saved as it is typed, so anything can still be unfinished here. Only the last 4 digits of an Aadhaar number are ever sent. */
 export const onboardingDetailsSchema = z.object({

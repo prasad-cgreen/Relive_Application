@@ -39,8 +39,11 @@ export async function findOnboarding(where: Prisma.PartnerOnboardingWhereInput):
 
 // ─── What they filled in ─────────────────────────────────────────────────────
 
-const read = (row: { id: string; details: Uint8Array | null }): OnboardingDetails =>
-  ({ ...BLANK_DETAILS, ...(row.details && JSON.parse(openBytes(row.details, `${row.id}:details`).toString("utf8")) as Partial<OnboardingDetails>) });
+/** In capitals, also what was saved before the form did that by itself. */
+const read = (row: { id: string; details: Uint8Array | null }): OnboardingDetails => ({
+  ...BLANK_DETAILS,
+  ...(row.details && JSON.parse(openBytes(row.details, `${row.id}:details`).toString("utf8"), (_, value: unknown) => (typeof value === "string" ? value.toUpperCase() : value)) as Partial<OnboardingDetails>),
+});
 const photosOf = (row: Row) => Object.fromEntries(row.photos.map(({ kind, bytes, createdAt }) => [kind, { bytes, at: createdAt.toISOString() }])) as OnboardingView["photos"];
 /** How someone is called: their firm or their name, or their number while neither is known. */
 const titleOf = (row: Row, details = read(row)) => calledAs(row.kind, details) || `New ${LEVEL_NAME[row.kind]}, number ending ${row.mobileLast4}`;

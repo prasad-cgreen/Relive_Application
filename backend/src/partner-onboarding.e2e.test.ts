@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { OnboardingReview, OnboardingRow, OnboardingView } from "@relive/shared";
 import { app } from "./app.js";
 import { audit, production } from "./database/clients.js";
-import { hashMobile } from "./lib/crypto.js";
+import { hashMobile, sealBytes } from "./lib/crypto.js";
 import { STAFF_LOGIN } from "./testing/cgreen-staff.js";
 
 // CGreen's staff table, where Super Admins come from, is a stand-in here.
@@ -189,7 +189,7 @@ describe("The form on the new partner's phone", { timeout: 20_000 }, () => {
     expect(sent.body).toMatchObject({ transactionId: expect.any(String), mobileLast4: mobile.slice(-4), devOtp: "123456" });
     await stranger.get(FORM).expect(401);
     expect((await stranger.post("/api/v1/merchant/auth/verify-otp").send({ transactionId: sent.body.transactionId, otp: "123456" }).expect(200)).body).toEqual({ onboarding: true });
-    expect((await stranger.get(FORM).expect(200)).body).toMatchObject({ mobileConfirmed: true, details: { name: "Ramesh Sharma" } });
+    expect((await stranger.get(FORM).expect(200)).body).toMatchObject({ mobileConfirmed: true, details: { name: "RAMESH SHARMA" } });
     // It is no dashboard sign-in.
     expect((await stranger.get("/api/v1/merchant/session").expect(200)).body).toEqual({ authenticated: false });
     await stranger.get("/api/v1/merchant/performance").expect(401);
@@ -236,6 +236,19 @@ describe("The form on the new partner's phone", { timeout: 20_000 }, () => {
     expect((await phone.delete(`${FORM}/photos/shop`).expect(200)).body.photos).toEqual({});
   });
 
+  it("keeps everything in capitals, however it was typed, and also what was saved in small letters before", async () => {
+    const { mobile, id } = await newCsp();
+    const phone = visitor();
+    await login(phone, mobile);
+    const typed = { placementNote: "csp under Patil", name: " Ramesh sharma ", firm: "Shree ganesh", email: "Ramesh@Example.com", city: "Thane", address: "Room 4, Sai plaza", otherDoc: "Voter id", bank: "Hdfc bank" };
+    const capitals = { placementNote: "CSP UNDER PATIL", name: "RAMESH SHARMA", firm: "SHREE GANESH", email: "RAMESH@EXAMPLE.COM", city: "THANE", address: "ROOM 4, SAI PLAZA", otherDoc: "VOTER ID", bank: "HDFC BANK" };
+    await phone.put(FORM).send(typed).expect(200);
+    expect((await phone.get(FORM).expect(200)).body.details).toMatchObject(capitals);
+    const place = { lat: 19.2, lng: 72.97, accuracy: 12, at: "2026-12-30T10:00:00.000Z" };
+    await production.partnerOnboarding.update({ where: { id }, data: { details: sealBytes(Buffer.from(JSON.stringify({ name: "Ramesh Sharma", state: "Maharashtra", placement: "RIGHT", place })), `${id}:details`) } });
+    expect((await phone.get(FORM).expect(200)).body.details).toMatchObject({ name: "RAMESH SHARMA", state: "MAHARASHTRA", placement: "RIGHT", place });
+  });
+
   it("saves two things at the same moment without losing one", async () => {
     const { mobile } = await newCsp();
     const phone = visitor();
@@ -243,7 +256,7 @@ describe("The form on the new partner's phone", { timeout: 20_000 }, () => {
     const done = await Promise.all([phone.put(FORM).send({ name: "Ramesh Sharma" }), phone.put(FORM).send({ firm: "Sharma Stores" }), phone.put(`${FORM}/photos/shop`).set("Content-Type", "image/jpeg").send(jpeg())]);
     expect(done.map(({ status }) => status)).toEqual([200, 200, 200]);
     const { body } = await phone.get(FORM);
-    expect(body).toMatchObject({ details: { name: "Ramesh Sharma", firm: "Sharma Stores" }, photos: { shop: { bytes: 5004 } } });
+    expect(body).toMatchObject({ details: { name: "RAMESH SHARMA", firm: "SHARMA STORES" }, photos: { shop: { bytes: 5004 } } });
   });
 
   it("the number can be corrected until it is confirmed, and the old one no longer opens it", async () => {
@@ -293,7 +306,7 @@ describe("Submitting and the OTP", { timeout: 20_000 }, () => {
     const phone = visitor();
     await login(phone, mobile);
     await fill(phone);
-    expect((await submit(phone).expect(200)).body).toMatchObject({ status: "OTP_PENDING", details: { firm: "Shree Ganesh Mobile" } });
+    expect((await submit(phone).expect(200)).body).toMatchObject({ status: "OTP_PENDING", details: { firm: "SHREE GANESH MOBILE" } });
     expect(await row(id)).toMatchObject({ consentVersion: "partner-onboarding-v1", consentAt: expect.any(Date), submittedAt: expect.any(Date) });
     // Closed now: nothing changes behind the Super Admin's back.
     expect((await phone.put(FORM).send({ account: "999999999" }).expect(409)).body.error.code).toBe("ONBOARDING_CLOSED");
@@ -349,9 +362,9 @@ describe("Submitting and the OTP", { timeout: 20_000 }, () => {
     expect((await distributor.get(form).expect(200)).body.details.account).not.toBe("");
     await distributor.get(`${form}/photos/panFront`).expect(403);
     const sent = (await submit(distributor, form).expect(200)).body as OnboardingView;
-    expect(sent).toMatchObject({ status: "OTP_PENDING", filledBy: "Patil Traders", photos: {}, details: { firm: "Shree Ganesh Mobile", account: "", pan: "", address: "" } });
+    expect(sent).toMatchObject({ status: "OTP_PENDING", filledBy: "Patil Traders", photos: {}, details: { firm: "SHREE GANESH MOBILE", account: "", pan: "", address: "" } });
     expect((await confirm(distributor, form)).status).toBe("WAITING");
-    expect((await review(id)).history.map(({ by, what }) => `${by}: ${what}`)).toEqual(expect.arrayContaining(["Patil Traders: Added, filling it in with them", "Patil Traders: Filled in for them, and submitted", "Shree Ganesh Mobile: OTP confirmed"]));
+    expect((await review(id)).history.map(({ by, what }) => `${by}: ${what}`)).toEqual(expect.arrayContaining(["Patil Traders: Added, filling it in with them", "Patil Traders: Filled in for them, and submitted", "SHREE GANESH MOBILE: OTP confirmed"]));
   });
 });
 
@@ -365,13 +378,13 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
     await staff.get(`${ADMIN}/${id}/form/photos/panFront`).expect(200).expect("Content-Type", /image\/jpeg/);
     expect(await audit.auditLog.count({ where: { eventType: "ONBOARDING_PHOTO_VIEWED", metadata: { path: ["onboardingId"], equals: id } } })).toBe(1);
     const { agentId } = (await staff.post(`${ADMIN}/${id}/approve`).send({ version }).expect(200)).body;
-    expect(await production.agent.findUniqueOrThrow({ where: { id: agentId }, include: { qrCodes: true } })).toMatchObject({ name: "Shree Ganesh Mobile", kind: "MERCHANT", parentId: ids.d, active: true, qrCodes: [{ isDefault: true }] });
+    expect(await production.agent.findUniqueOrThrow({ where: { id: agentId }, include: { qrCodes: true } })).toMatchObject({ name: "SHREE GANESH MOBILE", kind: "MERCHANT", parentId: ids.d, active: true, qrCodes: [{ isDefault: true }] });
     await staff.post(`${ADMIN}/${id}/approve`).send({ version: version + 2 }).expect(409);
     await client.get(FORM).expect(401);
-    expect((await signIn(mobile)).body).toMatchObject({ kind: "MERCHANT", name: "Shree Ganesh Mobile" });
+    expect((await signIn(mobile)).body).toMatchObject({ kind: "MERCHANT", name: "SHREE GANESH MOBILE" });
     expect((await rows(staff, ADMIN)).map((one) => one.id)).not.toContain(id);
     const listed = async (one: Client, path: string) => (await one.get(path).expect(200)).body.agents.find((agent: { id: string }) => agent.id === agentId);
-    expect(await listed(staff, "/api/v1/admin/agents")).toMatchObject({ person: "Ramesh Suresh Sharma", city: "Thane", onboardingId: id });
+    expect(await listed(staff, "/api/v1/admin/agents")).toMatchObject({ person: "RAMESH SURESH SHARMA", city: "THANE", onboardingId: id });
     expect(await listed(distributor, "/api/v1/merchant/network")).not.toHaveProperty("onboardingId");
     // Their documents stay: deleting them as a partner archives them instead, and they can be onboarded again.
     await staff.delete(`/api/v1/admin/agents/${agentId}`).expect(204);
@@ -394,12 +407,12 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
   it("a wrong level or person above has to be settled first, and the level can change", async () => {
     const { id } = await waiting({ placement: "WRONG", placementNote: "I am a distributor under Mehta" });
     const { version, checks } = await review(id);
-    expect(checks.find(({ title }) => title.startsWith("Level"))).toMatchObject({ ok: false, text: expect.stringContaining("I am a distributor under Mehta") });
+    expect(checks.find(({ title }) => title.startsWith("Level"))).toMatchObject({ ok: false, text: expect.stringContaining("I AM A DISTRIBUTOR UNDER MEHTA") });
     expect((await staff.post(`${ADMIN}/${id}/approve`).send({ version }).expect(422)).body.error.code).toBe("PLACE_OPEN");
     await staff.put(`${ADMIN}/${id}/placement`).send({ version, kind: "DISTRIBUTOR", parentId: ids.d }).expect(422);
     await staff.put(`${ADMIN}/${id}/placement`).send({ version, kind: "DISTRIBUTOR", parentId: null }).expect(422);
     const moved = (await staff.put(`${ADMIN}/${id}/placement`).send({ version, kind: "DISTRIBUTOR", parentId: ids.sd }).expect(200)).body as OnboardingReview;
-    expect(moved).toMatchObject({ kind: "DISTRIBUTOR", details: { placement: "RIGHT", placementNote: "", firm: "Shree Ganesh Mobile" }, above: [{ name: "Mehta Enterprises" }] });
+    expect(moved).toMatchObject({ kind: "DISTRIBUTOR", details: { placement: "RIGHT", placementNote: "", firm: "SHREE GANESH MOBILE" }, above: [{ name: "Mehta Enterprises" }] });
     expect(moved.history[0]).toMatchObject({ by: "Super Admin", what: "Level changed from CSP to distributor, under Mehta Enterprises" });
     const { agentId } = (await staff.post(`${ADMIN}/${id}/approve`).send({ version: moved.version }).expect(200)).body;
     expect(await production.agent.findUniqueOrThrow({ where: { id: agentId }, include: { qrCodes: true } })).toMatchObject({ kind: "DISTRIBUTOR", parentId: ids.sd, qrCodes: [] });
@@ -413,10 +426,10 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
     expect(checks.filter(({ ok }) => !ok)).toEqual([]);
     expect(checks.map(({ title }) => title)).toContain("Work location");
     const { agentId } = (await staff.post(`${ADMIN}/${id}/approve`).send({ version }).expect(200)).body;
-    expect(await production.agent.findUniqueOrThrow({ where: { id: agentId }, include: { qrCodes: true } })).toMatchObject({ name: "Ramesh Suresh Sharma", kind: "AGENT", parentId: null, active: true, qrCodes: [{ isDefault: true }] });
+    expect(await production.agent.findUniqueOrThrow({ where: { id: agentId }, include: { qrCodes: true } })).toMatchObject({ name: "RAMESH SURESH SHARMA", kind: "AGENT", parentId: null, active: true, qrCodes: [{ isDefault: true }] });
     await client.get(FORM).expect(401);
     const agent = await signIn(mobile);
-    expect(agent.body).toMatchObject({ kind: "AGENT", name: "Ramesh Suresh Sharma" });
+    expect(agent.body).toMatchObject({ kind: "AGENT", name: "RAMESH SURESH SHARMA" });
     const { qrCodes } = (await agent.client.get("/api/v1/merchant/performance").expect(200)).body;
     expect((await agent.client.get(`/api/v1/merchant/pamphlets/${qrCodes[0].id}/qr`).expect(200)).body).toMatchObject({ mobile, contact: null });
     await agent.client.get("/api/v1/merchant/report?file=excel").expect(200);
@@ -438,12 +451,12 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
     await client.put(FORM).send({ firm: "Sharma Stores" }).expect(200);
     await submit(client).expect(200);
     const partner = async (agentId: string) => production.agent.findUniqueOrThrow({ where: { id: agentId } });
-    expect(await partner((await approve(id)).agentId)).toMatchObject({ kind: "MERCHANT", parentId: ids.d, name: "Sharma Stores" });
+    expect(await partner((await approve(id)).agentId)).toMatchObject({ kind: "MERCHANT", parentId: ids.d, name: "SHARMA STORES" });
 
     const shop = await waiting({ firm: "Kept For Later" });
     await place(shop.id, "AGENT", ids.d, 422);
     expect(await place(shop.id, "AGENT", null)).toMatchObject({ kind: "AGENT", above: [] });
-    expect(await partner((await approve(shop.id)).agentId)).toMatchObject({ kind: "AGENT", parentId: null, name: "Ramesh Suresh Sharma" });
+    expect(await partner((await approve(shop.id)).agentId)).toMatchObject({ kind: "AGENT", parentId: null, name: "RAMESH SURESH SHARMA" });
   });
 
   it("sends back with a reason; the partner fixes it without a new OTP, someone else with one", async () => {
@@ -475,7 +488,7 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
     const { checks } = await review(id);
     const wrong = Object.fromEntries(checks.filter(({ ok }) => !ok).map(({ title, text }) => [title, text]));
     expect(Object.keys(wrong).sort()).toEqual(["Bank account", "Name", "PAN", "PIN code", "Shop location"]);
-    expect(wrong.PAN).toBe("Already used by First Shop");
+    expect(wrong.PAN).toBe("Already used by FIRST SHOP");
     expect((await rows(staff, ADMIN)).find((one) => one.id === id)).toMatchObject({ status: "WAITING", toLookAt: 5 });
     expect((await rows(distributor)).find((one) => one.id === id)).toMatchObject({ toLookAt: 0 });
   });
@@ -492,16 +505,16 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
 describe("The auto-fill", { timeout: 20_000 }, () => { // the first look-up reads the whole list
   const get = async (path: string, status = 200) => (await request(server).get(`/api/v1/public/directories/${path}`).expect(status)).body;
   it("PIN code to place, and place to PIN code", async () => {
-    expect(await get("pin/410209")).toMatchObject({ lookup: "FOUND", state: "Maharashtra", district: "Raigad", places: [{ name: "Kamothe" }] });
-    expect(await get("pin/400109")).toMatchObject({ lookup: "MISSING", state: "Maharashtra", places: [] });
-    await get("pin/000000", 400);
-    expect((await get("districts?state=Goa")).districts).toEqual(["North Goa", "South Goa"]);
-    expect((await get("places?state=Maharashtra&district=Pune")).places).toEqual(expect.arrayContaining([{ name: "Dhayari", taluka: "Haveli", pin: "411041" }]));
+    expect(await get("pincode/410209")).toMatchObject({ lookup: "FOUND", state: "MAHARASHTRA", district: "RAIGAD", places: [{ name: "KAMOTHE" }] });
+    expect(await get("pincode/400109")).toMatchObject({ lookup: "MISSING", state: "MAHARASHTRA", places: [] });
+    await get("pincode/000000", 400);
+    expect((await get("districts?state=GOA")).districts).toEqual(["NORTH GOA", "SOUTH GOA"]);
+    expect((await get("places?state=MAHARASHTRA&district=PUNE")).places).toEqual(expect.arrayContaining([{ name: "DHAYARI", taluka: "HAVELI", pin: "411041" }]));
   });
   it("IFSC to branch, and branch to IFSC", async () => {
-    expect(await get("ifsc/HDFC0000146")).toMatchObject({ lookup: "FOUND", branch: { bank: "HDFC Bank", bankType: "Private Sector Bank", branch: "Mumbai - Thane West", state: "Maharashtra" } });
+    expect(await get("ifsc/HDFC0000146")).toMatchObject({ lookup: "FOUND", branch: { bank: "HDFC BANK", bankType: "PRIVATE SECTOR BANK", branch: "MUMBAI - THANE WEST", state: "MAHARASHTRA" } });
     expect(await get("ifsc/HDFC0777777")).toEqual({ lookup: "MISSING", branch: null });
-    const { total, list } = await get("branches?bank=State+Bank+of+India&state=Maharashtra&q=panvel");
+    const { total, list } = await get("branches?bank=STATE+BANK+OF+INDIA&state=MAHARASHTRA&q=panvel");
     expect(total).toBeGreaterThan(1);
     expect(list).toEqual(expect.arrayContaining([expect.objectContaining({ ifsc: "SBIN0000448" })]));
   });

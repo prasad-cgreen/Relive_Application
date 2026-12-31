@@ -44,7 +44,8 @@ export function emailPartner(what: PartnerEmail["what"], onboardingId: string, r
     const row = await findOnboarding({ id: onboardingId });
     const { details, sentBack } = await viewOf(row, { as: "STAFF", name: "" });
     await mailer.sendMail({
-      from: `Relive partners <${sender}>`, to: details.email, replyTo: SUPPORT_EMAIL,
+      from: `Relive partners <${sender}>`, replyTo: SUPPORT_EMAIL,
+      to: details.email.toLowerCase(), // kept in capitals, like the whole form
       ...partnerEmail({
         what, name: details.name, level: aLevel(row.kind), bringsCustomers: refersCustomers(row.kind), mobileLast4: row.mobileLast4,
         ...(sentBack && { step: ONBOARDING_STEPS[sentBack.step], reason: sentBack.reason }),

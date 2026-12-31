@@ -32,6 +32,7 @@ Relive hires them, so only the Super Admin adds them, and nobody is asked who th
 
 - **Who is under whom** isn't typed. The new partner sees "You will be a CSP under Joshi Agencies" and says yes or no. If they say no, the Super Admin has to settle it (**Change level**, **Change who they work under**) before approving.
 - **A wrong mobile number** can be corrected until it is confirmed. The Super Admin sees that it was changed.
+- **Everything is in capitals**, however it is typed, and so are the names in the lists. The same name is then never written in two ways. Emails go to the address in small letters, which is the same mailbox.
 - **PIN code, place, IFSC and branch fill each other in**, both ways, and the account number is typed twice.
 - **The Super Admin's page lists what doesn't fit:** the PAN's letters against the name, a PAN or bank account that someone else has too, a location more than 10 km from the PIN code, a PIN code or IFSC that isn't in our lists. These are only shown, never refused.
 - **Five things have to be ticked** next to the photos before Approve works.

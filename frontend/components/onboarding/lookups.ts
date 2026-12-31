@@ -19,7 +19,7 @@ function get<T>(path: string, params?: Record<string, string>): Promise<T> {
   return asked;
 }
 
-export const findPin = (pin: string) => get<PinAnswer>(`pin/${pin}`);
+export const findPin = (pin: string) => get<PinAnswer>(`pincode/${pin}`);
 export const districtsOf = async (state: string) => (await get<{ districts: string[] }>("districts", { state })).districts;
 export const placesOf = async (state: string, district: string) => (await get<{ places: Place[] }>("places", { state, district })).places;
 export async function findIfsc(ifsc: string) {
