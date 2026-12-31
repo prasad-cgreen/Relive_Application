@@ -167,12 +167,31 @@ Later, partners are meant to come from the company's own user table instead of a
 
 ## Release
 
-No new environment variables, except for onboarding: see [its release steps](partner-onboarding.md#release). The Super Admin's sign-in needs a right on CGreen's database first: see [above](#before-the-live-site-can-use-it).
+Decided 31 December 2026: **first the new code on the database the live site has now, then a move to the new database.** The Super Admin's sign-in needs a right on CGreen's database first: see [above](#before-the-live-site-can-use-it).
 
-1. Run the migrations on the live database **before** deploying: `npm run db:migrate`. They only add to the database, and the code already running keeps working with it. The two for the levels and the commission figures ran on 26 December 2026; the one for help tickets (`20261228120000_partner_tickets`) is separate.
-2. Deploy the API and the website together. Every existing merchant becomes a CSP directly under the Super Admin.
-3. Upload the onboarding sheet, or add the super distributors and then the distributors by hand. The existing CSPs can be in the sheet too (same mobile number, with "Works Under"), or use "Change who they work under".
-4. Before the next `sync-relivedb`, add the same columns and tables to `relivedb` (MySQL). Until then the script stops without changing anything:
+### First: the new code
+
+Build both again and deploy the API and the website together. Every existing merchant becomes a CSP directly under the Super Admin.
+
+No migrations and no new environment variables. The live database (Neon branch `production`) stays as it is. It has everything the levels and the commission figures need since 26 December 2026.
+
+Two things don't work until the move, because their tables aren't there: help tickets (the **Help** and **Tickets** windows say "Something went wrong"; partners can still email), and onboarding, which stays off without `KYC_ENCRYPTION_KEY`. **Don't set that key before the move.** Everything else was tried on a database in the same state on 31 December 2026.
+
+### Then: the move to the new database
+
+The new database is the Neon branch `partner-hierarchy`, a copy of `production` from 31 December 2026. In this order, at a quiet time:
+
+1. Stop the live API, so nobody signs up halfway. What is saved in the old database after step 2 isn't in the new one.
+2. Reset the branch `partner-hierarchy` from `production`, so that everyone who signed up since the copy is in it. This also removes what was tried out on the branch.
+3. Run the migrations on that branch (`npm run db:migrate` with its addresses): `20261228120000_partner_tickets` and `20261230120000_partner_onboarding`.
+4. Compare the number of customers and partners in both.
+5. In the live server's `backend/.env`, put the branch's addresses in `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUDIT_DATABASE_URL` and `AUDIT_DATABASE_URL_UNPOOLED`, and set `KYC_ENCRYPTION_KEY` (see [onboarding's release steps](partner-onboarding.md#release)). Start the API.
+6. In Neon, make the branch the default one and protect it. Keep the old one for a while, and don't write to it.
+
+### After the first deploy
+
+1. Upload the onboarding sheet, or add the super distributors and then the distributors by hand. The existing CSPs can be in the sheet too (same mobile number, with "Works Under"), or use "Change who they work under".
+2. Before the next `sync-relivedb`, add the same columns and tables to `relivedb` (MySQL). Until then the script stops without changing anything:
 
 ```sql
 ALTER TABLE agents

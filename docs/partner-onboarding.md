@@ -87,12 +87,14 @@ To renew the lists, now and then: `npm run build -w shared && node backend/scrip
 
 ## Release
 
-1. Run the migrations before deploying: `npm run db:migrate` (`docker compose run --rm migrate`). `20261230120000_partner_onboarding` only adds five tables. It ran on the Neon branch `partner-hierarchy` on 31 December 2026, **not on the live database**.
+This comes with the move to the new database, after the new code is live: see [the order](partner-hierarchy.md#release). Until then onboarding stays off: don't set the key on a database without these tables.
+
+1. Run the migrations on the new database first: `npm run db:migrate` (`docker compose run --rm migrate`). `20261230120000_partner_onboarding` only adds five tables. It ran on the Neon branch `partner-hierarchy` on 31 December 2026, **not on the live database**.
 2. Build both images again and deploy the API and the website together. The API's image now needs `backend/data`; the Dockerfile copies it.
 3. Set `KYC_ENCRYPTION_KEY` in `backend/.env` to a long random value (`openssl rand -base64 32`) and restart the API. This switches onboarding on. **Keep a copy somewhere safe and never change it:** without it nobody can open the documents again.
 4. `SMTP_URL` has to be set, or new partners get no email when they are approved or have to fix something.
 5. The server needs to reach `https://ifsc.razorpay.com`. Without it the form still works, as above.
-6. If a proxy or load balancer in front of the API limits the size of uploads, allow at least 4 MB.
+6. If a proxy or load balancer in front of the API limits the size of uploads, allow at least 4 MB. The live site is behind nginx, which allows 1 MB unless it is told otherwise (`client_max_body_size 4m;`).
 
 **To switch it off again,** remove `KYC_ENCRYPTION_KEY` and restart the API: partners are added as before. Those who are approved keep working, and those who aren't are still there when it is switched on again with the same key.
 
@@ -103,6 +105,5 @@ Once these tables are on the live database, `sync-relivedb` stops without changi
 - How long to keep the documents of people who never finish (90 days was suggested).
 - Whether the Aadhaar number has to be covered on the photos.
 - Checking the PAN's name with the tax department.
-- Correcting details or a bank account after the approval.
 - Onboarding the partners who were there before this.
 - A line in the privacy policy about partners' documents.
