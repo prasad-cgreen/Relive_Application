@@ -1,11 +1,14 @@
 // Help tickets: partners ask, the Super Admin answers, and nobody else can read them (docs/partner-hierarchy.md).
 // Writes to DATABASE_URL: staging only (npm test).
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "./app.js";
 import { audit, production } from "./database/clients.js";
 import { hashMobile } from "./lib/crypto.js";
-import { setAdminPassword } from "./middleware/auth.js";
+import { STAFF_LOGIN } from "./testing/cgreen-staff.js";
+
+// CGreen's staff table, where Super Admins come from, is a stand-in here.
+vi.mock("./database/cgreen.js", () => import("./testing/cgreen-staff.js"));
 
 // Numbers used only here.
 const [superMobile, distributorMobile, cspMobile, otherMobile] = ["9123457900", "9123457901", "9123457902", "9123457903"] as const;
@@ -14,7 +17,6 @@ type Client = ReturnType<typeof request.agent>;
 type Ticket = { id: string; number: number; topic: string; status: string; unread: boolean; messages: { fromRelive: boolean; body: string }[]; partner?: { name: string; kind: string; mobile: string; under: string | null } };
 const MINE = "/api/v1/merchant/tickets";
 const ALL = "/api/v1/admin/tickets";
-let original: { id: number; password: string; updatedAt: Date } | null;
 let staff: Client, boss: Client, distributor: Client, csp: Client, other: Client;
 
 async function cleanUp() {
@@ -36,10 +38,8 @@ const forStaff = async (id: string) => (await ticketsOf(staff, ALL)).find((ticke
 
 beforeAll(async () => {
   await cleanUp();
-  original = await production.adminPassword.findUnique({ where: { id: 1 } });
-  await setAdminPassword("test-admin-password");
   staff = request.agent(app);
-  await staff.post("/api/v1/admin/login").send({ password: "test-admin-password" }).expect(204);
+  await staff.post("/api/v1/admin/login").send(STAFF_LOGIN).expect(204);
   const rows = [
     { row: 2, name: "Ticket Super", mobile: superMobile, level: "Super Distributor" },
     { row: 3, name: "Ticket Distributor", mobile: distributorMobile, level: "Distributor", under: superMobile },
@@ -52,8 +52,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await cleanUp();
-  await production.adminPassword.deleteMany();
-  if (original) await production.adminPassword.create({ data: original });
   await Promise.all([production.$disconnect(), audit.$disconnect()]);
 });
 

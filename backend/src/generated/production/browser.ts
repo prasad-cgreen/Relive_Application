@@ -131,3 +131,28 @@ export type PartnerTicketMessage = Prisma.PartnerTicketMessageModel
  * The contact number is the user's verified mobile (users.mobile_encrypted).
  */
 export type SupportRequest = Prisma.SupportRequestModel
+/**
+ * Model PartnerOnboarding
+ * 
+ */
+export type PartnerOnboarding = Prisma.PartnerOnboardingModel
+/**
+ * Model PartnerOnboardingPhoto
+ * 
+ */
+export type PartnerOnboardingPhoto = Prisma.PartnerOnboardingPhotoModel
+/**
+ * Model PartnerOnboardingOtp
+ * 
+ */
+export type PartnerOnboardingOtp = Prisma.PartnerOnboardingOtpModel
+/**
+ * Model PartnerOnboardingSession
+ * 
+ */
+export type PartnerOnboardingSession = Prisma.PartnerOnboardingSessionModel
+/**
+ * Model PartnerOnboardingEvent
+ * 
+ */
+export type PartnerOnboardingEvent = Prisma.PartnerOnboardingEventModel

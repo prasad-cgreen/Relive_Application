@@ -22,6 +22,10 @@ const schema = z.object({
   SESSION_SECRET: z.string().min(24).default("relive-local-session-pepper-change-me"),
   OTP_PEPPER: z.string().min(24).default("relive-local-otp-pepper-change-me-now"),
   DATA_ENCRYPTION_KEY: z.string().min(24).default("relive-local-data-key-change-me-please"),
+  // Encrypts what new partners fill in and the photos of their documents. Its own key, as DATA_ENCRYPTION_KEY may still be the
+  // placeholder on the live server. It is also the switch: without it partner onboarding is off, its tables aren't needed, and
+  // partners are added as before.
+  KYC_ENCRYPTION_KEY: z.string().min(24).optional(),
   OTP_MOCK_CODE: z.string().regex(/^\d{6}$/).default("123456"),
   // Per service: mock (local fakes, OTP = OTP_MOCK_CODE) or indiconnect (real, billed API calls).
   OTP_PROVIDER: z.enum(["mock", "indiconnect", "smartping"]).default("mock"),
@@ -58,9 +62,10 @@ const schema = z.object({
   GEOCODE_URL: z.string().url().default("https://nominatim.openstreetmap.org/reverse"),
   GEOCODE_API_KEY: z.string().min(1).optional(),
   GEOCODE_TIMEOUT_MS: z.coerce.number().int().positive().default(2500), // kept short: saving a referral waits on it
-  // CGreen's MySQL, for the landing page's live collection figures: mysql://user:password@host:port (password URL-encoded).
-  // The login only needs SELECT on the cgreeninternalworkdb.public_collection_* views. Locally that's the SSH tunnel
-  // (`ssh -N cgreen-db` -> 127.0.0.1:33306). Unset = the section is hidden.
+  // CGreen's MySQL, for Super Admin sign-in and the landing page's live collection figures: mysql://user:password@host:port
+  // (password URL-encoded). The login needs SELECT on the cgreeninternalworkdb.public_collection_* views and on seven
+  // columns of appcgreennewdb.users (docs/partner-hierarchy.md). Locally that's the SSH tunnel (`ssh -N cgreen-db` ->
+  // 127.0.0.1:33306). Unset = no Super Admin sign-in, and the landing page's section is hidden.
   CGREEN_DB_URL: z.string().url().optional(),
   // Set by the root `npm run dev` (scripts/dev.mjs): in development, sessions from earlier runs are ignored.
   RELIVE_DEV_RUN_STARTED_AT: z.coerce.number().int().positive().optional(),
@@ -101,6 +106,9 @@ export const env = schema.parse(Object.fromEntries(Object.entries(process.env).f
 
 /** Whether OTP requests must carry a Cloudflare Turnstile token. */
 export const turnstileOn = Boolean(env.TURNSTILE_SECRET_KEY) && (env.NODE_ENV === "production" || env.NEXT_PUBLIC_TURNSTILE_ENABLED !== "false");
+
+/** Whether new partners go through onboarding: with a real key for their documents. */
+export const onboardingOn = Boolean(env.KYC_ENCRYPTION_KEY) && !/change-me|replace-with/.test(env.KYC_ENCRYPTION_KEY!);
 
 export function databaseUrl(database = "neondb", pooled = true) {
   if (database === "relive_audit") {

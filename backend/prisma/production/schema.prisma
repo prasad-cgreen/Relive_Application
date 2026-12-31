@@ -159,6 +159,8 @@ model Agent {
   sessions         PartnerSession[]
   commissions      PartnerCommission[]
   tickets          PartnerTicket[]
+  onboardings      PartnerOnboarding[]     @relation("OnboardedAgent") // their documents; the latest approved one counts
+  newPartners      PartnerOnboarding[]     @relation("OnboardingParent")
 
   @@index([kind, active], map: "agents_kind_active_idx")
   @@index([parentId], map: "agents_parent_idx")
@@ -559,4 +561,110 @@ model SupportRequest {
 
   @@index([status, createdAt])
   @@map("support_requests")
+}
+
+enum OnboardingStatus {
+  DRAFT
+  OTP_PENDING // submitted and saved; only the code from their phone is missing
+  WAITING // for the Super Admin
+  SENT_BACK
+  APPROVED // only now they are a partner (agent_id)
+}
+
+// Someone being onboarded as a partner (services/onboarding.ts, docs/partner-onboarding.md). A partial index in the
+// migration allows one open onboarding for each number.
+model PartnerOnboarding {
+  id                String                     @id @default(uuid()) @db.Uuid
+  kind              PartnerKind
+  parentId          String?                    @map("parent_id") @db.Uuid
+  status            OnboardingStatus           @default(DRAFT)
+  mobileHash        String                     @map("mobile_hash")
+  mobileLast4       String                     @map("mobile_last4")
+  mobileEncrypted   String                     @map("mobile_encrypted") // AES-256-GCM
+  mobileConfirmedAt DateTime?                  @map("mobile_confirmed_at") @db.Timestamptz(3)
+  mobileWasLast4    String?                    @map("mobile_was_last4") // the number they were added with, when it was corrected
+  details           Bytes? // what they filled in, as encrypted JSON (OnboardingDetails in @relive/shared), with KYC_ENCRYPTION_KEY
+  panHash           String?                    @map("pan_hash") // to notice the same PAN or bank account twice
+  accountHash       String?                    @map("account_hash")
+  placedByRelive    Boolean                    @default(false) @map("placed_by_relive") // the Super Admin corrected the level or who they work under
+  filledBy          String?                    @map("filled_by") // who else filled it in for them
+  consentAt         DateTime?                  @map("consent_at") @db.Timestamptz(3)
+  consentVersion    String?                    @map("consent_version")
+  sentBackStep      Int?                       @map("sent_back_step")
+  sentBackReason    String?                    @map("sent_back_reason")
+  otpFailedCount    Int                        @default(0) @map("otp_failed_count")
+  otpBlockedUntil   DateTime?                  @map("otp_blocked_until") @db.Timestamptz(3)
+  submittedAt       DateTime?                  @map("submitted_at") @db.Timestamptz(3)
+  approvedAt        DateTime?                  @map("approved_at") @db.Timestamptz(3)
+  agentId           String?                    @map("agent_id") @db.Uuid
+  version           Int                        @default(0) // counts every change, so nobody approves something they haven't seen
+  createdAt         DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  parent            Agent?                     @relation("OnboardingParent", fields: [parentId], references: [id], onDelete: SetNull)
+  agent             Agent?                     @relation("OnboardedAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  photos            PartnerOnboardingPhoto[]
+  otps              PartnerOnboardingOtp[]
+  sessions          PartnerOnboardingSession[]
+  events            PartnerOnboardingEvent[]
+
+  @@index([status, createdAt], map: "partner_onboardings_status_idx")
+  @@index([parentId], map: "partner_onboardings_parent_idx")
+  @@index([agentId], map: "partner_onboardings_agent_idx")
+  @@index([panHash], map: "partner_onboardings_pan_idx")
+  @@index([accountHash], map: "partner_onboardings_account_idx")
+  @@map("partner_onboardings")
+}
+
+model PartnerOnboardingPhoto {
+  id           String            @id @default(uuid()) @db.Uuid
+  onboardingId String            @map("onboarding_id") @db.Uuid
+  kind         String // PhotoKind in @relive/shared
+  content      Bytes // JPEG, encrypted with KYC_ENCRYPTION_KEY
+  bytes        Int // before encrypting
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  onboarding   PartnerOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+
+  @@unique([onboardingId, kind], map: "partner_onboarding_photos_kind_key")
+  @@map("partner_onboarding_photos")
+}
+
+model PartnerOnboardingOtp {
+  id           String            @id @default(uuid()) @db.Uuid
+  onboardingId String            @map("onboarding_id") @db.Uuid
+  otpHash      String?           @map("otp_hash")
+  providerRef  String?           @map("provider_ref")
+  status       OtpStatus         @default(PENDING)
+  expiresAt    DateTime          @map("expires_at") @db.Timestamptz(3)
+  resendAfter  DateTime          @map("resend_after") @db.Timestamptz(3)
+  verifiedAt   DateTime?         @map("verified_at") @db.Timestamptz(3)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  onboarding   PartnerOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+
+  @@index([onboardingId, createdAt], map: "partner_onboarding_otps_idx")
+  @@map("partner_onboarding_otps")
+}
+
+// The new partner's own form, on the phone they opened it on.
+model PartnerOnboardingSession {
+  id           String            @id @default(uuid()) @db.Uuid
+  onboardingId String            @map("onboarding_id") @db.Uuid
+  tokenHash    String            @unique(map: "partner_onboarding_sessions_token_hash_key") @map("token_hash")
+  expiresAt    DateTime          @map("expires_at") @db.Timestamptz(3)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  onboarding   PartnerOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+
+  @@index([onboardingId], map: "partner_onboarding_sessions_idx")
+  @@map("partner_onboarding_sessions")
+}
+
+model PartnerOnboardingEvent {
+  id           String            @id @default(uuid()) @db.Uuid
+  onboardingId String            @map("onboarding_id") @db.Uuid
+  by           String // as they were called then
+  what         String
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  onboarding   PartnerOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+
+  @@index([onboardingId, createdAt], map: "partner_onboarding_events_idx")
+  @@map("partner_onboarding_events")
 }

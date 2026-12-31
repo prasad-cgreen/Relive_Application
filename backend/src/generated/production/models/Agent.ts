@@ -307,6 +307,8 @@ export type AgentWhereInput = {
   sessions?: Prisma.PartnerSessionListRelationFilter
   commissions?: Prisma.PartnerCommissionListRelationFilter
   tickets?: Prisma.PartnerTicketListRelationFilter
+  onboardings?: Prisma.PartnerOnboardingListRelationFilter
+  newPartners?: Prisma.PartnerOnboardingListRelationFilter
 }
 
 export type AgentOrderByWithRelationInput = {
@@ -336,6 +338,8 @@ export type AgentOrderByWithRelationInput = {
   sessions?: Prisma.PartnerSessionOrderByRelationAggregateInput
   commissions?: Prisma.PartnerCommissionOrderByRelationAggregateInput
   tickets?: Prisma.PartnerTicketOrderByRelationAggregateInput
+  onboardings?: Prisma.PartnerOnboardingOrderByRelationAggregateInput
+  newPartners?: Prisma.PartnerOnboardingOrderByRelationAggregateInput
 }
 
 export type AgentWhereUniqueInput = Prisma.AtLeast<{
@@ -368,6 +372,8 @@ export type AgentWhereUniqueInput = Prisma.AtLeast<{
   sessions?: Prisma.PartnerSessionListRelationFilter
   commissions?: Prisma.PartnerCommissionListRelationFilter
   tickets?: Prisma.PartnerTicketListRelationFilter
+  onboardings?: Prisma.PartnerOnboardingListRelationFilter
+  newPartners?: Prisma.PartnerOnboardingListRelationFilter
 }, "id" | "mobileHash">
 
 export type AgentOrderByWithAggregationInput = {
@@ -439,6 +445,8 @@ export type AgentCreateInput = {
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateInput = {
@@ -466,6 +474,8 @@ export type AgentUncheckedCreateInput = {
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentUpdateInput = {
@@ -493,6 +503,8 @@ export type AgentUpdateInput = {
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateInput = {
@@ -520,6 +532,8 @@ export type AgentUncheckedUpdateInput = {
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentCreateManyInput = {
@@ -880,6 +894,38 @@ export type AgentUpdateOneRequiredWithoutTicketsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.AgentUpdateToOneWithWhereWithoutTicketsInput, Prisma.AgentUpdateWithoutTicketsInput>, Prisma.AgentUncheckedUpdateWithoutTicketsInput>
 }
 
+export type AgentCreateNestedOneWithoutNewPartnersInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutNewPartnersInput, Prisma.AgentUncheckedCreateWithoutNewPartnersInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutNewPartnersInput
+  connect?: Prisma.AgentWhereUniqueInput
+}
+
+export type AgentCreateNestedOneWithoutOnboardingsInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutOnboardingsInput, Prisma.AgentUncheckedCreateWithoutOnboardingsInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutOnboardingsInput
+  connect?: Prisma.AgentWhereUniqueInput
+}
+
+export type AgentUpdateOneWithoutNewPartnersNestedInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutNewPartnersInput, Prisma.AgentUncheckedCreateWithoutNewPartnersInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutNewPartnersInput
+  upsert?: Prisma.AgentUpsertWithoutNewPartnersInput
+  disconnect?: Prisma.AgentWhereInput | boolean
+  delete?: Prisma.AgentWhereInput | boolean
+  connect?: Prisma.AgentWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.AgentUpdateToOneWithWhereWithoutNewPartnersInput, Prisma.AgentUpdateWithoutNewPartnersInput>, Prisma.AgentUncheckedUpdateWithoutNewPartnersInput>
+}
+
+export type AgentUpdateOneWithoutOnboardingsNestedInput = {
+  create?: Prisma.XOR<Prisma.AgentCreateWithoutOnboardingsInput, Prisma.AgentUncheckedCreateWithoutOnboardingsInput>
+  connectOrCreate?: Prisma.AgentCreateOrConnectWithoutOnboardingsInput
+  upsert?: Prisma.AgentUpsertWithoutOnboardingsInput
+  disconnect?: Prisma.AgentWhereInput | boolean
+  delete?: Prisma.AgentWhereInput | boolean
+  connect?: Prisma.AgentWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.AgentUpdateToOneWithWhereWithoutOnboardingsInput, Prisma.AgentUpdateWithoutOnboardingsInput>, Prisma.AgentUncheckedUpdateWithoutOnboardingsInput>
+}
+
 export type AgentCreateWithoutChildrenInput = {
   id?: string
   name: string
@@ -904,6 +950,8 @@ export type AgentCreateWithoutChildrenInput = {
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutChildrenInput = {
@@ -930,6 +978,8 @@ export type AgentUncheckedCreateWithoutChildrenInput = {
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutChildrenInput = {
@@ -961,6 +1011,8 @@ export type AgentCreateWithoutParentInput = {
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutParentInput = {
@@ -987,6 +1039,8 @@ export type AgentUncheckedCreateWithoutParentInput = {
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutParentInput = {
@@ -1023,6 +1077,8 @@ export type AgentCreateWithoutDeactivatedInput = {
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutDeactivatedInput = {
@@ -1049,6 +1105,8 @@ export type AgentUncheckedCreateWithoutDeactivatedInput = {
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutDeactivatedInput = {
@@ -1080,6 +1138,8 @@ export type AgentCreateWithoutDeactivatedByInput = {
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutDeactivatedByInput = {
@@ -1106,6 +1166,8 @@ export type AgentUncheckedCreateWithoutDeactivatedByInput = {
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutDeactivatedByInput = {
@@ -1153,6 +1215,8 @@ export type AgentUpdateWithoutChildrenInput = {
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutChildrenInput = {
@@ -1179,6 +1243,8 @@ export type AgentUncheckedUpdateWithoutChildrenInput = {
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUpsertWithWhereUniqueWithoutParentInput = {
@@ -1253,6 +1319,8 @@ export type AgentUpdateWithoutDeactivatedInput = {
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutDeactivatedInput = {
@@ -1279,6 +1347,8 @@ export type AgentUncheckedUpdateWithoutDeactivatedInput = {
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUpsertWithWhereUniqueWithoutDeactivatedByInput = {
@@ -1321,6 +1391,8 @@ export type AgentCreateWithoutQrCodesInput = {
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutQrCodesInput = {
@@ -1347,6 +1419,8 @@ export type AgentUncheckedCreateWithoutQrCodesInput = {
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutQrCodesInput = {
@@ -1389,6 +1463,8 @@ export type AgentUpdateWithoutQrCodesInput = {
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutQrCodesInput = {
@@ -1415,6 +1491,8 @@ export type AgentUncheckedUpdateWithoutQrCodesInput = {
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentCreateWithoutVisitsInput = {
@@ -1441,6 +1519,8 @@ export type AgentCreateWithoutVisitsInput = {
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutVisitsInput = {
@@ -1467,6 +1547,8 @@ export type AgentUncheckedCreateWithoutVisitsInput = {
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutVisitsInput = {
@@ -1509,6 +1591,8 @@ export type AgentUpdateWithoutVisitsInput = {
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutVisitsInput = {
@@ -1535,6 +1619,8 @@ export type AgentUncheckedUpdateWithoutVisitsInput = {
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentCreateWithoutOtpsInput = {
@@ -1561,6 +1647,8 @@ export type AgentCreateWithoutOtpsInput = {
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutOtpsInput = {
@@ -1587,6 +1675,8 @@ export type AgentUncheckedCreateWithoutOtpsInput = {
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutOtpsInput = {
@@ -1629,6 +1719,8 @@ export type AgentUpdateWithoutOtpsInput = {
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutOtpsInput = {
@@ -1655,6 +1747,8 @@ export type AgentUncheckedUpdateWithoutOtpsInput = {
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentCreateWithoutSessionsInput = {
@@ -1681,6 +1775,8 @@ export type AgentCreateWithoutSessionsInput = {
   otps?: Prisma.PartnerOtpTransactionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutSessionsInput = {
@@ -1707,6 +1803,8 @@ export type AgentUncheckedCreateWithoutSessionsInput = {
   otps?: Prisma.PartnerOtpTransactionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutSessionsInput = {
@@ -1749,6 +1847,8 @@ export type AgentUpdateWithoutSessionsInput = {
   otps?: Prisma.PartnerOtpTransactionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutSessionsInput = {
@@ -1775,6 +1875,8 @@ export type AgentUncheckedUpdateWithoutSessionsInput = {
   otps?: Prisma.PartnerOtpTransactionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentCreateWithoutReferralsInput = {
@@ -1801,6 +1903,8 @@ export type AgentCreateWithoutReferralsInput = {
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutReferralsInput = {
@@ -1827,6 +1931,8 @@ export type AgentUncheckedCreateWithoutReferralsInput = {
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutReferralsInput = {
@@ -1869,6 +1975,8 @@ export type AgentUpdateWithoutReferralsInput = {
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutReferralsInput = {
@@ -1895,6 +2003,8 @@ export type AgentUncheckedUpdateWithoutReferralsInput = {
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentCreateWithoutCommissionsInput = {
@@ -1921,6 +2031,8 @@ export type AgentCreateWithoutCommissionsInput = {
   otps?: Prisma.PartnerOtpTransactionCreateNestedManyWithoutPartnerInput
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutCommissionsInput = {
@@ -1947,6 +2059,8 @@ export type AgentUncheckedCreateWithoutCommissionsInput = {
   otps?: Prisma.PartnerOtpTransactionUncheckedCreateNestedManyWithoutPartnerInput
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutCommissionsInput = {
@@ -1989,6 +2103,8 @@ export type AgentUpdateWithoutCommissionsInput = {
   otps?: Prisma.PartnerOtpTransactionUpdateManyWithoutPartnerNestedInput
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutCommissionsInput = {
@@ -2015,6 +2131,8 @@ export type AgentUncheckedUpdateWithoutCommissionsInput = {
   otps?: Prisma.PartnerOtpTransactionUncheckedUpdateManyWithoutPartnerNestedInput
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentCreateWithoutTicketsInput = {
@@ -2041,6 +2159,8 @@ export type AgentCreateWithoutTicketsInput = {
   otps?: Prisma.PartnerOtpTransactionCreateNestedManyWithoutPartnerInput
   sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
 }
 
 export type AgentUncheckedCreateWithoutTicketsInput = {
@@ -2067,6 +2187,8 @@ export type AgentUncheckedCreateWithoutTicketsInput = {
   otps?: Prisma.PartnerOtpTransactionUncheckedCreateNestedManyWithoutPartnerInput
   sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
   commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
 }
 
 export type AgentCreateOrConnectWithoutTicketsInput = {
@@ -2109,6 +2231,8 @@ export type AgentUpdateWithoutTicketsInput = {
   otps?: Prisma.PartnerOtpTransactionUpdateManyWithoutPartnerNestedInput
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutTicketsInput = {
@@ -2135,6 +2259,264 @@ export type AgentUncheckedUpdateWithoutTicketsInput = {
   otps?: Prisma.PartnerOtpTransactionUncheckedUpdateManyWithoutPartnerNestedInput
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
+}
+
+export type AgentCreateWithoutNewPartnersInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  detailsEncrypted?: string | null
+  parent?: Prisma.AgentCreateNestedOneWithoutChildrenInput
+  children?: Prisma.AgentCreateNestedManyWithoutParentInput
+  deactivatedBy?: Prisma.AgentCreateNestedOneWithoutDeactivatedInput
+  deactivated?: Prisma.AgentCreateNestedManyWithoutDeactivatedByInput
+  qrCodes?: Prisma.QrCodeCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
+  commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
+  tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingCreateNestedManyWithoutAgentInput
+}
+
+export type AgentUncheckedCreateWithoutNewPartnersInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  parentId?: string | null
+  deactivatedById?: string | null
+  detailsEncrypted?: string | null
+  children?: Prisma.AgentUncheckedCreateNestedManyWithoutParentInput
+  deactivated?: Prisma.AgentUncheckedCreateNestedManyWithoutDeactivatedByInput
+  qrCodes?: Prisma.QrCodeUncheckedCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralUncheckedCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
+  commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
+  tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutAgentInput
+}
+
+export type AgentCreateOrConnectWithoutNewPartnersInput = {
+  where: Prisma.AgentWhereUniqueInput
+  create: Prisma.XOR<Prisma.AgentCreateWithoutNewPartnersInput, Prisma.AgentUncheckedCreateWithoutNewPartnersInput>
+}
+
+export type AgentCreateWithoutOnboardingsInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  detailsEncrypted?: string | null
+  parent?: Prisma.AgentCreateNestedOneWithoutChildrenInput
+  children?: Prisma.AgentCreateNestedManyWithoutParentInput
+  deactivatedBy?: Prisma.AgentCreateNestedOneWithoutDeactivatedInput
+  deactivated?: Prisma.AgentCreateNestedManyWithoutDeactivatedByInput
+  qrCodes?: Prisma.QrCodeCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionCreateNestedManyWithoutPartnerInput
+  commissions?: Prisma.PartnerCommissionCreateNestedManyWithoutPartnerInput
+  tickets?: Prisma.PartnerTicketCreateNestedManyWithoutPartnerInput
+  newPartners?: Prisma.PartnerOnboardingCreateNestedManyWithoutParentInput
+}
+
+export type AgentUncheckedCreateWithoutOnboardingsInput = {
+  id?: string
+  name: string
+  kind?: $Enums.PartnerKind
+  mobileHash: string
+  mobileLast4: string
+  mobileEncrypted: string
+  active?: boolean
+  archivedAt?: Date | string | null
+  otpFailedCount?: number
+  otpBlockedUntil?: Date | string | null
+  publicPhone?: string | null
+  createdAt?: Date | string
+  parentId?: string | null
+  deactivatedById?: string | null
+  detailsEncrypted?: string | null
+  children?: Prisma.AgentUncheckedCreateNestedManyWithoutParentInput
+  deactivated?: Prisma.AgentUncheckedCreateNestedManyWithoutDeactivatedByInput
+  qrCodes?: Prisma.QrCodeUncheckedCreateNestedManyWithoutPartnerInput
+  visits?: Prisma.ReferralVisitUncheckedCreateNestedManyWithoutPartnerInput
+  referrals?: Prisma.ReferralUncheckedCreateNestedManyWithoutPartnerInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedCreateNestedManyWithoutPartnerInput
+  sessions?: Prisma.PartnerSessionUncheckedCreateNestedManyWithoutPartnerInput
+  commissions?: Prisma.PartnerCommissionUncheckedCreateNestedManyWithoutPartnerInput
+  tickets?: Prisma.PartnerTicketUncheckedCreateNestedManyWithoutPartnerInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedCreateNestedManyWithoutParentInput
+}
+
+export type AgentCreateOrConnectWithoutOnboardingsInput = {
+  where: Prisma.AgentWhereUniqueInput
+  create: Prisma.XOR<Prisma.AgentCreateWithoutOnboardingsInput, Prisma.AgentUncheckedCreateWithoutOnboardingsInput>
+}
+
+export type AgentUpsertWithoutNewPartnersInput = {
+  update: Prisma.XOR<Prisma.AgentUpdateWithoutNewPartnersInput, Prisma.AgentUncheckedUpdateWithoutNewPartnersInput>
+  create: Prisma.XOR<Prisma.AgentCreateWithoutNewPartnersInput, Prisma.AgentUncheckedCreateWithoutNewPartnersInput>
+  where?: Prisma.AgentWhereInput
+}
+
+export type AgentUpdateToOneWithWhereWithoutNewPartnersInput = {
+  where?: Prisma.AgentWhereInput
+  data: Prisma.XOR<Prisma.AgentUpdateWithoutNewPartnersInput, Prisma.AgentUncheckedUpdateWithoutNewPartnersInput>
+}
+
+export type AgentUpdateWithoutNewPartnersInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  detailsEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  parent?: Prisma.AgentUpdateOneWithoutChildrenNestedInput
+  children?: Prisma.AgentUpdateManyWithoutParentNestedInput
+  deactivatedBy?: Prisma.AgentUpdateOneWithoutDeactivatedNestedInput
+  deactivated?: Prisma.AgentUpdateManyWithoutDeactivatedByNestedInput
+  qrCodes?: Prisma.QrCodeUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
+  commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
+  tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+}
+
+export type AgentUncheckedUpdateWithoutNewPartnersInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deactivatedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  detailsEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  children?: Prisma.AgentUncheckedUpdateManyWithoutParentNestedInput
+  deactivated?: Prisma.AgentUncheckedUpdateManyWithoutDeactivatedByNestedInput
+  qrCodes?: Prisma.QrCodeUncheckedUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUncheckedUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
+  commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
+  tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+}
+
+export type AgentUpsertWithoutOnboardingsInput = {
+  update: Prisma.XOR<Prisma.AgentUpdateWithoutOnboardingsInput, Prisma.AgentUncheckedUpdateWithoutOnboardingsInput>
+  create: Prisma.XOR<Prisma.AgentCreateWithoutOnboardingsInput, Prisma.AgentUncheckedCreateWithoutOnboardingsInput>
+  where?: Prisma.AgentWhereInput
+}
+
+export type AgentUpdateToOneWithWhereWithoutOnboardingsInput = {
+  where?: Prisma.AgentWhereInput
+  data: Prisma.XOR<Prisma.AgentUpdateWithoutOnboardingsInput, Prisma.AgentUncheckedUpdateWithoutOnboardingsInput>
+}
+
+export type AgentUpdateWithoutOnboardingsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  detailsEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  parent?: Prisma.AgentUpdateOneWithoutChildrenNestedInput
+  children?: Prisma.AgentUpdateManyWithoutParentNestedInput
+  deactivatedBy?: Prisma.AgentUpdateOneWithoutDeactivatedNestedInput
+  deactivated?: Prisma.AgentUpdateManyWithoutDeactivatedByNestedInput
+  qrCodes?: Prisma.QrCodeUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
+  commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
+  tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
+}
+
+export type AgentUncheckedUpdateWithoutOnboardingsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  kind?: Prisma.EnumPartnerKindFieldUpdateOperationsInput | $Enums.PartnerKind
+  mobileHash?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileLast4?: Prisma.StringFieldUpdateOperationsInput | string
+  mobileEncrypted?: Prisma.StringFieldUpdateOperationsInput | string
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  otpFailedCount?: Prisma.IntFieldUpdateOperationsInput | number
+  otpBlockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicPhone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  deactivatedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  detailsEncrypted?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  children?: Prisma.AgentUncheckedUpdateManyWithoutParentNestedInput
+  deactivated?: Prisma.AgentUncheckedUpdateManyWithoutDeactivatedByNestedInput
+  qrCodes?: Prisma.QrCodeUncheckedUpdateManyWithoutPartnerNestedInput
+  visits?: Prisma.ReferralVisitUncheckedUpdateManyWithoutPartnerNestedInput
+  referrals?: Prisma.ReferralUncheckedUpdateManyWithoutPartnerNestedInput
+  otps?: Prisma.PartnerOtpTransactionUncheckedUpdateManyWithoutPartnerNestedInput
+  sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
+  commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
+  tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentCreateManyParentInput = {
@@ -2195,6 +2577,8 @@ export type AgentUpdateWithoutParentInput = {
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutParentInput = {
@@ -2221,6 +2605,8 @@ export type AgentUncheckedUpdateWithoutParentInput = {
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateManyWithoutParentInput = {
@@ -2264,6 +2650,8 @@ export type AgentUpdateWithoutDeactivatedByInput = {
   sessions?: Prisma.PartnerSessionUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateWithoutDeactivatedByInput = {
@@ -2290,6 +2678,8 @@ export type AgentUncheckedUpdateWithoutDeactivatedByInput = {
   sessions?: Prisma.PartnerSessionUncheckedUpdateManyWithoutPartnerNestedInput
   commissions?: Prisma.PartnerCommissionUncheckedUpdateManyWithoutPartnerNestedInput
   tickets?: Prisma.PartnerTicketUncheckedUpdateManyWithoutPartnerNestedInput
+  onboardings?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutAgentNestedInput
+  newPartners?: Prisma.PartnerOnboardingUncheckedUpdateManyWithoutParentNestedInput
 }
 
 export type AgentUncheckedUpdateManyWithoutDeactivatedByInput = {
@@ -2324,6 +2714,8 @@ export type AgentCountOutputType = {
   sessions: number
   commissions: number
   tickets: number
+  onboardings: number
+  newPartners: number
 }
 
 export type AgentCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -2336,6 +2728,8 @@ export type AgentCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.
   sessions?: boolean | AgentCountOutputTypeCountSessionsArgs
   commissions?: boolean | AgentCountOutputTypeCountCommissionsArgs
   tickets?: boolean | AgentCountOutputTypeCountTicketsArgs
+  onboardings?: boolean | AgentCountOutputTypeCountOnboardingsArgs
+  newPartners?: boolean | AgentCountOutputTypeCountNewPartnersArgs
 }
 
 /**
@@ -2411,6 +2805,20 @@ export type AgentCountOutputTypeCountTicketsArgs<ExtArgs extends runtime.Types.E
   where?: Prisma.PartnerTicketWhereInput
 }
 
+/**
+ * AgentCountOutputType without action
+ */
+export type AgentCountOutputTypeCountOnboardingsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.PartnerOnboardingWhereInput
+}
+
+/**
+ * AgentCountOutputType without action
+ */
+export type AgentCountOutputTypeCountNewPartnersArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.PartnerOnboardingWhereInput
+}
+
 
 export type AgentSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -2439,6 +2847,8 @@ export type AgentSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   sessions?: boolean | Prisma.Agent$sessionsArgs<ExtArgs>
   commissions?: boolean | Prisma.Agent$commissionsArgs<ExtArgs>
   tickets?: boolean | Prisma.Agent$ticketsArgs<ExtArgs>
+  onboardings?: boolean | Prisma.Agent$onboardingsArgs<ExtArgs>
+  newPartners?: boolean | Prisma.Agent$newPartnersArgs<ExtArgs>
   _count?: boolean | Prisma.AgentCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["agent"]>
 
@@ -2513,6 +2923,8 @@ export type AgentInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   sessions?: boolean | Prisma.Agent$sessionsArgs<ExtArgs>
   commissions?: boolean | Prisma.Agent$commissionsArgs<ExtArgs>
   tickets?: boolean | Prisma.Agent$ticketsArgs<ExtArgs>
+  onboardings?: boolean | Prisma.Agent$onboardingsArgs<ExtArgs>
+  newPartners?: boolean | Prisma.Agent$newPartnersArgs<ExtArgs>
   _count?: boolean | Prisma.AgentCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type AgentIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -2538,6 +2950,8 @@ export type $AgentPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     sessions: Prisma.$PartnerSessionPayload<ExtArgs>[]
     commissions: Prisma.$PartnerCommissionPayload<ExtArgs>[]
     tickets: Prisma.$PartnerTicketPayload<ExtArgs>[]
+    onboardings: Prisma.$PartnerOnboardingPayload<ExtArgs>[]
+    newPartners: Prisma.$PartnerOnboardingPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -2960,6 +3374,8 @@ export interface Prisma__AgentClient<T, Null = never, ExtArgs extends runtime.Ty
   sessions<T extends Prisma.Agent$sessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Agent$sessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PartnerSessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   commissions<T extends Prisma.Agent$commissionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Agent$commissionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PartnerCommissionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   tickets<T extends Prisma.Agent$ticketsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Agent$ticketsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PartnerTicketPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  onboardings<T extends Prisma.Agent$onboardingsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Agent$onboardingsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PartnerOnboardingPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  newPartners<T extends Prisma.Agent$newPartnersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Agent$newPartnersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PartnerOnboardingPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -3656,6 +4072,54 @@ export type Agent$ticketsArgs<ExtArgs extends runtime.Types.Extensions.InternalA
   take?: number
   skip?: number
   distinct?: Prisma.PartnerTicketScalarFieldEnum | Prisma.PartnerTicketScalarFieldEnum[]
+}
+
+/**
+ * Agent.onboardings
+ */
+export type Agent$onboardingsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the PartnerOnboarding
+   */
+  select?: Prisma.PartnerOnboardingSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the PartnerOnboarding
+   */
+  omit?: Prisma.PartnerOnboardingOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.PartnerOnboardingInclude<ExtArgs> | null
+  where?: Prisma.PartnerOnboardingWhereInput
+  orderBy?: Prisma.PartnerOnboardingOrderByWithRelationInput | Prisma.PartnerOnboardingOrderByWithRelationInput[]
+  cursor?: Prisma.PartnerOnboardingWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.PartnerOnboardingScalarFieldEnum | Prisma.PartnerOnboardingScalarFieldEnum[]
+}
+
+/**
+ * Agent.newPartners
+ */
+export type Agent$newPartnersArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the PartnerOnboarding
+   */
+  select?: Prisma.PartnerOnboardingSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the PartnerOnboarding
+   */
+  omit?: Prisma.PartnerOnboardingOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.PartnerOnboardingInclude<ExtArgs> | null
+  where?: Prisma.PartnerOnboardingWhereInput
+  orderBy?: Prisma.PartnerOnboardingOrderByWithRelationInput | Prisma.PartnerOnboardingOrderByWithRelationInput[]
+  cursor?: Prisma.PartnerOnboardingWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.PartnerOnboardingScalarFieldEnum | Prisma.PartnerOnboardingScalarFieldEnum[]
 }
 
 /**

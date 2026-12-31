@@ -5,14 +5,14 @@
 // Phones get bottom sheets, larger screens centred dialogs.
 
 import {
-  AGENT_IMPORT_BATCH, adminPasswordSchema, checkSheetRow, COMMISSION_LABELS, commissionMismatches, findAbove, LEVEL_NAME, PARENT_KIND, PARTNER_KINDS, refersCustomers,
-  type CheckedRow, type Commission, type CommissionColumn, type CommissionMismatch, type EligibleCustomers, type LevelKind, type ManagerKind, type PartnerKind, type SheetRow,
+  AGENT_IMPORT_BATCH, aLevel, checkSheetRow, COMMISSION_LABELS, commissionMismatches, findAbove, LEVEL_NAME, PARENT_KIND, PARTNER_KINDS, refersCustomers,
+  type CheckedRow, type Commission, type CommissionColumn, type CommissionMismatch, type EligibleCustomers, type ManagerKind, type PartnerKind, type SheetRow,
 } from "@relive/shared";
-import { AlertCircle, Check, CheckCircle2, Copy, Download, Eye, EyeOff, FileSpreadsheet, Loader2, QrCode, UploadCloud, UserPlus, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Copy, Download, FileSpreadsheet, Loader2, QrCode, UploadCloud, UserPlus, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
-import { api, apiErrorCode } from "../lib/api";
+import { api } from "../lib/api";
 import { readPartnerFile } from "../lib/partner-file";
 import { PAMPHLET_DESIGNS, renderPamphlet, type PamphletDesign } from "../lib/pamphlet";
 import type { CommissionFigures } from "./dashboard-ui";
@@ -27,6 +27,8 @@ export type Agent = {
   scans: number; uniqueScans: number; referrals: number; viaQr: number; onboarded: number; createdAt: string; archivedAt: string | null;
   commission: CommissionFigures | null;
   eligible?: EligibleCustomers; // Super Admin only: their own customers who count for commission
+  person: string | null; city: string | null; // from their onboarding form, when they filled one in
+  onboardingId?: string | null; // Super Admin only: opens that form and the documents
 };
 /** A QR code to show: a partner's default one, or (label) a merchant's pamphlet. contact: printed on a merchant's pamphlets. */
 export type AgentQr = { agent: Pick<Agent, "name" | "kind" | "mobile" | "active">; link: string; image: string; label?: string; contact?: string | null };
@@ -188,10 +190,11 @@ function batches(rows: PreviewRow[]) {
 }
 
 /** What each level does, in a few words. */
-export const LEVEL_DOES: Record<LevelKind, string> = {
+export const LEVEL_DOES: Record<PartnerKind, string> = {
   SUPER_DISTRIBUTOR: "Looks after distributors", DISTRIBUTOR: "Looks after CSPs", MERCHANT: "A shop with a QR code that brings in customers",
+  AGENT: "Hired by Relive, works directly under you",
 };
-const NAME_HINT: Record<LevelKind, string> = { SUPER_DISTRIBUTOR: "e.g. Mehta Enterprises, Mumbai", DISTRIBUTOR: "e.g. Joshi Agencies, Thane", MERCHANT: "e.g. Sharma Medical, Andheri" };
+const NAME_HINT: Record<PartnerKind, string> = { SUPER_DISTRIBUTOR: "e.g. Mehta Enterprises, Mumbai", DISTRIBUTOR: "e.g. Joshi Agencies, Thane", MERCHANT: "e.g. Sharma Medical, Andheri", AGENT: "e.g. Priya Nair" };
 
 /**
  * One partner by hand, or many from a sheet (`tab`). `base`: the API these partners live at. `kinds`: the levels this viewer
@@ -200,7 +203,7 @@ const NAME_HINT: Record<LevelKind, string> = { SUPER_DISTRIBUTOR: "e.g. Mehta En
  * details, all kept as they are; a distributor's gives names and numbers.
  */
 export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClose, onAdded, onImported, fail }: {
-  tab: "one" | "csv"; base: string; viewer: Viewer; kinds: readonly LevelKind[]; agents: Agent[]; start: { kind: LevelKind; parentId?: string };
+  tab: "one" | "csv"; base: string; viewer: Viewer; kinds: readonly PartnerKind[]; agents: Agent[]; start: { kind: PartnerKind; parentId?: string };
   onClose: () => void; onAdded: (agentId: string) => void; onImported: () => void; fail: Fail;
 }) {
   const [busy, setBusy] = useState(false);
@@ -209,7 +212,7 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
   const [usePolicy, setUsePolicy] = useState(false); // save the policy's commission where the sheet's is different
   const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
-  const [kind, setKind] = useState<LevelKind>(start.kind); // for one, or for every row of a CSV
+  const [kind, setKind] = useState<PartnerKind>(start.kind); // for one, or for every row of a CSV
   const [parentId, setParentId] = useState(start.parentId ?? "");
   const noun = kindNoun(kind);
   const parentKind = PARENT_KIND[kind];
@@ -221,13 +224,13 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
 
   const addOne = async (form: HTMLFormElement) => {
     const values = new FormData(form);
+    const name = String(values.get("name")).trim().toUpperCase(); // like a name from the onboarding form
     setBusy(true);
     setError("");
     try {
       const { data } = await api.post<{ id: string }>(base, {
-        name: values.get("name"), mobile: values.get("mobile"), ...place, publicPhone: values.get("publicPhone") || undefined,
+        name, mobile: values.get("mobile"), ...place, publicPhone: values.get("publicPhone") || undefined,
       });
-      const name = String(values.get("name")).trim();
       toast.success(refersCustomers(kind) ? `${name} is ready. Here's their QR code.` : `${name} is ready. They can sign in at ${signInAddress()}`);
       onAdded(data.id);
     } catch (requestError) {
@@ -289,7 +292,7 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
   return (
     <Modal
       open onOpenChange={(open) => !open && onClose()}
-      title={tab === "csv" ? "Upload sheet" : kinds.length > 1 && !start.parentId ? "Add a partner" : `Add a ${noun}`}
+      title={tab === "csv" ? "Upload sheet" : kinds.length > 1 && !start.parentId ? "Add a partner" : `Add ${aLevel(kind)}`}
       description={tab === "csv" ? "Add many partners at once. You check every row before anything is saved."
         : `${over ? `They will work under ${over}. ` : ""}They sign in at ${signInAddress()} with their mobile number.`}
     >
@@ -325,10 +328,10 @@ export function AddAgentsDialog({ tab, base, viewer, kinds, agents, start, onClo
       {tab === "one" ? (
         <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void addOne(event.currentTarget); }}>
           <div>
-            <label htmlFor="agent-name" className="text-sm font-medium">{kind === "MERCHANT" ? "Shop name" : "Name or business name"}</label>
+            <label htmlFor="agent-name" className="text-sm font-medium">{kind === "MERCHANT" ? "Shop name" : kind === "AGENT" ? "Name" : "Name or business name"}</label>
             <input
               id="agent-name" name="name" required minLength={2} maxLength={80} autoComplete="off" autoFocus
-              placeholder={NAME_HINT[kind]} className={`${ui.input} mt-1.5`}
+              placeholder={NAME_HINT[kind]} className={`${ui.input} mt-1.5 uppercase placeholder:normal-case`}
             />
           </div>
           <div>
@@ -565,13 +568,13 @@ const cardLine = ({ agent, label }: AgentQr) =>
 const saveAs = (href: string, name: string) => Object.assign(document.createElement("a"), { href, download: name }).click();
 const fileBase = ({ agent, label }: AgentQr) =>
   // English letters and digits only (a name in Hindi drops out of the file name).
-  `${agent.name}-${agent.kind === "MERCHANT" ? label ?? "main" : agent.mobile.slice(-4)}`.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
+  `${agent.name}-${agent.kind === "MERCHANT" || (label && label !== "Default") ? label ?? "main" : agent.mobile.slice(-4)}`.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
 
 export function QrDialog({ qr, onClose }: { qr: AgentQr; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(""); // the design being drawn
   const { agent } = qr;
-  const title = agent.kind === "MERCHANT" && qr.label && qr.label !== "Default" ? `${agent.name}: ${qr.label}` : `${agent.name}'s QR code`;
+  const title = qr.label && qr.label !== "Default" ? `${agent.name}: ${qr.label}` : `${agent.name}'s QR code`;
 
   const copy = async () => {
     try {
@@ -691,78 +694,6 @@ export function ContactDialog({ name, current, onClose, save, self = false }: {
           {current && <button type="button" disabled={busy} onClick={() => void submit(null)} className={ui.secondary}>Remove number</button>}
           <button type="submit" disabled={busy} className={ui.primary}>
             {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {busy ? "Saving…" : "Save"}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-// ─── Change password ─────────────────────────────────────────────────────────
-
-export function ChangePasswordDialog({ onClose, fail }: { onClose: () => void; fail: Fail }) {
-  const [show, setShow] = useState({ current: false, next: false });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const submit = async (form: HTMLFormElement) => {
-    const values = new FormData(form);
-    const next = String(values.get("next"));
-    const checked = adminPasswordSchema.safeParse(next);
-    if (!checked.success) return setError(`New password: ${checked.error.issues[0]?.message ?? "not allowed"}`);
-    if (next !== values.get("confirm")) return setError("The new passwords don't match");
-    setBusy(true);
-    setError("");
-    try {
-      await api.post("/admin/password", { current: values.get("current"), next });
-      toast.success("Password changed. Anyone else signed in will need the new one.");
-      onClose();
-    } catch (requestError) {
-      setError(apiErrorCode(requestError) === "ADMIN_CURRENT_PASSWORD_WRONG" ? "Your current password isn't right" : fail(requestError));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // The eye shows current and new; the confirm field stays hidden and is only checked against new.
-  const field = (id: "current" | "next" | "confirm", label: string, hint?: string) => {
-    const revealable = id !== "confirm";
-    const visible = revealable && show[id];
-    return (
-      <div>
-        <label htmlFor={id} className="text-sm font-medium">{label}</label>
-        <div className="relative mt-1.5">
-          <input
-            id={id} name={id} type={visible ? "text" : "password"} required maxLength={200} autoFocus={id === "current"}
-            autoComplete={id === "current" ? "current-password" : "new-password"} minLength={id === "current" ? undefined : 8}
-            onChange={() => error && setError("")} className={`${ui.input} ${revealable ? "pr-11" : ""}`}
-          />
-          {revealable && (
-            <button
-              type="button" onClick={() => setShow((value) => ({ ...value, [id]: !value[id] }))}
-              aria-label={visible ? "Hide password" : "Show password"} aria-pressed={visible}
-              className={`absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl ${ui.muted} hover:text-[#0c1a13] dark:hover:text-white`}
-            >
-              {visible ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
-            </button>
-          )}
-        </div>
-        {hint && <p className={`mt-1.5 text-xs ${ui.muted}`}>{hint}</p>}
-      </div>
-    );
-  };
-
-  return (
-    <Modal open onOpenChange={(open) => !open && onClose()} title="Change the admin password" description="Everyone uses this one password. After you change it, anyone else signed in has to sign in again with the new one.">
-      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(event.currentTarget); }}>
-        {field("current", "Current password")}
-        {field("next", "New password", "At least 8 characters. A short sentence is easy to remember and hard to guess.")}
-        {field("confirm", "New password again")}
-        {error && <ErrorText>{error}</ErrorText>}
-        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
-          <button type="submit" disabled={busy} className={ui.primary}>
-            {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {busy ? "Saving…" : "Change password"}
           </button>
         </div>
       </form>

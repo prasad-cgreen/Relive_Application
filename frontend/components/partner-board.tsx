@@ -8,9 +8,11 @@
 // Clicking a partner opens their own page (partner-detail.tsx) at ?partner=<id>: a query, not a path, because the admin
 // address serves the Super Admin's page at "/" (proxy.ts). &customer=<id> on top of that opens one of their customers
 // (customer-detail.tsx), for the Super Admin only. A distributor's page is the same overview, of their network.
+// With onboarding switched on (components/onboarding), Add partner asks only for the level and the number, those who aren't
+// approved yet show above the list, and the Super Admin opens one at ?onboarding=<id>.
 // Deleting a partner with history archives it (shown in All and under Archived) so the numbers stay.
 
-import { isManager, LEVEL_KINDS, MANAGED_KINDS, PARENT_KIND, refersCustomers, type LevelKind } from "@relive/shared";
+import { isManager, MANAGED_KINDS, PARENT_KIND, PARTNER_KINDS, refersCustomers, type PartnerKind } from "@relive/shared";
 import {
   ArrowDownWideNarrow, ArrowRightLeft, BadgeCheck, BarChart3, ChevronRight, CornerDownRight, FileCheck2, IndianRupee, Link2, Loader2, MoreHorizontal, Phone, Plus, QrCode, ScanLine, Search, ShieldCheck, Trash2,
   Upload, UserCheck, Users, UserX, X,
@@ -29,11 +31,14 @@ import {
 } from "./dashboard-ui";
 import { CustomerDetail } from "./customer-detail";
 import { DownloadReport } from "./download-report";
+import { NewPartners, useNewPartners, type Start } from "./onboarding/manager";
+import { Note } from "./onboarding/parts";
+import { Review } from "./onboarding/review";
 import { PartnerDetail, Status, THEIR_COMMISSION } from "./partner-detail";
 import type { PerformanceQr } from "./partner-performance";
 
 type Filter = "all" | "active" | "inactive" | "archived";
-type KindFilter = "all" | LevelKind;
+type KindFilter = "all" | PartnerKind;
 type Sort = "team" | "referrals" | "scans" | "commission" | "pending" | "newest" | "name";
 
 /** A partner with their whole network's numbers added to their own, and how many (not archived) work under them. Commission stays their own. */
@@ -57,19 +62,22 @@ function withNetworks(agents: Agent[]): Partner[] {
   return agents.map(total);
 }
 
-const fromUrl = (name: "partner" | "customer") => new URLSearchParams(window.location.search).get(name) ?? "";
+const fromUrl = (name: "partner" | "customer" | "onboarding") => new URLSearchParams(window.location.search).get(name) ?? "";
 
 /** `base`: the API path these partners live at. `load`: fetches the list again and returns it. `switcher`: the Super Admin's way to the customers. */
 export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, switcher }: {
   viewer: Viewer; base: string; agents: Agent[]; load: () => Promise<Agent[]>; fail: Fail; title: string; intro: string; switcher?: React.ReactNode;
 }) {
-  const kinds: readonly LevelKind[] = viewer === "ADMIN" ? LEVEL_KINDS : MANAGED_KINDS[viewer]; // company agents show under Everyone
+  const kinds: readonly PartnerKind[] = viewer === "ADMIN" ? PARTNER_KINDS : MANAGED_KINDS[viewer];
   const [overview, setOverview] = useState<{ days: Day[]; commission: CommissionFigures | null } | null>(null);
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
-  const [adding, setAdding] = useState<{ tab: "one" | "csv"; start: { kind: LevelKind; parentId?: string } } | null>(null);
+  const [adding, setAdding] = useState<{ tab: "one" | "csv"; start: { kind: PartnerKind; parentId?: string } } | null>(null);
   const [qr, setQr] = useState<AgentQr | null>(null);
   const [openId, setOpenId] = useState(""); // the partner whose page is open; "" = the list
   const [customerId, setCustomerId] = useState(""); // Super Admin: the open partner's customer whose page is open
+  const [reviewId, setReviewId] = useState(""); // Super Admin: the onboarding form that is open, of a new partner or of the open one
+  const newPartners = useNewPartners(base, fail);
+  const [starting, setStarting] = useState<Start | null>(null); // adding someone with onboarding
   const listScroll = useRef(0);
   const partnerScroll = useRef(0);
   const listTop = useRef<HTMLElement>(null);
@@ -81,13 +89,13 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
 
   // Open the partner named in the URL (refresh, shared link) and follow Back/Forward.
   useEffect(() => {
-    const sync = () => { setOpenId(fromUrl("partner")); setCustomerId(viewer === "ADMIN" ? fromUrl("customer") : ""); };
+    const sync = () => { setOpenId(fromUrl("partner")); setCustomerId(viewer === "ADMIN" ? fromUrl("customer") : ""); setReviewId(viewer === "ADMIN" ? fromUrl("onboarding") : ""); };
     sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, [viewer]);
   // A partner's page opens at the top; going back returns to the same place in the list. The same for a customer's page.
-  useLayoutEffect(() => { window.scrollTo({ top: openId ? 0 : listScroll.current, behavior: "instant" }); }, [openId]);
+  useLayoutEffect(() => { window.scrollTo({ top: openId || reviewId ? 0 : listScroll.current, behavior: "instant" }); }, [openId, reviewId]);
   useLayoutEffect(() => { if (openId) window.scrollTo({ top: customerId ? 0 : partnerScroll.current, behavior: "instant" }); }, [openId, customerId]);
   // Again whenever the list was loaded again.
   useEffect(() => {
@@ -114,6 +122,16 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
     window.history.pushState(null, "", window.location.pathname);
     setOpenId("");
     setCustomerId("");
+  };
+
+  const openReview = (id: string) => {
+    if (!openId) listScroll.current = window.scrollY;
+    window.history.pushState(null, "", openId ? `?partner=${openId}&onboarding=${id}` : `?onboarding=${id}`);
+    setReviewId(id);
+  };
+  const closeReview = () => {
+    window.history.pushState(null, "", openId ? `?partner=${openId}` : window.location.pathname);
+    setReviewId("");
   };
 
   const fetchQr = async (agent: Agent) => (await api.get<{ link: string; image: string; contact: string | null }>(`${base}/${agent.id}/qr`)).data;
@@ -192,7 +210,10 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
   const networkOf = (manager: Partner) => partners.filter((agent) => agent.parentId === manager.id || above(agent)?.parentId === manager.id);
   const noun = kindFilter !== "all" ? kindNoun(kindFilter) : kinds.length === 1 ? kindNoun(kinds[0]!) : "partner";
   const shown = kindFilter === "all" ? partners : partners.filter((agent) => agent.kind === kindFilter);
-  const add = (tab: "one" | "csv") => setAdding({ tab, start: { kind: kindFilter !== "all" ? kindFilter : viewer === "ADMIN" ? "MERCHANT" : kinds[0]! } });
+  // With onboarding on, only the Super Admin can still add partners at once, with a sheet.
+  const uploads = newPartners.on === false || (newPartners.on && viewer === "ADMIN");
+  const addTo = (start: { kind: PartnerKind; parentId?: string }) => (newPartners.on ? setStarting(start) : setAdding({ tab: "one", start }));
+  const add = (tab: "one" | "csv") => (tab === "one" && newPartners.on ? setStarting(kindFilter === "all" ? {} : { kind: kindFilter }) : setAdding({ tab, start: { kind: kindFilter !== "all" ? kindFilter : viewer === "ADMIN" ? "MERCHANT" : kinds[0]! } }));
 
   const actions = (agent: Partner, options: { wide?: boolean; own?: boolean } = {}) => (
     <Actions
@@ -203,7 +224,7 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
   const list = (rows: Partner[], rowNoun: string, empty: React.ReactNode, more: { teams?: boolean; onClear?: () => void } = {}) => (
     <PartnerList rows={rows} noun={rowNoun} empty={empty} above={above} hideAbove={openId} actions={actions} onOpen={openPartner} {...more} />
   );
-  const showLevel = (kind: LevelKind) => {
+  const showLevel = (kind: PartnerKind) => {
     setKindFilter(kind);
     listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -222,8 +243,8 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
             <h2 className="font-semibold tracking-tight">{KIND_LABEL[kind]}s under {manager.name} <Count value={team.length} /></h2>
             {manager.status !== "ARCHIVED" && (
               <div className="flex gap-2">
-                <button type="button" onClick={() => setAdding({ tab: "csv", start })} className={ui.secondary}><Upload className="size-4" aria-hidden="true" /> Upload sheet</button>
-                <button type="button" onClick={() => setAdding({ tab: "one", start })} className={ui.primary}><Plus className="size-4" aria-hidden="true" /> Add {kindNoun(kind)}</button>
+                {uploads && <button type="button" onClick={() => setAdding({ tab: "csv", start })} className={ui.secondary}><Upload className="size-4" aria-hidden="true" /> Upload sheet</button>}
+                <button type="button" disabled={newPartners.on === null} onClick={() => addTo(start)} className={ui.primary}><Plus className="size-4" aria-hidden="true" /> Add {kindNoun(kind)}</button>
               </div>
             )}
           </div>
@@ -233,9 +254,19 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
     );
   };
 
+  // The new partners above the list. On a distributor's page only the windows to add someone.
+  const onboarding = newPartners.on && (
+    <NewPartners
+      list={!openId} viewer={viewer} base={base} me={title} kinds={kinds} agents={agents} rows={newPartners.rows} load={newPartners.load} fail={fail}
+      starting={starting} onStarted={() => setStarting(null)} onReview={openReview}
+    />
+  );
+
   return (
     <>
-      {open ? (
+      {reviewId ? (
+        <Review key={reviewId} base={base} id={reviewId} agents={agents} backTo={open ? open.name : "All partners"} onBack={closeReview} onChanged={() => Promise.all([load(), newPartners.load()])} fail={fail} />
+      ) : open ? (
         <>
           {customerId && <CustomerDetail key={customerId} id={customerId} backTo={open.name} onBack={closeCustomer} fail={fail} />}
           {/* Only hidden behind a customer's page, so going back is instant and in the same place. */}
@@ -244,8 +275,10 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
               key={open.id} base={base} agent={open} above={above(open)} busyQr={busyId} onBack={closePartner} onOpen={openPartner} fail={fail}
               onContact={() => setContactFor(open)} onMove={viewer === "ADMIN" && PARENT_KIND[open.kind] ? () => setMoving(open) : undefined}
               onQr={(pamphlet) => void showPamphletQr(open, pamphlet)} actions={actions(open, { own: true })}
+              onForm={open.onboardingId ? () => openReview(open.onboardingId!) : undefined}
               onCustomer={viewer === "ADMIN" ? openCustomer : undefined} team={(data) => teamOf(open, data.activity.days, data.commission)}
             />
+            {onboarding}
           </div>
         </>
       ) : (
@@ -255,14 +288,16 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
             actions={(
               <>
                 <DownloadReport path={`${base}/report`} everyone={viewer === "ADMIN"} fail={fail} />
-                <button type="button" onClick={() => add("csv")} className={onDark.secondary}><Upload className="size-4" aria-hidden="true" /> Upload sheet</button>
-                <button type="button" onClick={() => add("one")} className={onDark.primary}><Plus className="size-4" aria-hidden="true" /> Add {kinds.length > 1 ? "partner" : kindNoun(kinds[0]!)}</button>
+                {uploads && <button type="button" onClick={() => add("csv")} className={onDark.secondary}><Upload className="size-4" aria-hidden="true" /> Upload sheet</button>}
+                <button type="button" disabled={newPartners.on === null} onClick={() => add("one")} className={onDark.primary}><Plus className="size-4" aria-hidden="true" /> Add {kinds.length > 1 ? "partner" : kindNoun(kinds[0]!)}</button>
               </>
             )}
           >
             {kinds.length > 1 && <Levels kinds={kinds} agents={agents} onPick={showLevel} />}
           </Hero>
           <Content>
+            {newPartners.on && !newPartners.rows.length && !agents.length && viewer !== "ADMIN" && <Note tone="good"><strong>You&apos;re approved.</strong> Add your first {kindNoun(kinds[0]!)} with the button above. The customers they bring in are counted here.</Note>}
+            {onboarding}
             <Overview
               people={partners} days={overview?.days} onOpen={openPartner}
               own={viewer === "ADMIN" ? undefined : (
@@ -291,7 +326,7 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
                 <div className="flex flex-col items-center px-6 py-16 text-center">
                   <span className="grid size-14 place-items-center rounded-2xl bg-emerald-50 text-emerald-700"><Users className="size-7" aria-hidden="true" /></span>
                   <h3 className="mt-4 text-lg font-semibold">No {noun}s yet</h3>
-                  <p className={`mt-1 max-w-sm text-sm ${ui.muted}`}>Add your first {noun}, or upload a sheet to add many at once.</p>
+                  <p className={`mt-1 max-w-sm text-sm ${ui.muted}`}>Add your first {noun}{uploads ? ", or upload a sheet to add many at once" : newPartners.on ? ". They show here once Relive has approved them" : ""}.</p>
                 </div>
               ), { teams: kinds.length > 1 && kindFilter === "all", onClear: kindFilter === "all" ? undefined : () => setKindFilter("all") })}
             </section>
@@ -331,27 +366,30 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
 const Count = ({ value }: { value: number }) => <span className={`ml-1 font-normal tabular-nums ${ui.muted}`}>{num(value)}</span>;
 
 /** Who manages whom, and how many of each there are. A click shows them in the list. */
-function Levels({ kinds, agents, onPick }: { kinds: readonly LevelKind[]; agents: Agent[]; onPick: (kind: LevelKind) => void }) {
+function Levels({ kinds, agents, onPick }: { kinds: readonly PartnerKind[]; agents: Agent[]; onPick: (kind: PartnerKind) => void }) {
   const count = (kind: Kind) => agents.filter((agent) => agent.kind === kind && agent.status !== "ARCHIVED").length;
+  const tile = (kind: PartnerKind) => (
+    <button
+      type="button" onClick={() => onPick(kind)}
+      className="flex h-full w-full items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-left transition hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20"
+    >
+      <span className="text-3xl font-semibold tabular-nums">{num(count(kind))}</span>
+      <span className="min-w-0"><span className="block text-sm font-semibold">{KIND_LABEL[kind]}{count(kind) === 1 ? "" : "s"}</span><span className="block text-xs text-white/65">{LEVEL_DOES[kind]}</span></span>
+    </button>
+  );
+  const chain = kinds.filter((kind) => kind !== "AGENT");
+  // Agents work directly under Relive, so they stand beside the chain and not in it.
   return (
-    <div className="mt-7">
-      <ol aria-label="Who manages whom" className="flex flex-col gap-1.5 sm:flex-row sm:gap-2">
-        {kinds.map((kind, index) => (
+    <div className="mt-7 flex flex-col gap-4 lg:flex-row lg:gap-6">
+      <ol aria-label="Who manages whom" className="flex flex-1 flex-col gap-1.5 sm:flex-row sm:gap-2">
+        {chain.map((kind, index) => (
           <Fragment key={kind}>
             {index > 0 && <li className="grid shrink-0 place-items-center text-white/40" aria-hidden="true"><ChevronRight className="size-5 max-sm:rotate-90" /></li>}
-            <li className="sm:flex-1">
-              <button
-                type="button" onClick={() => onPick(kind)}
-                className="flex h-full w-full items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-left transition hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/20"
-              >
-                <span className="text-3xl font-semibold tabular-nums">{num(count(kind))}</span>
-                <span className="min-w-0"><span className="block text-sm font-semibold">{KIND_LABEL[kind]}{count(kind) === 1 ? "" : "s"}</span><span className="block text-xs text-white/65">{LEVEL_DOES[kind]}</span></span>
-              </button>
-            </li>
+            <li className="sm:flex-1">{tile(kind)}</li>
           </Fragment>
         ))}
       </ol>
-      {count("AGENT") > 0 && <p className="mt-2.5 text-xs text-white/65">Plus {plural(count("AGENT"), "company agent")} from before these levels. Their QR codes still work and count in the numbers below.</p>}
+      {kinds.includes("AGENT") && <div className="border-white/15 max-lg:border-t max-lg:pt-4 lg:w-64 lg:border-l lg:pl-6">{tile("AGENT")}</div>}
     </div>
   );
 }
@@ -430,7 +468,7 @@ function TopCsps({ csps, onOpen }: { csps: Partner[]; onOpen: (agent: Agent) => 
 
 // ─── The list ────────────────────────────────────────────────────────────────
 
-const LEVEL_ORDER: Kind[] = [...LEVEL_KINDS, "AGENT"];
+const LEVEL_ORDER: readonly Kind[] = PARTNER_KINDS;
 /** Everyone right under their manager, in the order given. depth: how many levels in. Someone whose manager isn't in the list starts a team. */
 function inTeams(rows: Partner[]): { agent: Partner; depth: number }[] {
   const here = new Set(rows.map((agent) => agent.id));

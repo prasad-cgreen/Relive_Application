@@ -1,17 +1,45 @@
 # Partner hierarchy
 
-**Super Admin > super distributor > distributor > CSP.** Decided 25 December 2026. Company agents are from before these levels. They can't be added any more, on the page or from a sheet. Those already there keep their QR codes and referral codes, and show under "Everyone", marked Agent.
+**Super Admin > super distributor > distributor > CSP.** Decided 25 December 2026.
+
+**Agents** stand beside these levels (decided 31 December 2026). They are hired by the Relive team and work directly under the Super Admin, never under a super distributor or distributor. Only the Super Admin can add them. They bring in customers like a CSP and have the same dashboard, but no shop. Their own mobile number is their referral code, so customers see it on their posters; a CSP's number is never shown. Agents from before 31 December 2026 are the same and can now sign in too.
 
 On screen a merchant is called a **CSP**. In the code and database it is still `MERCHANT`, so existing shops, QR codes and sign-ins carry on unchanged.
+
+**New partners fill in a form with their documents, and work after the Super Admin approves them:** [partner-onboarding.md](partner-onboarding.md) (31 December 2026). It is on when the server has `KYC_ENCRYPTION_KEY`. What changes here then is marked "with onboarding on".
 
 ## Who signs in where
 
 | Level | Signs in at (on `admin.relive.co.in`) | With | Opens |
 |---|---|---|---|
-| Super Admin | `/` | The shared admin password | `/`: every partner |
+| Super Admin | `/` | Their alias and password from CGreen's app | `/`: every partner |
 | Super distributor | `/merchant/login` | Mobile number and OTP | `/network`: their distributors and those distributors' CSPs |
 | Distributor | `/merchant/login` | Mobile number and OTP | `/network`: their CSPs |
 | CSP | `/merchant/login` | Mobile number and OTP | `/merchant`: their own numbers and QR codes |
+| Agent | `/merchant/login` | Mobile number and OTP | `/merchant`: the same as a CSP |
+
+## Super Admin sign-in
+
+Since 29 December 2026 a Super Admin signs in with the alias and password they already have in CGreen's own app. There is no Relive password any more. Relive reads `appcgreennewdb.users` over `CGREEN_DB_URL`, the same connection as the landing page's figures, and never writes to it or keeps a copy.
+
+- **Who:** `user_type = 'super_admin'`, `is_active = 1`, not deleted, with an alias. Capital letters in the alias don't matter.
+- **Leaving:** someone switched off, given another role or given a new password in CGreen's app is out of Relive within 30 seconds. Otherwise a sign-in lasts 8 hours.
+- **CGreen's database can't be reached:** nobody can sign in. People already signed in can carry on for 10 minutes.
+- **Too many tries:** 10 in 15 minutes from one internet address.
+- **Audit log:** `ADMIN_LOGIN` with the person's CGreen user id and alias, or `WRONG_PASSWORD` without what was typed.
+
+### Before the live site can use it
+
+1. The live server's `CGREEN_DB_URL` login must be allowed to read these columns, and needs no others from that table:
+
+   ```sql
+   GRANT SELECT (id, name, alias, password, user_type, is_active, is_deleted) ON appcgreennewdb.users TO '<Relive's login>'@'<host>';
+   ```
+
+2. Check it before the deploy, signed in as that login: `SELECT COUNT(*) FROM (SELECT id, alias, password FROM appcgreennewdb.users WHERE user_type = 'super_admin' AND is_active = 1) x;` gives at least 1. Without this nobody can sign in as Super Admin after the deploy.
+3. After the deploy, remove `backend/src/database/admin-password.ts`, its npm script and the `admin_password` table. The older version still on the live site needs them until then.
+
+On a developer's computer the CGreen VPN and the SSH tunnel must be on to sign in as Super Admin.
 
 ## Who may do what
 
@@ -19,7 +47,8 @@ On screen a merchant is called a **CSP**. In the code and database it is still `
 
 | | Super Admin | Super distributor | Distributor |
 |---|---|---|---|
-| Add partners (one, or a sheet) | Any level | Distributors, and CSPs under one of their distributors | CSPs under themselves |
+| Add partners (one, or a sheet) | Any level, and agents | Distributors, and CSPs under one of their distributors | CSPs under themselves |
+| The same, with onboarding on | One at a time with the form, or a sheet without it | One at a time with the form, no sheet | One at a time with the form, no sheet |
 | Add a number that is already registered | Updates that partner | Refused | Refused |
 | See scans, referrals and onboarded customers | Everyone | Their network | Their network |
 | See customers | Full name, full mobile number and loan status; also scan locations | First name, last 4 digits and loan status | First name, last 4 digits and loan status |
@@ -29,19 +58,19 @@ On screen a merchant is called a **CSP**. In the code and database it is still `
 | Switch off and on | Yes | Their network, but can't undo a switch-off by Relive | Their network, but can't undo a switch-off from above |
 | Move under someone else, delete | Yes | No | No |
 
-- The Super Admin sees customers in full, on the page and in the report (decided 28 December 2026). Every other level, CSPs included, sees "Neha ####" and "###### 6009": the first name and the last 4 digits. The rest never leaves the server. Since 28 December 2026 a CSP also sees each customer's loan status or why they aren't onboarded yet, as their commission depends on it.
+- The Super Admin sees customers in full, on the page and in the report (decided 28 December 2026). Everyone else, CSPs and agents included, sees "Neha ####" and "###### 6009": the first name and the last 4 digits. The rest never leaves the server. Since 28 December 2026 a CSP also sees each customer's loan status or why they aren't onboarded yet, as their commission depends on it.
 - The privacy policy says that partners see this ("Who we share it with", added 28 December 2026). Customers who sign in from then on are recorded as agreeing to `relive-consent-v4`; older consents are for a policy without that line.
 - A super distributor's or distributor's numbers are the totals of everyone under them. They have no QR code, and their mobile number is not a referral code.
 - Switching off a distributor signs them out. The CSPs under them keep working.
 - Someone with partners under them can't be deleted until those are moved or deleted.
-- To change someone's level, delete them, then add the number again at the new level. Their history stays.
+- To change someone's level, delete them, then add the number again at the new level. Their history stays. A sheet can't do it in passing: a CSP listed as an agent is refused, because that would show their number to customers. With onboarding on, the Super Admin can change it before approving them, and nothing has to be filled in again.
 - Moving a CSP or distributor moves all their numbers, past ones too, to the new network.
 
 ## The dashboard, top to bottom
 
 Made simpler on 28 December 2026, for a Super Admin who sees it for the first time.
 
-1. **Who manages whom:** how many super distributors, distributors and CSPs there are. A click shows them in the list.
+1. **Who manages whom:** how many super distributors, distributors and CSPs there are, and beside them the agents. A click shows them in the list.
 2. **Four numbers since the start:** QR scans, Registered (signed up and gave their PAN), Onboarded (their credit report is ready), and Commission (paid and still to pay, from the sheet).
 3. **The last 30 days** as a chart, and the CSPs who bring in most. A distributor sees their own commission there.
 4. **The list,** with everyone right under the person they work under. "View team" opens a distributor's page, "QR code" a CSP's code.
@@ -51,6 +80,8 @@ Words on screen: "switched off" is `active = false`, and "deleted" with past num
 ## All customers
 
 Added 28 December 2026, for the Super Admin only. **Partners | Customers** at the top of the first page switches to a list of every customer, also those who came without a partner, newest first. Search by name or mobile number, or show only: Write-off, NPA, Asked for help, Not onboarded.
+
+**Only the newest 10 are shown** (decided 31 December 2026); the search finds the others. A picked list, such as Write-off, also starts with 10 and has a "Show all" button. The customers on a partner's page and on the partners' own dashboards work the same way. There the search looks through that partner's latest 2,000, and partners still get only the first name and last 4 digits, so they can search by those.
 
 - Someone is in the list once they have entered the OTP. A number that was only typed isn't: it may be someone else's.
 - "Only signed in": they confirmed their number and stopped before giving their name.
@@ -82,7 +113,7 @@ Added 28 December 2026. Every level has **Download report** at the top of their 
 |---|---|
 | Excel: full report | Tabs: Summary, Partners, Customers, Last 30 days. A CSP has QR codes instead of Partners |
 | CSV: partners | The Partners tab. Not for a CSP |
-| CSV: customers | The Customers tab: all of them, not only the latest 50 as on the page |
+| CSV: customers | The Customers tab: all of them, not only the newest 10 as on the page |
 
 - It shows nothing the person can't see on their pages. The Super Admin: every partner and **every customer, also those who came without a partner** ("Relive directly"), with full names and numbers, and the sheet's other columns. The same file is on their Partners and Customers pages. Distributors: only the people under them. For distributors and CSPs, customers show as "Neha ####" and "###### 6009".
 - In the Partners tab a distributor's numbers include everyone under them, as on the page, so adding up that column counts people twice. The Summary has the right totals. The Super Admin's Summary counts all customers, and those brought in by partners apart.
@@ -107,7 +138,7 @@ The Super Admin uploads the company's sheet ("Relive Import Format.xlsx") at **P
 
 | Column | Needed | What to write |
 |---|---|---|
-| User Type | No | Super Distributor, Distributor or CSP. Blank: the level picked on the page |
+| User Type | No | Super Distributor, Distributor, CSP or Agent (leave "works under" blank for an agent). Blank: the level picked on the page |
 | User Name | Yes | Shop, business or person |
 | User Mobile No | Yes | The number they sign in with |
 | No of Enquiry, Commission of Per Enquiry, Enquiry Commission Generated, Amount Settled, Settled Amount Commission, Total Commission, Commission Paid, Commission Pending | No | A whole number of enquiries, and amounts in rupees (not percentages). Shown on the dashboards under "Commission" |
@@ -120,7 +151,7 @@ The Super Admin uploads the company's sheet ("Relive Import Format.xlsx") at **P
 - Uploading the sheet again doesn't switch on someone who is switched off. Someone deleted earlier does come back; the page says so first.
 - A row with a problem is listed by its row number and left out; the others are saved. Fix it and upload the same sheet again: partners already added are updated, not doubled.
 - The "anything else" columns are stored encrypted and only the Super Admin sees them. Of an Aadhaar number only the last 4 digits are kept; the rest never leaves the browser.
-- Super distributors and distributors can upload a sheet too, but only its names and mobile numbers are used.
+- Super distributors and distributors can upload a sheet too, but only its names and mobile numbers are used. Not with onboarding on: their new partners fill in the form.
 
 Later, partners are meant to come from the company's own user table instead of a sheet.
 
@@ -136,12 +167,31 @@ Later, partners are meant to come from the company's own user table instead of a
 
 ## Release
 
-No new environment variables.
+Decided 31 December 2026: **first the new code on the database the live site has now, then a move to the new database.** The Super Admin's sign-in needs a right on CGreen's database first: see [above](#before-the-live-site-can-use-it).
 
-1. Run the migrations on the live database **before** deploying: `npm run db:migrate`. They only add to the database, and the code already running keeps working with it. The two for the levels and the commission figures ran on 26 December 2026; the one for help tickets (`20261228120000_partner_tickets`) is separate.
-2. Deploy the API and the website together. Every existing merchant becomes a CSP directly under the Super Admin.
-3. Upload the onboarding sheet, or add the super distributors and then the distributors by hand. The existing CSPs can be in the sheet too (same mobile number, with "Works Under"), or use "Change who they work under".
-4. Before the next `sync-relivedb`, add the same columns and tables to `relivedb` (MySQL). Until then the script stops without changing anything:
+### First: the new code
+
+Build both again and deploy the API and the website together. Every existing merchant becomes a CSP directly under the Super Admin.
+
+No migrations and no new environment variables. The live database (Neon branch `production`) stays as it is. It has everything the levels and the commission figures need since 26 December 2026.
+
+Two things don't work until the move, because their tables aren't there: help tickets (the **Help** and **Tickets** windows say "Something went wrong"; partners can still email), and onboarding, which stays off without `KYC_ENCRYPTION_KEY`. **Don't set that key before the move.** Everything else was tried on a database in the same state on 31 December 2026.
+
+### Then: the move to the new database
+
+The new database is the Neon branch `partner-hierarchy`, a copy of `production` from 31 December 2026. In this order, at a quiet time:
+
+1. Stop the live API, so nobody signs up halfway. What is saved in the old database after step 2 isn't in the new one.
+2. Reset the branch `partner-hierarchy` from `production`, so that everyone who signed up since the copy is in it. This also removes what was tried out on the branch.
+3. Run the migrations on that branch (`npm run db:migrate` with its addresses): `20261228120000_partner_tickets` and `20261230120000_partner_onboarding`.
+4. Compare the number of customers and partners in both.
+5. In the live server's `backend/.env`, put the branch's addresses in `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUDIT_DATABASE_URL` and `AUDIT_DATABASE_URL_UNPOOLED`, and set `KYC_ENCRYPTION_KEY` (see [onboarding's release steps](partner-onboarding.md#release)). Start the API.
+6. In Neon, make the branch the default one and protect it. Keep the old one for a while, and don't write to it.
+
+### After the first deploy
+
+1. Upload the onboarding sheet, or add the super distributors and then the distributors by hand. The existing CSPs can be in the sheet too (same mobile number, with "Works Under"), or use "Change who they work under".
+2. Before the next `sync-relivedb`, add the same columns and tables to `relivedb` (MySQL). Until then the script stops without changing anything:
 
 ```sql
 ALTER TABLE agents

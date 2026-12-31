@@ -3,11 +3,17 @@
 import { randomUUID } from "node:crypto";
 import readXlsxFile from "read-excel-file/node";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "./app.js";
 import { audit, production } from "./database/clients.js";
 import { hashMobile } from "./lib/crypto.js";
-import { setAdminPassword } from "./middleware/auth.js";
+import { STAFF_LOGIN } from "./testing/cgreen-staff.js";
+
+// CGreen's staff table, where Super Admins come from, is a stand-in here.
+vi.mock("./database/cgreen.js", () => import("./testing/cgreen-staff.js"));
+
+// Onboarding off, as on a server without KYC_ENCRYPTION_KEY: distributors add partners at once. With it on: partner-onboarding.e2e.test.ts.
+vi.mock("./config/env.js", async (original) => ({ ...(await original<typeof import("./config/env.js")>()), onboardingOn: false }));
 
 // Numbers used only here.
 const numbers = Array.from({ length: 30 }, (_, i) => `91234572${String(i).padStart(2, "0")}`);
@@ -18,7 +24,6 @@ type Row = { id: string; mobile: string; kind: string; parentId: string | null; 
 
 const ADMIN = "/api/v1/admin/agents";
 const NETWORK = "/api/v1/merchant/network";
-let original: { id: number; password: string; updatedAt: Date } | null;
 let staff: Client;
 // Two separate networks: sd1 > d1 > c1, and sd1 > d2 > c2; sd3 > d3 > c3.
 const ids = {} as Record<"sd1" | "d1" | "d2" | "c1" | "c2" | "sd3" | "d3" | "c3", string>;
@@ -51,10 +56,8 @@ async function signIn(mobile: string, client = request.agent(app)) {
 
 beforeAll(async () => {
   await cleanUp();
-  original = await production.adminPassword.findUnique({ where: { id: 1 } });
-  await setAdminPassword("test-admin-password");
   staff = request.agent(app);
-  await staff.post("/api/v1/admin/login").send({ password: "test-admin-password" }).expect(204);
+  await staff.post("/api/v1/admin/login").send(STAFF_LOGIN).expect(204);
   const make = async (key: keyof typeof ids, kind: string, parentId?: string) => {
     mobiles[key] = fresh();
     ids[key] = (await add(staff, ADMIN, { name: `Partner ${key}`, mobile: mobiles[key], kind, parentId })).id;
@@ -72,8 +75,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await cleanUp();
-  await production.adminPassword.deleteMany();
-  if (original) await production.adminPassword.create({ data: original });
   await Promise.all([production.$disconnect(), audit.$disconnect()]);
 });
 
@@ -103,13 +104,17 @@ describe("Partner hierarchy", () => {
     await expect(production.agent.delete({ where: { id: ids.d1 } })).rejects.toThrow();
   });
 
-  it("everyone but agents signs in, each to their own part", async () => {
+  it("everyone signs in, each to their own part", async () => {
     const { body } = await signIn(mobiles.d3);
     expect(body).toEqual({ name: "Partner d3", mobileLast4: mobiles.d3.slice(-4), kind: "DISTRIBUTOR" });
     expect((await signedIn.sd1.get("/api/v1/merchant/session").expect(200)).body).toMatchObject({ authenticated: true, kind: "SUPER_DISTRIBUTOR" });
     const agent = fresh();
-    await add(staff, ADMIN, { name: "Company Agent", mobile: agent, kind: "AGENT" });
-    await request(app).post("/api/v1/merchant/auth/request-otp").send({ mobile: agent }).expect(403);
+    await add(staff, ADMIN, { name: "Relive Agent", mobile: agent, kind: "AGENT" });
+    const asAgent = await signIn(agent);
+    expect(asAgent.body).toMatchObject({ name: "Relive Agent", kind: "AGENT" });
+    await asAgent.client.get("/api/v1/merchant/performance").expect(200);
+    await asAgent.client.get(NETWORK).expect(403);
+    await asAgent.client.get(ADMIN).expect(401);
     // A distributor has no CSP dashboard, a CSP no network, and neither is staff.
     for (const path of ["performance", `pamphlets/${randomUUID()}/qr`]) expect((await signedIn.d1.get(`/api/v1/merchant/${path}`).expect(403)).body.error.code).toBe("WRONG_PARTNER_LEVEL");
     await signedIn.c1.get("/api/v1/merchant/performance").expect(200);

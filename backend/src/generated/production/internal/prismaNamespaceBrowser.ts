@@ -72,7 +72,12 @@ export const ModelName = {
   ApiTransaction: 'ApiTransaction',
   PartnerTicket: 'PartnerTicket',
   PartnerTicketMessage: 'PartnerTicketMessage',
-  SupportRequest: 'SupportRequest'
+  SupportRequest: 'SupportRequest',
+  PartnerOnboarding: 'PartnerOnboarding',
+  PartnerOnboardingPhoto: 'PartnerOnboardingPhoto',
+  PartnerOnboardingOtp: 'PartnerOnboardingOtp',
+  PartnerOnboardingSession: 'PartnerOnboardingSession',
+  PartnerOnboardingEvent: 'PartnerOnboardingEvent'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -421,6 +426,87 @@ export const SupportRequestScalarFieldEnum = {
 } as const
 
 export type SupportRequestScalarFieldEnum = (typeof SupportRequestScalarFieldEnum)[keyof typeof SupportRequestScalarFieldEnum]
+
+
+export const PartnerOnboardingScalarFieldEnum = {
+  id: 'id',
+  kind: 'kind',
+  parentId: 'parentId',
+  status: 'status',
+  mobileHash: 'mobileHash',
+  mobileLast4: 'mobileLast4',
+  mobileEncrypted: 'mobileEncrypted',
+  mobileConfirmedAt: 'mobileConfirmedAt',
+  mobileWasLast4: 'mobileWasLast4',
+  details: 'details',
+  panHash: 'panHash',
+  accountHash: 'accountHash',
+  placedByRelive: 'placedByRelive',
+  filledBy: 'filledBy',
+  consentAt: 'consentAt',
+  consentVersion: 'consentVersion',
+  sentBackStep: 'sentBackStep',
+  sentBackReason: 'sentBackReason',
+  otpFailedCount: 'otpFailedCount',
+  otpBlockedUntil: 'otpBlockedUntil',
+  submittedAt: 'submittedAt',
+  approvedAt: 'approvedAt',
+  agentId: 'agentId',
+  version: 'version',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type PartnerOnboardingScalarFieldEnum = (typeof PartnerOnboardingScalarFieldEnum)[keyof typeof PartnerOnboardingScalarFieldEnum]
+
+
+export const PartnerOnboardingPhotoScalarFieldEnum = {
+  id: 'id',
+  onboardingId: 'onboardingId',
+  kind: 'kind',
+  content: 'content',
+  bytes: 'bytes',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerOnboardingPhotoScalarFieldEnum = (typeof PartnerOnboardingPhotoScalarFieldEnum)[keyof typeof PartnerOnboardingPhotoScalarFieldEnum]
+
+
+export const PartnerOnboardingOtpScalarFieldEnum = {
+  id: 'id',
+  onboardingId: 'onboardingId',
+  otpHash: 'otpHash',
+  providerRef: 'providerRef',
+  status: 'status',
+  expiresAt: 'expiresAt',
+  resendAfter: 'resendAfter',
+  verifiedAt: 'verifiedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerOnboardingOtpScalarFieldEnum = (typeof PartnerOnboardingOtpScalarFieldEnum)[keyof typeof PartnerOnboardingOtpScalarFieldEnum]
+
+
+export const PartnerOnboardingSessionScalarFieldEnum = {
+  id: 'id',
+  onboardingId: 'onboardingId',
+  tokenHash: 'tokenHash',
+  expiresAt: 'expiresAt',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerOnboardingSessionScalarFieldEnum = (typeof PartnerOnboardingSessionScalarFieldEnum)[keyof typeof PartnerOnboardingSessionScalarFieldEnum]
+
+
+export const PartnerOnboardingEventScalarFieldEnum = {
+  id: 'id',
+  onboardingId: 'onboardingId',
+  by: 'by',
+  what: 'what',
+  createdAt: 'createdAt'
+} as const
+
+export type PartnerOnboardingEventScalarFieldEnum = (typeof PartnerOnboardingEventScalarFieldEnum)[keyof typeof PartnerOnboardingEventScalarFieldEnum]
 
 
 export const SortOrder = {

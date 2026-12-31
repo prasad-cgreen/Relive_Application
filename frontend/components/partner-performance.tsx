@@ -8,7 +8,7 @@ import { AlertCircle, BadgeCheck, FileCheck2, Loader2, QrCode, ScanLine, Trash2,
 import { useState } from "react";
 import { formatMobile, plural, ui } from "./agent-admin-dialogs";
 import {
-  ActivityCard, Choice, CommissionCard, day, dayTime, Kpi, Kpis, LINE, num, pct, Row, SCANS, Section, share, visitorsHint, type CommissionFigures, type Day,
+  ActivityCard, Choice, CommissionCard, day, dayTime, firstOf, Kpi, Kpis, LINE, ListEnd, matchesSearch, num, pct, Row, SCANS, SearchBox, Section, share, visitorsHint, type CommissionFigures, type Day,
 } from "./dashboard-ui";
 
 export type PerformanceQr = {
@@ -219,23 +219,28 @@ export const NO_REPORT: Record<NoReportReason, { label: string; happened: string
 const LOAN = "sm:w-24";
 const STEP = "sm:w-24";
 
+/** The newest ten; the search finds the rest. */
 function Customers({ data, wide, onOpen }: { data: Performance; wide: boolean; onOpen?: (id: string) => void }) {
   const [filter, setFilter] = useState<CustomerFilter>("ALL");
+  const [query, setQuery] = useState("");
+  const [all, setAll] = useState(false); // of the picked list
   const { recent, totals } = data;
-  const matching = (value: CustomerFilter) => recent.filter((customer) => value === "ALL" || customer.status === value);
-  const shown = matching(filter);
+  const found = recent.filter((customer) => matchesSearch(query, customer));
+  const matching = (value: CustomerFilter) => found.filter((customer) => value === "ALL" || customer.status === value);
+  const shown = firstOf(matching(filter), query, all);
   const full = recent.some((customer) => customer.mobile !== undefined); // the Super Admin: nothing hidden
   return (
     <Section
       title="Customers" className={wide ? "lg:col-span-3" : "lg:col-span-2"}
       hint={`${totals.registrations > recent.length ? `Latest ${recent.length} of ${num(totals.registrations)}. ` : ""}${full ? "Click a name for their score, loans and visits. Only the Super Admin sees this" : "Only their first name and the last 4 digits of their number"}.`}
-      aside={recent.length > 0 && <Choice label="Show customers" value={filter} onChange={setFilter} options={CUSTOMER_FILTERS.map((option) => ({ ...option, count: matching(option.value).length }))} />}
+      aside={recent.length > 0 && <Choice label="Show customers" value={filter} onChange={(value) => { setFilter(value); setAll(false); }} options={CUSTOMER_FILTERS.map((option) => ({ ...option, count: matching(option.value).length }))} />}
     >
+      {recent.length > 0 && <SearchBox value={query} onChange={setQuery} placeholder={full ? "Search by name or mobile number" : "Search by first name or mobile number"} label="Search these customers" className="mt-4" />}
       {shown.length === 0 ? (
-        <p className={`grid flex-1 place-items-center py-10 text-center text-sm ${ui.muted}`}>{recent.length ? "No customers here." : "No one has registered yet."}</p>
+        <p className={`grid flex-1 place-items-center py-10 text-center text-sm ${ui.muted}`}>{!recent.length ? "No one has registered yet." : query.trim() ? `No customers match “${query.trim()}”.` : "No customers here."}</p>
       ) : (
         // relative: keeps the rows' screen-reader text inside the scroll box, or it stretches the page
-        <ul className="relative mt-3 max-h-[36rem] divide-y divide-[#eef3f0] overflow-y-auto">
+        <ul className={`relative mt-3 divide-y divide-[#eef3f0] ${shown.length > 10 ? "max-h-[36rem] overflow-y-auto" : ""}`}>
           <li className={`sticky top-0 z-10 flex gap-3 bg-white py-2 pr-1 text-xs font-medium max-sm:hidden ${ui.muted}`} aria-hidden="true">
             <span className="flex-1">Customer</span><span className={LOAN}>Loan status</span><span className={STEP}>Progress</span>
           </li>
@@ -283,6 +288,7 @@ function Customers({ data, wide, onOpen }: { data: Performance; wide: boolean; o
           ))}
         </ul>
       )}
+      <ListEnd shown={shown.length} total={matching(filter).length} query={query} onAll={filter === "ALL" ? undefined : () => setAll(true)} className="border-t border-[#eef3f0] pt-4" />
     </Section>
   );
 }

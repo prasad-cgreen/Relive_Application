@@ -59,9 +59,10 @@ COPY shared/package.json shared/
 COPY --from=backend-build /app/shared/dist shared/dist
 COPY backend/package.json backend/
 COPY --from=backend-build /app/backend/dist backend/dist
-# The AI summary prompt is read from backend/prompts at run time.
+# The AI summary prompt is read from backend/prompts at run time, and the PIN code and bank branch lists from backend/data.
 COPY backend/prompts backend/prompts
-# The API resolves prompts/ and .env relative to its working directory.
+COPY backend/data backend/data
+# The API resolves prompts/, data/ and .env relative to its working directory.
 WORKDIR /app/backend
 USER node
 EXPOSE 4100

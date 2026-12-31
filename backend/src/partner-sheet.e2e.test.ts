@@ -1,11 +1,17 @@
 // The Super Admin's onboarding sheet: partners of every level, with whatever else it says about them
 // (docs/partner-hierarchy.md). Writes to DATABASE_URL: staging only (npm test).
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "./app.js";
 import { audit, production } from "./database/clients.js";
 import { hashMobile } from "./lib/crypto.js";
-import { setAdminPassword } from "./middleware/auth.js";
+import { STAFF_LOGIN } from "./testing/cgreen-staff.js";
+
+// CGreen's staff table, where Super Admins come from, is a stand-in here.
+vi.mock("./database/cgreen.js", () => import("./testing/cgreen-staff.js"));
+
+// Onboarding off, as on a server without KYC_ENCRYPTION_KEY: distributors add partners at once. With it on: partner-onboarding.e2e.test.ts.
+vi.mock("./config/env.js", async (original) => ({ ...(await original<typeof import("./config/env.js")>()), onboardingOn: false }));
 
 // Numbers used only here.
 const numbers = Array.from({ length: 80 }, (_, i) => `91234574${String(i).padStart(2, "0")}`);
@@ -13,7 +19,6 @@ let next = 0;
 const fresh = () => numbers[next++]!;
 type Client = ReturnType<typeof request.agent>;
 const ADMIN = "/api/v1/admin/agents";
-let original: { id: number; password: string; updatedAt: Date } | null;
 let staff: Client;
 
 async function cleanUp() {
@@ -40,16 +45,12 @@ async function signIn(mobile: string) {
 
 beforeAll(async () => {
   await cleanUp();
-  original = await production.adminPassword.findUnique({ where: { id: 1 } });
-  await setAdminPassword("test-admin-password");
   staff = request.agent(app);
-  await staff.post("/api/v1/admin/login").send({ password: "test-admin-password" }).expect(204);
+  await staff.post("/api/v1/admin/login").send(STAFF_LOGIN).expect(204);
 }, 60_000);
 
 afterAll(async () => {
   await cleanUp();
-  await production.adminPassword.deleteMany();
-  if (original) await production.adminPassword.create({ data: original });
   await Promise.all([production.$disconnect(), audit.$disconnect()]);
 });
 
@@ -62,16 +63,24 @@ describe("Onboarding sheet", () => {
       { mobile: agent, level: "Agent" },
       { mobile: sd, name: "Sheet Mehta", level: "Super Distributor" },
     ]);
-    // Company agents are no longer added; the rest of the sheet is.
-    expect(result).toEqual({ added: 3, updated: 0, errors: [{ row: expect.any(Number), message: expect.stringContaining("User type “Agent” isn't known") }] });
-    expect(await production.agent.count({ where: { mobileHash: hashMobile(agent) } })).toBe(0);
+    expect(result).toEqual({ added: 4, updated: 0, errors: [] });
+    expect(await find(agent)).toMatchObject({ kind: "AGENT", parentId: null, qrCodes: [{}] });
     const [top, middle, shop] = [await find(sd), await find(d), await find(csp)];
     expect([top.kind, middle.kind, shop.kind]).toEqual(["SUPER_DISTRIBUTOR", "DISTRIBUTOR", "MERCHANT"]);
     expect([top.parentId, middle.parentId, shop.parentId]).toEqual([null, top.id, middle.id]);
     expect([top, middle, shop].map((partner) => partner.qrCodes.length)).toEqual([0, 0, 1]);
 
-    for (const mobile of [sd, d, csp]) expect((await (await signIn(mobile)).get("/api/v1/merchant/session").expect(200)).body).toMatchObject({ authenticated: true });
+    for (const mobile of [sd, d, csp, agent]) expect((await (await signIn(mobile)).get("/api/v1/merchant/session").expect(200)).body).toMatchObject({ authenticated: true });
   }, 60_000);
+
+  it("an agent is under nobody, and a CSP doesn't become one by a typo: an agent's number is shown to customers", async () => {
+    const [agent, csp] = [fresh(), fresh()];
+    await upload([{ mobile: csp, level: "CSP" }]);
+    const { added, errors } = await upload([{ mobile: agent, level: "Agent", under: "Sheet Mehta" }, { mobile: csp, level: "Agent" }]);
+    expect(added).toBe(0);
+    expect(errors.map(({ message }: { message: string }) => message)).toEqual([expect.stringContaining("An agent can't work under another partner"), expect.stringContaining("This number is already a CSP")]);
+    expect(await find(csp)).toMatchObject({ kind: "MERCHANT" });
+  });
 
   it("commission figures are copied from the sheet, the latest one counts, and earlier ones are kept", async () => {
     const [csp, blank] = [fresh(), fresh()];

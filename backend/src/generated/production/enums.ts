@@ -152,3 +152,14 @@ export const SupportStatus = {
 } as const
 
 export type SupportStatus = (typeof SupportStatus)[keyof typeof SupportStatus]
+
+
+export const OnboardingStatus = {
+  DRAFT: 'DRAFT',
+  OTP_PENDING: 'OTP_PENDING',
+  WAITING: 'WAITING',
+  SENT_BACK: 'SENT_BACK',
+  APPROVED: 'APPROVED'
+} as const
+
+export type OnboardingStatus = (typeof OnboardingStatus)[keyof typeof OnboardingStatus]

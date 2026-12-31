@@ -3,25 +3,28 @@ import { request as httpsRequest } from "node:https";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import express, { type NextFunction, type Request, type Response } from "express";
-import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import {
-  agentImportSchema, agentSchema, bureauMobileSchema, changeAdminPasswordSchema, concernSchema, contactSchema, kycSchema, manualProfileSchema, merchantLoginSchema,
+  adminLoginSchema, agentImportSchema, agentSchema, bureauMobileSchema, concernSchema, contactSchema, kycSchema, manualProfileSchema, merchantLoginSchema,
   mobileSchema, pamphletSchema, panProfileSchema, parentSchema, refersCustomers, requestOtpSchema, reportRequestSchema, supportRequestSchema, ticketMessageSchema, ticketSchema,
   verifyOtpSchema,
 } from "@relive/shared";
 import { z, ZodError } from "zod";
-import { env, turnstileOn } from "./config/env.js";
+import { env, onboardingOn, turnstileOn } from "./config/env.js";
 import { audit, production } from "./database/clients.js";
 import {
-  ADMIN_COOKIE, ADMIN_TTL_MS, adminPassword, adminToken, canSignIn, findPartnerSession, findSession, MERCHANT_COOKIE, requireAdmin, requireAuth, requireDistributor,
-  requireMerchant, requirePartner, SESSION_COOKIE, setAdminPassword,
+  ADMIN_COOKIE, ADMIN_TTL_MS, adminToken, canSignIn, findPartnerSession, findSession, MERCHANT_COOKIE, requireAdmin, requireAuth, requireDistributor,
+  requireMerchant, requirePartner, SESSION_COOKIE,
 } from "./middleware/auth.js";
-import { decrypt, encrypt, hashMobile, hashOtp, hashPan, hashToken, newToken, samePassword, secureEqual } from "./lib/crypto.js";
+import { decrypt, encrypt, hashMobile, hashOtp, hashPan, hashToken, newToken, secureEqual } from "./lib/crypto.js";
 import { HttpError, ProviderError, SUPPORT_EMAIL, SUPPORT_PHONE } from "./lib/errors.js";
+import {
+  assertSendAllowed, LOCKOUT_MS, OTP_MAX_FAILED_ATTEMPTS, OTP_RESEND_AFTER_MS, OTP_SEND_WINDOW_MS, OTP_TTL_MS, perIp, scenario, secondsUntil,
+} from "./lib/requests.js";
 import { toCsv, toXlsx } from "./lib/spreadsheet.js";
+import { devOtp, directories, onboardings, onThisPhone, openForm, ownForm } from "./routes/onboarding.js";
 import { stepForStage, trackJourney, writeAudit } from "./services/audit.js";
-import { maskPanPhone, panPhoneMatches, providers, type BureauInput, type MockScenario } from "./services/providers.js";
+import { maskPanPhone, panPhoneMatches, providers, type BureauInput } from "./services/providers.js";
 import { getWorkflow, lastReportRefusal } from "./services/workflow.js";
 import { placeName, scansByCity } from "./services/geocode.js";
 import { cspReport, networkReport, type Report } from "./services/report.js";
@@ -33,6 +36,7 @@ import {
   scanAreas, setVisitLocation,
   resolveReferral, saveReferral, setPublicPhone,
 } from "./services/referral.js";
+import { confirmOtp, findOnboarding, findOnboardingOtp, onboardingByMobile, opensWithoutOtp, sendOnboardingOtp } from "./services/onboarding.js";
 import { getCreditOverview } from "./services/credit-score.js";
 import { getDashboardInsight } from "./services/dashboard-insight.js";
 import { getHindiName } from "./services/hindi-name.js";
@@ -41,6 +45,7 @@ import { emailOnboarded } from "./services/onboarding-email.js";
 import { echoedRequestIdentity, extractReportIdentity, matchReportIdentity, reportListsMobile } from "./services/report-identity.js";
 import { reportPdfLink, saveReportPdf } from "./services/report-pdf.js";
 import { collectionsSummary } from "./services/collections.js";
+import { checkAdmin } from "./services/company-admin.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -59,20 +64,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// Per-IP limits. Skipped under the test runner (one IP for every test); per-user OTP/PAN/report limits still apply.
-// Over the limit: the same JSON error as every other failure, so the app says "too many tries", not "can't reach Relive".
-const perIp = (windowMs: number, limit: number) => rateLimit({
-  windowMs, limit, standardHeaders: "draft-8", legacyHeaders: false, skip: () => env.NODE_ENV === "test",
-  handler: (_req, _res, next) => next(new HttpError(429, "RATE_LIMITED", "Too many requests. Please wait a few minutes and try again", true)),
-});
 const authLimiter = perIp(10 * 60_000, 20);
 const sensitiveLimiter = perIp(10 * 60_000, 30);
-
-const scenarios = z.enum(["success", "business_failure", "technical_failure", "timeout", "invalid_response", "no_record"]);
-function scenario(req: Request): MockScenario {
-  if (env.NODE_ENV === "production") return "success";
-  return scenarios.catch("success").parse(req.header("x-relive-mock-scenario"));
-}
 
 function userContext(req: Request) {
   if (!req.userId) throw new HttpError(401, "AUTH_REQUIRED", "Please log in to continue");
@@ -95,18 +88,10 @@ app.get("/api/v1/public/collections", async (_req, res) => {
   }
 });
 
-const OTP_TTL_MS = 5 * 60_000;
-const OTP_RESEND_AFTER_MS = 10_000;
-const OTP_MAX_FAILED_ATTEMPTS = 3; // counted per user, so resending does not reset them
-const OTP_MAX_SENDS = 5; // per OTP_SEND_WINDOW_MS per user
-const OTP_SEND_WINDOW_MS = 30 * 60_000;
-const LOCKOUT_MS = 15 * 60_000;
 const SESSION_TTL_MS = 8 * 60 * 60_000;
 // Customer care number shown in user-facing errors. Keep in sync with frontend/lib/contact.ts.
 // Same options when setting and clearing, or the browser keeps the old cookie.
 const sessionCookie = () => ({ httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "lax" as const, path: "/" });
-
-const secondsUntil = (date: Date) => Math.max(1, Math.ceil((date.getTime() - Date.now()) / 1000));
 
 function assertNotLocked(user: { status: string; blockedUntil: Date | null }) {
   if (user.status === "BLOCKED") throw new HttpError(403, "ACCOUNT_BLOCKED", `This account is blocked. Please contact customer care on ${SUPPORT_PHONE}`);
@@ -121,16 +106,6 @@ async function assertCanSendOtp(userId: string) {
     production.otpTransaction.count({ where: { userId, createdAt: { gt: new Date(Date.now() - OTP_SEND_WINDOW_MS) } } }),
   ]);
   assertSendAllowed(last, recentSends);
-}
-
-/** Resend gap and send limit, from the latest OTP and the number sent in the last OTP_SEND_WINDOW_MS (customers and merchants). */
-function assertSendAllowed(last: { resendAfter: Date } | null, recentSends: number) {
-  if (last && last.resendAfter > new Date()) {
-    throw new HttpError(429, "RESEND_TOO_SOON", "Please wait before requesting another OTP", true, { retryAfterSeconds: secondsUntil(last.resendAfter) });
-  }
-  if (recentSends >= OTP_MAX_SENDS) {
-    throw new HttpError(429, "OTP_SEND_LIMIT", "Too many OTP requests. Please try again in 30 minutes", true);
-  }
 }
 
 /** Sends an OTP to `mobile` (login number or an alternate bureau number). Cooldown and limits are shared per user. */
@@ -899,30 +874,22 @@ app.get("/api/v1/dashboard", requireAuth, async (req, res) => {
   res.json(await getCreditOverview(userId));
 });
 
-// Super Admin (/admin/agents), for staff: one shared password, stored in the database. Strict cookie,
-// scoped to these routes.
+// Super Admin (/admin/agents): the super admins in CGreen's own staff table, with the alias and password they have there
+// (services/company-admin.ts). They change them there, never here. Strict cookie, scoped to these routes.
 const adminCookie = () => ({ httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "strict" as const, path: "/api/v1/admin" });
 const adminLoginLimiter = perIp(15 * 60_000, 10);
 const agentId = z.string().uuid("Unknown agent");
 
 app.post("/api/v1/admin/login", adminLoginLimiter, async (req, res) => {
-  const stored = await adminPassword();
-  const { password } = z.object({ password: z.string().max(200) }).parse(req.body);
-  const ok = samePassword(password, stored);
-  await writeAudit({ eventType: "ADMIN_LOGIN", status: ok ? "SUCCESS" : "WRONG_PASSWORD", requestId: req.requestId, metadata: { ipAddress: req.ip ?? null } });
-  if (!ok) throw new HttpError(401, "ADMIN_PASSWORD_WRONG", "That password isn't right");
-  res.cookie(ADMIN_COOKIE, adminToken(Date.now() + ADMIN_TTL_MS, stored), { ...adminCookie(), maxAge: ADMIN_TTL_MS });
-  res.status(204).end();
-});
-
-// Change the shared password from the page. This browser stays signed in; everyone else has to sign in again.
-app.post("/api/v1/admin/password", adminLoginLimiter, requireAdmin, async (req, res) => {
-  const { current, next } = changeAdminPasswordSchema.parse(req.body);
-  const ok = samePassword(current, await adminPassword());
-  await writeAudit({ eventType: "ADMIN_PASSWORD_CHANGED", status: ok ? "SUCCESS" : "WRONG_PASSWORD", requestId: req.requestId, metadata: { ipAddress: req.ip ?? null } });
-  if (!ok) throw new HttpError(422, "ADMIN_CURRENT_PASSWORD_WRONG", "Your current password isn't right");
-  await setAdminPassword(next);
-  res.cookie(ADMIN_COOKIE, adminToken(Date.now() + ADMIN_TTL_MS, next), { ...adminCookie(), maxAge: ADMIN_TTL_MS });
+  const { alias, password } = adminLoginSchema.parse(req.body);
+  const admin = await checkAdmin(alias, password);
+  // What was typed is never written down: people type passwords into the wrong box.
+  await writeAudit({
+    eventType: "ADMIN_LOGIN", status: admin ? "SUCCESS" : "WRONG_PASSWORD", requestId: req.requestId,
+    metadata: { ipAddress: req.ip ?? null, ...(admin && { companyUserId: admin.id, alias: admin.alias }) },
+  });
+  if (!admin) throw new HttpError(401, "ADMIN_LOGIN_WRONG", "That alias or password isn't right");
+  res.cookie(ADMIN_COOKIE, adminToken(Date.now() + ADMIN_TTL_MS, admin), { ...adminCookie(), maxAge: ADMIN_TTL_MS });
   res.status(204).end();
 });
 
@@ -940,6 +907,10 @@ const superAdminOnly = (req: Request<{ id: string }>, _res: Response, next: Next
 // Adding tells a distributor whether a number is already registered, so it is limited for them.
 const addLimiter = perIp(10 * 60_000, 60);
 const limitAdding = (req: Request, res: Response, next: NextFunction) => (req.manager ? addLimiter(req, res, next) : next());
+// With onboarding on, only the Super Admin adds someone as a partner at once. A distributor's new partner fills in the form
+// (routes/onboarding.ts) and works after Relive approves them.
+const needsApproval = (req: Request, _res: Response, next: NextFunction) =>
+  next(req.manager && onboardingOn ? new HttpError(403, "ONBOARDING_NEEDED", "New partners fill in their form first. Use Add partner on your dashboard") : undefined);
 /** Who made a change, for the audit log. */
 const changedBy = (req: Request) => ({ by: req.manager?.id ?? "ADMIN" });
 
@@ -971,7 +942,7 @@ partners.get("/report", reportLimiter, async (req, res) => {
 });
 
 // Adds a partner. For the Super Admin an existing number is updated instead (and brought back if it was archived).
-partners.post("/", limitAdding, async (req, res) => {
+partners.post("/", needsApproval, limitAdding, async (req, res) => {
   const { parentId, ...partner } = agentSchema.parse(req.body);
   const agent = await savePartner(req.manager!, { ...partner, parentId: await placeUnder(req.manager!, partner.kind, parentId) });
   await writeAudit({
@@ -982,7 +953,7 @@ partners.post("/", limitAdding, async (req, res) => {
 });
 
 // Sheet upload: the browser reads the file and sends its rows in batches (services/hierarchy.ts importPartners).
-partners.post("/import", limitAdding, async (req, res) => {
+partners.post("/import", needsApproval, limitAdding, async (req, res) => {
   const sheet = agentImportSchema.parse(req.body);
   const { added, updated, errors } = await importPartners(req.manager!, sheet);
   await writeAudit({
@@ -1137,6 +1108,12 @@ app.post("/api/v1/admin/tickets/:id/close", requireAdmin, async (req, res) => {
   res.status(204).end();
 });
 
+// Partner onboarding (routes/onboarding.ts): the new partners of whoever manages them, and a new partner's own form.
+app.use("/api/v1/admin/agents/onboardings", requireAdmin, onboardings);
+app.use("/api/v1/merchant/network/onboardings", requireDistributor, onboardings);
+app.use("/api/v1/merchant/onboarding", ownForm);
+app.use("/api/v1/public/directories", directories);
+
 app.use("/api/v1/admin/agents", requireAdmin, partners);
 app.use("/api/v1/merchant/network", requireDistributor, partners);
 
@@ -1152,6 +1129,18 @@ app.post("/api/v1/merchant/auth/request-otp", authLimiter, async (req, res) => {
   await assertHuman(turnstileToken, req.requestId);
   const partner = await production.agent.findFirst({ where: { mobileHash: hashMobile(mobile) } });
   if (!partner || !canSignIn(partner)) {
+    // Being onboarded: their form opens, in place of a dashboard. An OTP only when there is something personal in it already.
+    const onboarding = onboardingOn && (!partner || partner.archivedAt) ? await onboardingByMobile(mobile) : null;
+    if (onboarding) {
+      const here = await onThisPhone(req);
+      if (opensWithoutOtp(onboarding, here)) {
+        if (here?.id !== onboarding.id) await openForm(req, res, onboarding);
+        return void res.json({ onboarding: true });
+      }
+      const sent = await sendOnboardingOtp(onboarding, scenario(req));
+      await writeAudit({ eventType: "ONBOARDING_OTP_SENT", status: "SUCCESS", requestId: req.requestId, metadata: { onboardingId: onboarding.id, mobileLast4: mobile.slice(-4), by: "SIGN_IN" } });
+      return void res.status(201).json({ ...sent, ...devOtp() });
+    }
     await writeAudit({ eventType: "MERCHANT_LOGIN_REFUSED", status: "NOT_A_MERCHANT", requestId: req.requestId, metadata: { mobileLast4: mobile.slice(-4) } });
     throw notAPartner();
   }
@@ -1173,8 +1162,7 @@ app.post("/api/v1/merchant/auth/request-otp", authLimiter, async (req, res) => {
   ]);
   await writeAudit({ eventType: "MERCHANT_OTP_SENT", status: "SUCCESS", requestId: req.requestId, transactionId, metadata: { partnerId: partner.id, mobileLast4: mobile.slice(-4) } });
   res.status(201).json({
-    transactionId, mobileLast4: mobile.slice(-4), expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: OTP_RESEND_AFTER_MS / 1000,
-    ...(env.NODE_ENV !== "production" && env.OTP_PROVIDER === "mock" && { devOtp: env.OTP_MOCK_CODE }),
+    transactionId, mobileLast4: mobile.slice(-4), expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: OTP_RESEND_AFTER_MS / 1000, ...devOtp(),
   });
 });
 
@@ -1182,7 +1170,14 @@ app.post("/api/v1/merchant/auth/request-otp", authLimiter, async (req, res) => {
 app.post("/api/v1/merchant/auth/verify-otp", authLimiter, async (req, res) => {
   const data = verifyOtpSchema.parse(req.body);
   const transaction = await production.partnerOtpTransaction.findUnique({ where: { id: data.transactionId }, include: { partner: true } });
-  if (!transaction) throw new HttpError(400, "OTP_TRANSACTION_NOT_FOUND", "OTP request was not found. Request a new OTP");
+  if (!transaction) {
+    // Someone being onboarded: signing in confirms their number too.
+    const sent = onboardingOn ? await findOnboardingOtp(data.transactionId) : null;
+    if (!sent) throw new HttpError(400, "OTP_TRANSACTION_NOT_FOUND", "OTP request was not found. Request a new OTP");
+    const onboarding = await confirmOtp(await findOnboarding({ id: sent.onboardingId }), sent.id, data.otp, "SIGN_IN");
+    await openForm(req, res, onboarding);
+    return void res.json({ onboarding: true });
+  }
   const { partner } = transaction;
   if (!canSignIn(partner)) throw notAPartner();
   assertNotLocked({ status: "ACTIVE", blockedUntil: partner.otpBlockedUntil });
@@ -1296,18 +1291,19 @@ app.delete("/api/v1/merchant/pamphlets/:id", requireMerchant, async (req, res) =
 
 app.put("/api/v1/merchant/contact", requireMerchant, async (req, res) => {
   const { publicPhone } = contactSchema.parse(req.body);
-  await setPublicPhone(req.partnerId!, publicPhone);
+  if (!(await setPublicPhone(req.partnerId!, publicPhone))) throw new HttpError(403, "WRONG_PARTNER_LEVEL", "Your own number is on your pamphlets, so there is nothing to change"); // an agent
   await writeAudit({ eventType: "PARTNER_CONTACT_SAVED", status: "SUCCESS", requestId: req.requestId, metadata: { agentId: req.partnerId!, by: "MERCHANT", contact: Boolean(publicPhone) } });
   res.status(204).end();
 });
 
 app.get("/api/v1/merchant/pamphlets/:id/qr", requireMerchant, async (req, res) => {
-  const qr = await production.qrCode.findFirst({ where: { id: uuid.parse(req.params.id), partnerId: req.partnerId!, archivedAt: null }, include: { partner: { select: { publicPhone: true } } } });
+  const qr = await production.qrCode.findFirst({ where: { id: uuid.parse(req.params.id), partnerId: req.partnerId!, archivedAt: null }, include: { partner: true } });
   if (!qr) throw new HttpError(404, "QR_NOT_FOUND", "This QR code no longer exists");
   const site = siteFor(req);
   const pamphlet = qr.isDefault ? undefined : qr.id;
   res.json({
     label: qr.label, link: referralLink(site, qr.partnerId, pamphlet), image: await agentQr(site, qr.partnerId, pamphlet), contact: qr.partner.publicPhone,
+    ...(qr.partner.kind === "AGENT" && { mobile: decrypt(qr.partner.mobileEncrypted) }), // printed as their referral code
   });
 });
 

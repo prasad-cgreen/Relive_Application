@@ -10,8 +10,11 @@ import { SUPPORT_EMAIL } from "../../../lib/contact";
 import { partnerHome } from "../../../lib/partner-home";
 
 // Partner sign-in, for CSPs, distributors and super distributors: the mobile number they were added with, then an OTP,
-// then their own dashboard. There is no sign-up here: partners are added by Relive or by the distributor above them.
+// then their own dashboard. There is no sign-up here: partners are added by Relive or by the distributor above them. Someone who
+// was just added goes to their form instead (../onboarding), without an OTP as long as nothing is filled in.
 // Separate from the customer login, so a partner who is also a customer stays signed in to both.
+
+const ONBOARDING = "/merchant/onboarding";
 
 export default function MerchantLogin() {
   const [step, setStep] = useState<"mobile" | "otp">("mobile");
@@ -48,6 +51,7 @@ export default function MerchantLogin() {
     setError("");
     try {
       const { data } = await api.post("/merchant/auth/request-otp", { mobile: number, turnstileToken: captcha.token || undefined });
+      if (data.onboarding) return window.location.replace(ONBOARDING);
       setTransactionId(data.transactionId);
       setDevOtp(data.devOtp ?? "");
       setSeconds(data.resendAfterSeconds ?? 10);
@@ -71,8 +75,8 @@ export default function MerchantLogin() {
     setBusy(true);
     setError("");
     try {
-      const { data } = await api.post<{ kind: PartnerKind }>("/merchant/auth/verify-otp", { transactionId, otp });
-      window.location.replace(partnerHome(data.kind));
+      const { data } = await api.post<{ kind: PartnerKind; onboarding?: undefined } | { onboarding: true }>("/merchant/auth/verify-otp", { transactionId, otp });
+      window.location.replace(data.onboarding ? ONBOARDING : partnerHome(data.kind));
     } catch (requestError) {
       setOtp("");
       if (apiErrorCode(requestError) === "OTP_ATTEMPTS_EXCEEDED") setStep("mobile");
@@ -99,7 +103,7 @@ export default function MerchantLogin() {
           <h1 className="mt-4 text-xl font-semibold tracking-tight">Partner sign-in</h1>
           {step === "mobile" ? (
             <>
-              <p className={`mt-1 text-sm ${ui.muted}`}>For CSPs, distributors and super distributors. Use the mobile number you&apos;re registered with.</p>
+              <p className={`mt-1 text-sm ${ui.muted}`}>For CSPs, distributors and super distributors. Use the mobile number you&apos;re registered with. New here? Use the number you were added with.</p>
               <label htmlFor="mobile" className="mt-6 block text-sm font-medium">Mobile number</label>
               <div className="mt-1.5 flex rounded-xl focus-within:ring-4 focus-within:ring-emerald-600/10">
                 <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[#d8e3dc] bg-[#f4f8f6] px-3 text-sm text-[#5d7367] dark:border-[#1a3526] dark:bg-[#12241a] dark:text-[#8ba295]">+91</span>
@@ -136,7 +140,7 @@ export default function MerchantLogin() {
             <Turnstile key={captchaRound} onChange={setCaptcha} />
             <button type="submit" disabled={busy} className={`${ui.primary} h-11 w-full`}>
               {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-              {step === "mobile" ? (busy ? "Sending OTP…" : "Send OTP") : busy ? "Verifying…" : "Sign in"}
+              {step === "mobile" ? (busy ? "One moment…" : "Continue") : busy ? "Verifying…" : "Sign in"}
               {!busy && <ArrowRight className="size-4" aria-hidden="true" />}
             </button>
           </div>

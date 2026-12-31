@@ -1,18 +1,19 @@
-// Sets the agents admin page's shared password. It is stored readable in the database (admin_password table); staff can
-// change it later on the page. Setting it signs everyone out of the admin page.
+// Sets the shared admin password of the version BEFORE Super Admins signed in with their CGreen alias and password
+// (services/company-admin.ts), which no longer uses it. Kept only while the live site still runs that older version:
+// once the newer one is live, delete this file, its npm script and, with a migration, the admin_password table.
 //   npm run admin-password -w backend -- "<new password>"   use this password (8+ characters)
 //   npm run admin-password -w backend                        make up a strong one and print it once
 import { randomBytes } from "node:crypto";
-import { adminPasswordSchema } from "@relive/shared";
+import { z } from "zod";
 import { production } from "./clients.js";
-import { setAdminPassword } from "../middleware/auth.js";
 import { writeAudit } from "../services/audit.js";
 
+const adminPasswordSchema = z.string().min(8, "Use at least 8 characters").max(200, "Use at most 200 characters");
 const given = process.argv[2];
 try {
   const password = adminPasswordSchema.safeParse(given ?? randomBytes(12).toString("base64url"));
   if (!password.success) throw new Error(password.error.issues[0]!.message);
-  await setAdminPassword(password.data);
+  await production.adminPassword.upsert({ where: { id: 1 }, create: { id: 1, password: password.data }, update: { password: password.data } });
   await writeAudit({ eventType: "ADMIN_PASSWORD_CHANGED", status: "SUCCESS", metadata: { via: "CLI" } });
   console.log(given ? "Admin password set." : `Admin password set to: ${password.data}\nIt's also in the database: admin_password table, password column.`);
   console.log("Anyone signed in to /admin/agents has been signed out.");
