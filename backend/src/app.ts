@@ -5,7 +5,7 @@ import cookieParser from "cookie-parser";
 import express, { type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import {
-  agentImportSchema, agentSchema, bureauMobileSchema, changeAdminPasswordSchema, concernSchema, contactSchema, kycSchema, manualProfileSchema, merchantLoginSchema,
+  adminLoginSchema, agentImportSchema, agentSchema, bureauMobileSchema, concernSchema, contactSchema, kycSchema, manualProfileSchema, merchantLoginSchema,
   mobileSchema, pamphletSchema, panProfileSchema, parentSchema, refersCustomers, requestOtpSchema, reportRequestSchema, supportRequestSchema, ticketMessageSchema, ticketSchema,
   verifyOtpSchema,
 } from "@relive/shared";
@@ -13,10 +13,10 @@ import { z, ZodError } from "zod";
 import { env, onboardingOn, turnstileOn } from "./config/env.js";
 import { audit, production } from "./database/clients.js";
 import {
-  ADMIN_COOKIE, ADMIN_TTL_MS, adminPassword, adminToken, canSignIn, findPartnerSession, findSession, MERCHANT_COOKIE, requireAdmin, requireAuth, requireDistributor,
-  requireMerchant, requirePartner, SESSION_COOKIE, setAdminPassword,
+  ADMIN_COOKIE, ADMIN_TTL_MS, adminToken, canSignIn, findPartnerSession, findSession, MERCHANT_COOKIE, requireAdmin, requireAuth, requireDistributor,
+  requireMerchant, requirePartner, SESSION_COOKIE,
 } from "./middleware/auth.js";
-import { decrypt, encrypt, hashMobile, hashOtp, hashPan, hashToken, newToken, samePassword, secureEqual } from "./lib/crypto.js";
+import { decrypt, encrypt, hashMobile, hashOtp, hashPan, hashToken, newToken, secureEqual } from "./lib/crypto.js";
 import { HttpError, ProviderError, SUPPORT_EMAIL, SUPPORT_PHONE } from "./lib/errors.js";
 import {
   assertSendAllowed, LOCKOUT_MS, OTP_MAX_FAILED_ATTEMPTS, OTP_RESEND_AFTER_MS, OTP_SEND_WINDOW_MS, OTP_TTL_MS, perIp, scenario, secondsUntil,
@@ -45,6 +45,7 @@ import { emailOnboarded } from "./services/onboarding-email.js";
 import { echoedRequestIdentity, extractReportIdentity, matchReportIdentity, reportListsMobile } from "./services/report-identity.js";
 import { reportPdfLink, saveReportPdf } from "./services/report-pdf.js";
 import { collectionsSummary } from "./services/collections.js";
+import { checkAdmin } from "./services/company-admin.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -873,30 +874,22 @@ app.get("/api/v1/dashboard", requireAuth, async (req, res) => {
   res.json(await getCreditOverview(userId));
 });
 
-// Super Admin (/admin/agents), for staff: one shared password, stored in the database. Strict cookie,
-// scoped to these routes.
+// Super Admin (/admin/agents): the super admins in CGreen's own staff table, with the alias and password they have there
+// (services/company-admin.ts). They change them there, never here. Strict cookie, scoped to these routes.
 const adminCookie = () => ({ httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "strict" as const, path: "/api/v1/admin" });
 const adminLoginLimiter = perIp(15 * 60_000, 10);
 const agentId = z.string().uuid("Unknown agent");
 
 app.post("/api/v1/admin/login", adminLoginLimiter, async (req, res) => {
-  const stored = await adminPassword();
-  const { password } = z.object({ password: z.string().max(200) }).parse(req.body);
-  const ok = samePassword(password, stored);
-  await writeAudit({ eventType: "ADMIN_LOGIN", status: ok ? "SUCCESS" : "WRONG_PASSWORD", requestId: req.requestId, metadata: { ipAddress: req.ip ?? null } });
-  if (!ok) throw new HttpError(401, "ADMIN_PASSWORD_WRONG", "That password isn't right");
-  res.cookie(ADMIN_COOKIE, adminToken(Date.now() + ADMIN_TTL_MS, stored), { ...adminCookie(), maxAge: ADMIN_TTL_MS });
-  res.status(204).end();
-});
-
-// Change the shared password from the page. This browser stays signed in; everyone else has to sign in again.
-app.post("/api/v1/admin/password", adminLoginLimiter, requireAdmin, async (req, res) => {
-  const { current, next } = changeAdminPasswordSchema.parse(req.body);
-  const ok = samePassword(current, await adminPassword());
-  await writeAudit({ eventType: "ADMIN_PASSWORD_CHANGED", status: ok ? "SUCCESS" : "WRONG_PASSWORD", requestId: req.requestId, metadata: { ipAddress: req.ip ?? null } });
-  if (!ok) throw new HttpError(422, "ADMIN_CURRENT_PASSWORD_WRONG", "Your current password isn't right");
-  await setAdminPassword(next);
-  res.cookie(ADMIN_COOKIE, adminToken(Date.now() + ADMIN_TTL_MS, next), { ...adminCookie(), maxAge: ADMIN_TTL_MS });
+  const { alias, password } = adminLoginSchema.parse(req.body);
+  const admin = await checkAdmin(alias, password);
+  // What was typed is never written down: people type passwords into the wrong box.
+  await writeAudit({
+    eventType: "ADMIN_LOGIN", status: admin ? "SUCCESS" : "WRONG_PASSWORD", requestId: req.requestId,
+    metadata: { ipAddress: req.ip ?? null, ...(admin && { companyUserId: admin.id, alias: admin.alias }) },
+  });
+  if (!admin) throw new HttpError(401, "ADMIN_LOGIN_WRONG", "That alias or password isn't right");
+  res.cookie(ADMIN_COOKIE, adminToken(Date.now() + ADMIN_TTL_MS, admin), { ...adminCookie(), maxAge: ADMIN_TTL_MS });
   res.status(204).end();
 });
 

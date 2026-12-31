@@ -95,10 +95,11 @@ export const merchantLoginSchema = z.object({ mobile: mobileSchema, turnstileTok
 export const PAMPHLET_LIMIT = 50;
 export const pamphletSchema = z.object({ label: z.string().trim().min(1, "Enter a label").max(40, "Use at most 40 characters") });
 
-// The agents admin page's shared password (stored hashed in the database). The database is shared with the live
-// site, so the rule is the same everywhere.
-export const adminPasswordSchema = z.string().min(8, "Use at least 8 characters").max(200, "Use at most 200 characters");
-export const changeAdminPasswordSchema = z.object({ current: z.string().max(200), next: adminPasswordSchema });
+// Super Admin sign-in: the alias and password from CGreen's own staff table.
+export const adminLoginSchema = z.object({
+  alias: z.string({ error: "Enter your alias" }).trim().min(1, "Enter your alias").max(255, "That alias is too long"),
+  password: z.string({ error: "Enter your password" }).min(1, "Enter your password").max(200, "That password is too long"),
+});
 
 // Several partners from a sheet, sent in batches: `kind` and `parentId` are for the rows that don't say. Each row is checked
 // on its own, with checkSheetRow. A distributor's sheet only gives names and numbers; the rest is the Super Admin's.

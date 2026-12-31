@@ -5,7 +5,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "./app.js";
 import { audit, production } from "./database/clients.js";
 import { hashMobile } from "./lib/crypto.js";
-import { setAdminPassword } from "./middleware/auth.js";
+import { STAFF_LOGIN } from "./testing/cgreen-staff.js";
+
+// CGreen's staff table, where Super Admins come from, is a stand-in here.
+vi.mock("./database/cgreen.js", () => import("./testing/cgreen-staff.js"));
 
 // Onboarding off, as on a server without KYC_ENCRYPTION_KEY: distributors add partners at once. With it on: partner-onboarding.e2e.test.ts.
 vi.mock("./config/env.js", async (original) => ({ ...(await original<typeof import("./config/env.js")>()), onboardingOn: false }));
@@ -16,7 +19,6 @@ let next = 0;
 const fresh = () => numbers[next++]!;
 type Client = ReturnType<typeof request.agent>;
 const ADMIN = "/api/v1/admin/agents";
-let original: { id: number; password: string; updatedAt: Date } | null;
 let staff: Client;
 
 async function cleanUp() {
@@ -43,16 +45,12 @@ async function signIn(mobile: string) {
 
 beforeAll(async () => {
   await cleanUp();
-  original = await production.adminPassword.findUnique({ where: { id: 1 } });
-  await setAdminPassword("test-admin-password");
   staff = request.agent(app);
-  await staff.post("/api/v1/admin/login").send({ password: "test-admin-password" }).expect(204);
+  await staff.post("/api/v1/admin/login").send(STAFF_LOGIN).expect(204);
 }, 60_000);
 
 afterAll(async () => {
   await cleanUp();
-  await production.adminPassword.deleteMany();
-  if (original) await production.adminPassword.create({ data: original });
   await Promise.all([production.$disconnect(), audit.$disconnect()]);
 });
 

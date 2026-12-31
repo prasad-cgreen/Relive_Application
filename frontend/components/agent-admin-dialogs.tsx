@@ -5,14 +5,14 @@
 // Phones get bottom sheets, larger screens centred dialogs.
 
 import {
-  AGENT_IMPORT_BATCH, adminPasswordSchema, checkSheetRow, COMMISSION_LABELS, commissionMismatches, findAbove, LEVEL_NAME, PARENT_KIND, PARTNER_KINDS, refersCustomers,
+  AGENT_IMPORT_BATCH, checkSheetRow, COMMISSION_LABELS, commissionMismatches, findAbove, LEVEL_NAME, PARENT_KIND, PARTNER_KINDS, refersCustomers,
   type CheckedRow, type Commission, type CommissionColumn, type CommissionMismatch, type EligibleCustomers, type LevelKind, type ManagerKind, type PartnerKind, type SheetRow,
 } from "@relive/shared";
-import { AlertCircle, Check, CheckCircle2, Copy, Download, Eye, EyeOff, FileSpreadsheet, Loader2, QrCode, UploadCloud, UserPlus, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Copy, Download, FileSpreadsheet, Loader2, QrCode, UploadCloud, UserPlus, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
-import { api, apiErrorCode } from "../lib/api";
+import { api } from "../lib/api";
 import { readPartnerFile } from "../lib/partner-file";
 import { PAMPHLET_DESIGNS, renderPamphlet, type PamphletDesign } from "../lib/pamphlet";
 import type { CommissionFigures } from "./dashboard-ui";
@@ -693,78 +693,6 @@ export function ContactDialog({ name, current, onClose, save, self = false }: {
           {current && <button type="button" disabled={busy} onClick={() => void submit(null)} className={ui.secondary}>Remove number</button>}
           <button type="submit" disabled={busy} className={ui.primary}>
             {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {busy ? "Saving…" : "Save"}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-// ─── Change password ─────────────────────────────────────────────────────────
-
-export function ChangePasswordDialog({ onClose, fail }: { onClose: () => void; fail: Fail }) {
-  const [show, setShow] = useState({ current: false, next: false });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const submit = async (form: HTMLFormElement) => {
-    const values = new FormData(form);
-    const next = String(values.get("next"));
-    const checked = adminPasswordSchema.safeParse(next);
-    if (!checked.success) return setError(`New password: ${checked.error.issues[0]?.message ?? "not allowed"}`);
-    if (next !== values.get("confirm")) return setError("The new passwords don't match");
-    setBusy(true);
-    setError("");
-    try {
-      await api.post("/admin/password", { current: values.get("current"), next });
-      toast.success("Password changed. Anyone else signed in will need the new one.");
-      onClose();
-    } catch (requestError) {
-      setError(apiErrorCode(requestError) === "ADMIN_CURRENT_PASSWORD_WRONG" ? "Your current password isn't right" : fail(requestError));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // The eye shows current and new; the confirm field stays hidden and is only checked against new.
-  const field = (id: "current" | "next" | "confirm", label: string, hint?: string) => {
-    const revealable = id !== "confirm";
-    const visible = revealable && show[id];
-    return (
-      <div>
-        <label htmlFor={id} className="text-sm font-medium">{label}</label>
-        <div className="relative mt-1.5">
-          <input
-            id={id} name={id} type={visible ? "text" : "password"} required maxLength={200} autoFocus={id === "current"}
-            autoComplete={id === "current" ? "current-password" : "new-password"} minLength={id === "current" ? undefined : 8}
-            onChange={() => error && setError("")} className={`${ui.input} ${revealable ? "pr-11" : ""}`}
-          />
-          {revealable && (
-            <button
-              type="button" onClick={() => setShow((value) => ({ ...value, [id]: !value[id] }))}
-              aria-label={visible ? "Hide password" : "Show password"} aria-pressed={visible}
-              className={`absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl ${ui.muted} hover:text-[#0c1a13] dark:hover:text-white`}
-            >
-              {visible ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
-            </button>
-          )}
-        </div>
-        {hint && <p className={`mt-1.5 text-xs ${ui.muted}`}>{hint}</p>}
-      </div>
-    );
-  };
-
-  return (
-    <Modal open onOpenChange={(open) => !open && onClose()} title="Change the admin password" description="Everyone uses this one password. After you change it, anyone else signed in has to sign in again with the new one.">
-      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(event.currentTarget); }}>
-        {field("current", "Current password")}
-        {field("next", "New password", "At least 8 characters. A short sentence is easy to remember and hard to guess.")}
-        {field("confirm", "New password again")}
-        {error && <ErrorText>{error}</ErrorText>}
-        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} className={ui.secondary}>Cancel</button>
-          <button type="submit" disabled={busy} className={ui.primary}>
-            {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {busy ? "Saving…" : "Change password"}
           </button>
         </div>
       </form>

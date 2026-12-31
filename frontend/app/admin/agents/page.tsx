@@ -1,16 +1,16 @@
 "use client";
 
-import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, LogOut, ShieldCheck, Store } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Loader2, LogOut, ShieldCheck, Store } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Toaster, toast } from "sonner";
-import { ChangePasswordDialog, ui, type Agent } from "../../../components/agent-admin-dialogs";
+import { ui, type Agent } from "../../../components/agent-admin-dialogs";
 import { barButton, Shell } from "../../../components/dashboard-ui";
 import { CustomerBoard } from "../../../components/customer-board";
 import { TicketsButton } from "../../../components/help-tickets";
 import { PartnerBoard } from "../../../components/partner-board";
 import { api, apiErrorCode, apiMessage } from "../../../lib/api";
 
-// The Super Admin: Relive staff, with one shared password, stored in the database and changed on this page. They manage
+// The Super Admin: signs in with the alias and password they have in CGreen's own app (and changes them there). They manage
 // every super distributor, distributor and CSP (partner-board.tsx), and see every customer (customer-board.tsx, ?view=customers).
 
 const VIEWS = { partners: "Partners", customers: "Customers" } as const;
@@ -19,7 +19,6 @@ type View = keyof typeof VIEWS;
 export default function SuperAdminPage() {
   const [phase, setPhase] = useState<"loading" | "login" | "ready" | "off">("loading");
   const [agents, setAgents] = useState<Agent[]>([]);
-  const [changingPassword, setChangingPassword] = useState(false);
   const [view, setView] = useState<View>("partners");
 
   // The view named in the URL (refresh, shared link), and Back/Forward.
@@ -35,11 +34,10 @@ export default function SuperAdminPage() {
     setView(next);
   };
 
-  /** Handles an expired admin sign-in (back to the password screen) and returns the message to show. */
+  /** Handles an expired admin sign-in (back to the sign-in screen) and returns the message to show. */
   const fail = useCallback((error: unknown) => {
     if (apiErrorCode(error) !== "ADMIN_AUTH_REQUIRED") return apiMessage(error);
     setPhase("login");
-    setChangingPassword(false);
     return "Your admin sign-in has ended. Please sign in again.";
   }, []);
 
@@ -94,9 +92,6 @@ export default function SuperAdminPage() {
       bar={(
         <>
           <TicketsButton fail={fail} />
-          <button type="button" onClick={() => setChangingPassword(true)} className={barButton}>
-            <KeyRound className="size-4" aria-hidden="true" /> <span className="max-sm:sr-only">Password</span>
-          </button>
           <button type="button" onClick={() => void logout()} className={barButton}>
             <LogOut className="size-4" aria-hidden="true" /> <span className="max-sm:sr-only">Sign out</span>
           </button>
@@ -110,7 +105,6 @@ export default function SuperAdminPage() {
           intro="Everyone who brings customers to Relive. Each level looks after the next one."
         />
       )}
-      {changingPassword && <ChangePasswordDialog fail={fail} onClose={() => setChangingPassword(false)} />}
     </Shell>
   );
 }
@@ -124,13 +118,14 @@ function SignIn({ phase, onSignedIn }: { phase: "loading" | "login" | "off"; onS
     setBusy(true);
     setError("");
     try {
-      await api.post("/admin/login", { password: new FormData(form).get("password") });
+      const values = new FormData(form);
+      await api.post("/admin/login", { alias: values.get("alias"), password: values.get("password") });
       await onSignedIn();
       // Still here (a page that opened has replaced this form): the browser dropped the cookie, or the list didn't load.
-      setError("Your password is right, but the page didn't open. Check that your browser allows cookies, then try again.");
+      setError("Your alias and password are right, but the page didn't open. Check that your browser allows cookies, then try again.");
       setBusy(false);
     } catch (requestError) {
-      setError(apiErrorCode(requestError) === "ADMIN_PASSWORD_WRONG" ? "That password isn't right. Check it and try again." : apiMessage(requestError));
+      setError(apiErrorCode(requestError) === "ADMIN_LOGIN_WRONG" ? "That alias or password isn't right. Check both and try again." : apiMessage(requestError));
       setBusy(false);
     }
   };
@@ -148,9 +143,9 @@ function SignIn({ phase, onSignedIn }: { phase: "loading" | "login" | "off"; onS
             </div>
           ) : phase === "off" ? (
             <div className="py-2 text-center">
-              <h1 className="text-lg font-semibold">No admin password yet</h1>
+              <h1 className="text-lg font-semibold">Sign-in isn&apos;t set up yet</h1>
               <p className={`mt-1.5 text-sm ${ui.muted}`}>
-                Ask a developer to set one with <code className="rounded bg-[#eef3f0] px-1 py-0.5 text-xs dark:bg-[#16291e]">npm run admin-password -w backend</code>
+                This server isn&apos;t connected to CGreen&apos;s staff list. Ask a developer to set <code className="rounded bg-[#eef3f0] px-1 py-0.5 text-xs dark:bg-[#16291e]">CGREEN_DB_URL</code>
               </p>
             </div>
           ) : (
@@ -160,18 +155,25 @@ function SignIn({ phase, onSignedIn }: { phase: "loading" | "login" | "off"; onS
               </span>
               <h1 className="mt-4 text-xl font-semibold tracking-tight">Super Admin</h1>
               <p className={`mt-1 text-sm ${ui.muted}`}>Manage super distributors, distributors and CSPs, and see who they bring to Relive.</p>
-              <label htmlFor="password" className="mt-6 block text-sm font-medium">Admin password</label>
+              <label htmlFor="alias" className="mt-6 block text-sm font-medium">Alias</label>
+              <input
+                id="alias" name="alias" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={255} required autoFocus
+                aria-invalid={error ? true : undefined} aria-describedby={error ? "login-hint login-error" : "login-hint"}
+                onChange={() => error && setError("")} className={`${ui.input} mt-1.5`}
+              />
+              <label htmlFor="password" className="mt-4 block text-sm font-medium">Password</label>
               <div className="relative mt-1.5">
                 <input
-                  id="password" name="password" type={show ? "text" : "password"} autoComplete="current-password" required autoFocus
-                  aria-invalid={error ? true : undefined} aria-describedby={error ? "password-error" : undefined}
+                  id="password" name="password" type={show ? "text" : "password"} autoComplete="current-password" maxLength={200} required
+                  aria-invalid={error ? true : undefined} aria-describedby={error ? "login-hint login-error" : "login-hint"}
                   onChange={() => error && setError("")} className={`${ui.input} pr-11`}
                 />
                 <button type="button" onClick={() => setShow((value) => !value)} aria-label={show ? "Hide password" : "Show password"} className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-[#5d7367] hover:bg-[#f2f6f4] dark:hover:bg-[#12241a]">
                   {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
               </div>
-              {error && <p id="password-error" role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{error}</p>}
+              <p id="login-hint" className={`mt-2 text-xs ${ui.muted}`}>The same alias and password you use in the CGreen app.</p>
+              {error && <p id="login-error" role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{error}</p>}
               <button type="submit" disabled={busy} className={`${ui.primary} mt-5 h-11 w-full`}>
                 {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} {busy ? "Signing in…" : "Sign in"}
               </button>
