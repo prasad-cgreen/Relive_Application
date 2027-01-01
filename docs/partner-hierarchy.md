@@ -6,7 +6,7 @@
 
 On screen a merchant is called a **CSP**. In the code and database it is still `MERCHANT`, so existing shops, QR codes and sign-ins carry on unchanged.
 
-**New partners fill in a form with their documents, and work after the Super Admin approves them:** [partner-onboarding.md](partner-onboarding.md) (31 December 2026). It is on when the server has `KYC_ENCRYPTION_KEY`. What changes here then is marked "with onboarding on".
+**New partners fill in a form with their documents, and work after the Super Admin approves them:** [partner-onboarding.md](partner-onboarding.md) (31 December 2026). It is on unless the server has `PARTNER_ONBOARDING=off`. What changes here then is marked "with onboarding on".
 
 ## Who signs in where
 
@@ -167,26 +167,9 @@ Later, partners are meant to come from the company's own user table instead of a
 
 ## Release
 
-Decided 31 December 2026: **first the new code on the database the live site has now, then a move to the new database.** The Super Admin's sign-in needs a right on CGreen's database first: see [above](#before-the-live-site-can-use-it).
+The levels went live on 31 December 2026 (`c401bf1`). On 1 January 2027 the tables for help tickets and onboarding were added to the live database (Neon branch `production`), which stays the live one; there is no move to another database. A copy from just before is the Neon branch `backup-production-2027-01-01`.
 
-### First: the new code
-
-Build both again and deploy the API and the website together. Every existing merchant becomes a CSP directly under the Super Admin.
-
-No migrations and no new environment variables. The live database (Neon branch `production`) stays as it is. It has everything the levels and the commission figures need since 26 December 2026.
-
-Two things don't work until the move, because their tables aren't there: help tickets (the **Help** and **Tickets** windows say "Something went wrong"; partners can still email), and onboarding, which stays off without `KYC_ENCRYPTION_KEY`. **Don't set that key before the move.** Everything else was tried on a database in the same state on 31 December 2026.
-
-### Then: the move to the new database
-
-The new database is the Neon branch `partner-hierarchy`, a copy of `production` from 31 December 2026. In this order, at a quiet time:
-
-1. Stop the live API, so nobody signs up halfway. What is saved in the old database after step 2 isn't in the new one.
-2. Reset the branch `partner-hierarchy` from `production`, so that everyone who signed up since the copy is in it. This also removes what was tried out on the branch.
-3. Run the migrations on that branch (`npm run db:migrate` with its addresses): `20261228120000_partner_tickets` and `20261230120000_partner_onboarding`.
-4. Compare the number of customers and partners in both.
-5. In the live server's `backend/.env`, put the branch's addresses in `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUDIT_DATABASE_URL` and `AUDIT_DATABASE_URL_UNPOOLED`, and set `KYC_ENCRYPTION_KEY` (see [onboarding's release steps](partner-onboarding.md#release)). Start the API.
-6. In Neon, make the branch the default one and protect it. Keep the old one for a while, and don't write to it.
+Next is [partner onboarding](partner-onboarding.md#release): only a deploy, no migrations and no new settings.
 
 ### After the first deploy
 
