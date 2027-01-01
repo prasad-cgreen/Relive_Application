@@ -13,6 +13,7 @@ import { production } from "../database/clients.js";
 import { decrypt } from "../lib/crypto.js";
 import type { NormalizedReport } from "./bureau.js";
 import { scoreBandLabel } from "./credit-score.js";
+import { concernsOf } from "./profile.js";
 
 // Relative to the backend folder (the API's working directory), like .env.
 export const PROMPT_FILE = resolve(process.cwd(), "prompts/dashboard-summary.md");
@@ -158,17 +159,17 @@ type GeneratedMeta = { model: string; language: InsightLanguage; concerns: numbe
  */
 export async function getDashboardInsight(userId: string, language: InsightLanguage, onGenerated?: (meta: GeneratedMeta) => Promise<void>) {
   if (!insightsEnabled()) return null;
-  const [report, concern, template] = await Promise.all([
+  const [report, customer, template] = await Promise.all([
     production.creditReport.findFirst({ where: { userId, status: { not: "NO_RECORD" } }, orderBy: { retrievedAt: "desc" } }),
-    production.userConcern.findUnique({ where: { userId } }),
+    production.user.findUnique({ where: { id: userId }, select: { concerns: true, concernTextEncrypted: true } }),
     loadPromptTemplate(),
   ]);
   if (!report) return null;
 
-  const selected_concern = concern?.selectedConcern ?? [];
+  const selected_concern = concernsOf(customer) ?? [];
   let customer_text = "";
   try {
-    customer_text = concern?.customerTextEncrypted ? decrypt(concern.customerTextEncrypted) : "";
+    customer_text = customer?.concernTextEncrypted ? decrypt(customer.concernTextEncrypted) : "";
   } catch {
     customer_text = ""; // unreadable (key rotated): summarise from the selected options and report
   }
@@ -177,8 +178,9 @@ export async function getDashboardInsight(userId: string, language: InsightLangu
   // English keeps its original key, so summaries already written stay cached; Hindi is cached separately.
   const keyParts = [template, model, selected_concern, customer_text, ...(language === "hi" ? ["hi"] : [])];
   const inputHash = createHash("sha256").update(JSON.stringify(keyParts)).digest("hex");
-  const cached = await production.dashboardInsight.findUnique({ where: { reportId_inputHash: { reportId: report.id, inputHash } } });
-  if (cached) return cached.content as DashboardInsightContent;
+  // Kept with the report, the latest for each language.
+  const [cached, cachedHash] = language === "hi" ? [report.insightHi, report.insightHiHash] : [report.insightEn, report.insightEnHash];
+  if (cached && cachedHash === inputHash) return cached as DashboardInsightContent;
 
   const key = `${report.id}:${inputHash}`;
   const pending = inFlight.get(key);
@@ -191,10 +193,8 @@ export async function getDashboardInsight(userId: string, language: InsightLangu
 ${HINDI_INSTRUCTIONS}` : prompt);
     // Not cached: the dashboard keeps the rule-based Hindi summary, and the next visit asks again.
     if (language === "hi" && !isHindiInsight(content)) throw new Error("Summary came back in English, not Hindi");
-    await production.dashboardInsight.upsert({
-      where: { reportId_inputHash: { reportId: report.id, inputHash } },
-      create: { reportId: report.id, inputHash, content, model },
-      update: {},
+    await production.creditReport.update({
+      where: { id: report.id }, data: language === "hi" ? { insightHi: content, insightHiHash: inputHash } : { insightEn: content, insightEnHash: inputHash }, select: { id: true },
     });
     await onGenerated?.({ model, language, concerns: selected_concern.length, hasText: Boolean(customer_text), ...usage });
     return content;

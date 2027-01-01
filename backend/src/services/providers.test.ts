@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // Pure parsing helpers: no database needed, so give env.ts placeholder URLs before importing.
-process.env.DATABASE_URL ??= "postgresql://test@localhost/test";
-process.env.DATABASE_URL_UNPOOLED ??= "postgresql://test@localhost/test";
+process.env.DATABASE_URL ??= "mysql://test@localhost/relive_test";
 const { normalizeDob, panToProfile, otpSmsText, smartpingResult, normalizePanPhone, panPhoneMatches, maskPanPhone, bureauRequestFields, verifyFailure } = await import("./providers.js");
 
 describe("IndiConnect ok:false", () => {

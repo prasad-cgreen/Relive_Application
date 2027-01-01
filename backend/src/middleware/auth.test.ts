@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const env = { NODE_ENV: "development", RELIVE_DEV_RUN_STARTED_AT: undefined as number | undefined };
 const findUnique = vi.fn();
 vi.mock("../config/env.js", () => ({ env }));
-vi.mock("../database/clients.js", () => ({ production: { userSession: { findUnique } } }));
+vi.mock("../database/clients.js", () => ({ production: { session: { findUnique } } }));
 vi.mock("../lib/crypto.js", () => ({ hashToken: (token: string) => `hash:${token}` }));
 
 const { findSession } = await import("./auth.js");

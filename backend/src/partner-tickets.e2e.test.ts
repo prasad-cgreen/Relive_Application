@@ -1,5 +1,5 @@
 // Help tickets: partners ask, the Super Admin answers, and nobody else can read them (docs/partner-hierarchy.md).
-// Writes to DATABASE_URL: staging only (npm test).
+// Writes to DATABASE_URL: only ever the throwaway MySQL of `npm test`.
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "./app.js";

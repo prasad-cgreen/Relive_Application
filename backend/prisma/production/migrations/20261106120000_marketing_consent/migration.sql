@@ -1,1 +1,0 @@
-ALTER TYPE "ConsentPurpose" ADD VALUE 'MARKETING';

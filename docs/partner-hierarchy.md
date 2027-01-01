@@ -37,7 +37,7 @@ Since 29 December 2026 a Super Admin signs in with the alias and password they a
    ```
 
 2. Check it before the deploy, signed in as that login: `SELECT COUNT(*) FROM (SELECT id, alias, password FROM appcgreennewdb.users WHERE user_type = 'super_admin' AND is_active = 1) x;` gives at least 1. Without this nobody can sign in as Super Admin after the deploy.
-3. After the deploy, remove `backend/src/database/admin-password.ts`, its npm script and the `admin_password` table. The older version still on the live site needs them until then.
+3. After the deploy, remove `backend/src/database/admin-password.ts`, its npm script and the `admin_password` row in `app_settings`. The older version still on the live site needs them until then.
 
 On a developer's computer the CGreen VPN and the SSH tunnel must be on to sign in as Super Admin.
 
@@ -162,12 +162,12 @@ Later, partners are meant to come from the company's own user table instead of a
 - `partner_commissions`: the sheet's commission figures. `agents.details_encrypted`: its other columns.
 - `backend/src/app.ts`: one set of partner routes, at `/api/v1/admin/agents` for the Super Admin and `/api/v1/merchant/network` for distributors.
 - `frontend/components/partner-board.tsx`: the list and actions, used by both `/admin/agents` and `/network`.
-- `agents.parent_id`: who a partner works under (empty = directly under the Super Admin). `agents.deactivated_by_id`: the distributor who switched them off (empty = the Super Admin). A database trigger refuses any other order of levels.
+- `agents.parent_id`: who a partner works under (empty = directly under the Super Admin). `agents.deactivated_by_id`: the distributor who switched them off (empty = the Super Admin). The app refuses any other order of levels (`services/hierarchy.ts`); the database can't, so never change these two by hand.
 - `backend/src/partner-hierarchy.e2e.test.ts`, `partner-sheet.e2e.test.ts` and `partner-tickets.e2e.test.ts`: the tests.
 
 ## Release
 
-The levels went live on 31 December 2026 (`c401bf1`). On 1 January 2027 the tables for help tickets and onboarding were added to the live database (Neon branch `production`), which stays the live one; there is no move to another database. A copy from just before is the Neon branch `backup-production-2027-01-01`.
+The levels went live on 31 December 2026 (`c401bf1`). On 1 January 2027 the tables for help tickets and onboarding were added to the live database (Neon branch `production`). A copy from just before is the Neon branch `backup-production-2027-01-01`.
 
 Next is [partner onboarding](partner-onboarding.md#release): only a deploy, no migrations and no new settings.
 

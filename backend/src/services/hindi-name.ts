@@ -7,6 +7,7 @@ import { z } from "zod";
 import { env } from "../config/env.js";
 import { production } from "../database/clients.js";
 import { insightsEnabled, openai } from "./dashboard-insight.js";
+import { profileFields, profileOf } from "./profile.js";
 
 export type HindiName = { firstName: string; lastName: string };
 
@@ -41,11 +42,12 @@ const inFlight = new Map<string, Promise<HindiName | null>>();
 
 /** The saved Hindi name, written by AI on first use; the built-in conversion when AI is off or fails. Null without a profile. */
 export async function getHindiName(userId: string): Promise<HindiName | null> {
-  const profile = await production.userProfile.findUnique({ where: { userId } });
-  if (!profile) return null;
+  const user = await production.user.findUnique({ where: { id: userId }, select: { ...profileFields, firstNameHi: true, lastNameHi: true, nameHiSource: true } });
+  const profile = profileOf(user);
+  if (!user || !profile) return null;
   const source = `${profile.firstName}|${profile.lastName}`;
-  if (profile.nameHiSource === source && profile.firstNameHi) {
-    return { firstName: profile.firstNameHi, lastName: profile.lastNameHi ?? "" };
+  if (user.nameHiSource === source && user.firstNameHi) {
+    return { firstName: user.firstNameHi, lastName: user.lastNameHi ?? "" };
   }
   const builtIn = { firstName: nameToHindi(profile.firstName), lastName: nameToHindi(profile.lastName) };
   if (!insightsEnabled()) return builtIn;
@@ -57,8 +59,8 @@ export async function getHindiName(userId: string): Promise<HindiName | null> {
       const name = await fromAi(profile.firstName, profile.lastName);
       if (name) {
         // Only if the name is still the one converted (it may have been edited meanwhile).
-        await production.userProfile.updateMany({
-          where: { userId, firstName: profile.firstName, lastName: profile.lastName },
+        await production.user.updateMany({
+          where: { id: userId, firstName: profile.firstName, lastName: profile.lastName },
           data: { firstNameHi: name.firstName, lastNameHi: name.lastName, nameHiSource: source },
         });
       }

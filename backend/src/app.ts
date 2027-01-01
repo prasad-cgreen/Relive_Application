@@ -12,6 +12,7 @@ import {
 import { z, ZodError } from "zod";
 import { env, onboardingOn, turnstileOn } from "./config/env.js";
 import { audit, production } from "./database/clients.js";
+import { savedOnce } from "./database/sql.js";
 import {
   ADMIN_COOKIE, ADMIN_TTL_MS, adminToken, canSignIn, findPartnerSession, findSession, MERCHANT_COOKIE, requireAdmin, requireAuth, requireDistributor,
   requireMerchant, requirePartner, SESSION_COOKIE,
@@ -42,6 +43,7 @@ import { getDashboardInsight } from "./services/dashboard-insight.js";
 import { getHindiName } from "./services/hindi-name.js";
 import { emailLead } from "./services/lead-email.js";
 import { emailOnboarded } from "./services/onboarding-email.js";
+import { hasVerifiedProfile, profileOf, saveProfile } from "./services/profile.js";
 import { echoedRequestIdentity, extractReportIdentity, matchReportIdentity, reportListsMobile } from "./services/report-identity.js";
 import { reportPdfLink, saveReportPdf } from "./services/report-pdf.js";
 import { collectionsSummary } from "./services/collections.js";
@@ -57,7 +59,7 @@ app.use(cors({ origin: env.FRONTEND_ORIGIN.split(",").map((v) => v.trim()), cred
 app.use(express.json({ limit: "32kb" }));
 app.use(cookieParser());
 app.use((req, res, next) => {
-  req.requestId = req.header("x-request-id") ?? randomUUID();
+  req.requestId = req.header("x-request-id")?.slice(0, 100) || randomUUID(); // saved with each event: a longer one wouldn't fit
   res.setHeader("x-request-id", req.requestId);
   // Responses carry personal data: never let the browser or a proxy cache them (incl. back/forward cache).
   res.setHeader("Cache-Control", "no-store");
@@ -73,12 +75,12 @@ function userContext(req: Request) {
 }
 
 const providersInUse = { otp: env.OTP_PROVIDER, pan: env.PAN_PROVIDER, bureau: env.BUREAU_PROVIDER };
-/** The server asks this every 30 seconds. It must not touch the database: Neon would never sleep, and its free hours run out mid-month. */
+/** The server asks this every 30 seconds, so it leaves the database alone. */
 app.get("/health", (_req, res) => { res.json({ status: "ok", services: { api: "ok" }, providers: providersInUse }); });
-/** To check the databases by hand. Don't let anything call it on a timer. */
+/** To check the database by hand. */
 app.get("/health/database", perIp(10 * 60_000, 20), async (_req, res) => {
-  await Promise.all([production.$queryRaw`SELECT 1`, import("./database/clients.js").then(({ audit }) => audit.$queryRaw`SELECT 1`)]);
-  res.json({ status: "ok", services: { api: "ok", productionDatabase: "ok", auditDatabase: "ok" }, providers: providersInUse });
+  await production.$queryRaw`SELECT 1`;
+  res.json({ status: "ok", services: { api: "ok", database: "ok" }, providers: providersInUse });
 });
 
 // Landing page "Resolution in action": CGreen's latest payments and resolved POS, live from its collections database.
@@ -158,9 +160,11 @@ async function issueOtp(req: Request, user: { id: string }, mobile: string, purp
  */
 async function consumeOtp(req: Request, data: { transactionId: string; otp: string }, purpose: "LOGIN" | "BUREAU_MOBILE", ownerId?: string) {
   const transaction = await production.otpTransaction.findUnique({ where: { id: data.transactionId }, include: { user: true } });
-  if (!transaction || transaction.purpose !== purpose || (ownerId && transaction.userId !== ownerId)) {
+  // No user: a partner's OTP, which only works at /merchant/login.
+  if (!transaction?.user || transaction.purpose !== purpose || (ownerId && transaction.userId !== ownerId)) {
     throw new HttpError(400, "OTP_TRANSACTION_NOT_FOUND", "OTP request was not found. Request a new OTP");
   }
+  const userId = transaction.user.id;
   assertNotLocked(transaction.user);
   if (transaction.status === "USED") throw new HttpError(409, "OTP_ALREADY_USED", "This OTP has already been used. Request a new OTP");
   if (transaction.status === "BLOCKED") throw new HttpError(429, "OTP_ATTEMPTS_EXCEEDED", "Too many attempts. Please try again later");
@@ -173,11 +177,11 @@ async function consumeOtp(req: Request, data: { transactionId: string; otp: stri
   const now = new Date();
   const notLocked = { OR: [{ blockedUntil: null }, { blockedUntil: { lte: now } }] };
   const reserved = await production.user.updateMany({
-    where: { id: transaction.userId, failedOtpWindow: { lt: OTP_MAX_FAILED_ATTEMPTS }, ...notLocked }, data: { failedOtpWindow: { increment: 1 } },
+    where: { id: userId, failedOtpWindow: { lt: OTP_MAX_FAILED_ATTEMPTS }, ...notLocked }, data: { failedOtpWindow: { increment: 1 } },
   });
   if (reserved.count !== 1) {
     // Out of attempts (or locked meanwhile): make sure the 15-minute lockout is on, never a lock with no end.
-    await production.user.updateMany({ where: { id: transaction.userId, ...notLocked }, data: { failedOtpWindow: 0, blockedUntil: new Date(Date.now() + LOCKOUT_MS) } });
+    await production.user.updateMany({ where: { id: userId, ...notLocked }, data: { failedOtpWindow: 0, blockedUntil: new Date(Date.now() + LOCKOUT_MS) } });
     throw new HttpError(429, "OTP_ATTEMPTS_EXCEEDED", "Too many incorrect attempts. Please try again in 15 minutes", false, { retryAfterSeconds: LOCKOUT_MS / 1000 });
   }
 
@@ -185,12 +189,12 @@ async function consumeOtp(req: Request, data: { transactionId: string; otp: stri
   // No stored hash = IndiConnect generated the OTP and checks it. Otherwise (mock, Smartping) Relive checks its own hash.
   if (transaction.otpHash === null && transaction.providerRef) {
     try {
-      await providers.verifyOtp(transaction.userId, transaction.providerRef, data.otp);
+      await providers.verifyOtp(userId, transaction.providerRef, data.otp);
       valid = true;
     } catch (error) {
       // Only a definite "wrong OTP" counts as an attempt; outages surface as 503/504 and are retryable, so the attempt is given back.
       if (!(error instanceof ProviderError && error.kind === "BUSINESS_FAILURE")) {
-        await production.user.updateMany({ where: { id: transaction.userId, failedOtpWindow: { gt: 0 } }, data: { failedOtpWindow: { decrement: 1 } } });
+        await production.user.updateMany({ where: { id: userId, failedOtpWindow: { gt: 0 } }, data: { failedOtpWindow: { decrement: 1 } } });
         throw error;
       }
       valid = false;
@@ -201,7 +205,7 @@ async function consumeOtp(req: Request, data: { transactionId: string; otp: stri
 
   if (!valid) {
     // ponytail: failedOtpWindow only resets on success or lockout, add a last-failure timestamp if stale failures should expire
-    const user = await production.user.findUniqueOrThrow({ where: { id: transaction.userId }, select: { id: true, failedOtpWindow: true, blockedUntil: true } });
+    const user = await production.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, failedOtpWindow: true, blockedUntil: true } });
     // Already locked counts too: a parallel request may have locked it (and reset the counter) since this one reserved.
     const locked = user.failedOtpWindow >= OTP_MAX_FAILED_ATTEMPTS || (user.blockedUntil !== null && user.blockedUntil > new Date());
     if (locked) {
@@ -223,8 +227,8 @@ async function consumeOtp(req: Request, data: { transactionId: string; otp: stri
   // Conditional update makes the OTP single-use even under concurrent requests.
   const claimed = await production.otpTransaction.updateMany({ where: { id: transaction.id, status: "PENDING" }, data: { status: "USED", verifiedAt: new Date() } });
   if (claimed.count !== 1) throw new HttpError(409, "OTP_ALREADY_USED", "This OTP has already been used. Request a new OTP");
-  await production.user.update({ where: { id: transaction.userId }, data: { failedOtpWindow: 0, blockedUntil: null } });
-  return transaction;
+  await production.user.update({ where: { id: userId }, data: { failedOtpWindow: 0, blockedUntil: null } });
+  return { ...transaction, userId };
 }
 
 /** POSTs a form and parses the JSON answer. `ipv4Only` skips the host's IPv6 addresses. Rejects on any network error or timeout. */
@@ -299,11 +303,11 @@ app.post("/api/v1/auth/request-otp", authLimiter, async (req, res) => {
   await assertHuman(data.turnstileToken, req.requestId);
   const mobileHash = hashMobile(data.mobile);
   // New numbers are allowed: the "existing user?" decision happens after OTP verification.
-  const user = await production.user.upsert({
+  const user = await savedOnce(() => production.user.upsert({
     where: { mobileHash },
     update: { mobile: data.mobile, mobileEncrypted: encrypt(data.mobile) },
     create: { mobileHash, mobile: data.mobile, mobileLast4: data.mobile.slice(-4), mobileEncrypted: encrypt(data.mobile) },
-  });
+  }));
   assertNotLocked(user);
 
   await assertCanSendOtp(user.id);
@@ -327,7 +331,7 @@ app.post("/api/v1/auth/verify-otp", authLimiter, async (req, res) => {
   const transaction = await consumeOtp(req, verifyOtpSchema.parse(req.body), "LOGIN");
 
   const token = newToken();
-  await production.userSession.create({ data: { userId: transaction.userId, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + SESSION_TTL_MS) } });
+  await production.session.create({ data: { userId: transaction.userId, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + SESSION_TTL_MS) } });
   res.cookie(SESSION_COOKIE, token, { ...sessionCookie(), maxAge: SESSION_TTL_MS });
   const workflow = await getWorkflow(transaction.userId);
   await trackJourney({
@@ -341,7 +345,7 @@ app.post("/api/v1/auth/verify-otp", authLimiter, async (req, res) => {
 app.post("/api/v1/auth/logout", async (req, res) => {
   const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
   const session = await findSession(req);
-  if (token) await production.userSession.updateMany({ where: { tokenHash: hashToken(token), revokedAt: null }, data: { revokedAt: new Date() } });
+  if (token) await production.session.updateMany({ where: { tokenHash: hashToken(token), userId: { not: null }, revokedAt: null }, data: { revokedAt: new Date() } });
   res.clearCookie(SESSION_COOKIE, sessionCookie());
   if (session) await writeAudit({ eventType: "LOGOUT", userRef: session.userId, status: "SUCCESS", requestId: req.requestId });
   res.status(204).end();
@@ -365,8 +369,7 @@ app.get("/api/v1/credit/overview", requireAuth, async (req, res) => res.json(awa
 app.post("/api/v1/concern", requireAuth, sensitiveLimiter, async (req, res) => {
   const userId = userContext(req);
   const { selected_concern, customer_text } = concernSchema.parse(req.body);
-  const fields = { selectedConcern: selected_concern, customerTextEncrypted: customer_text ? encrypt(customer_text) : null };
-  await production.userConcern.upsert({ where: { userId }, create: { userId, ...fields }, update: fields });
+  await production.user.update({ where: { id: userId }, data: { concerns: selected_concern, concernTextEncrypted: customer_text ? encrypt(customer_text) : null }, select: { id: true } });
   // The options are a fixed list; the free text can hold personal details, so only its presence is logged.
   await writeAudit({ eventType: "CONCERN_SAVED", userRef: userId, status: "SUCCESS", requestId: req.requestId, metadata: { selected_concern, hasText: Boolean(customer_text) } });
   res.status(204).end();
@@ -457,17 +460,12 @@ app.post("/api/v1/profile/manual", requireAuth, sensitiveLimiter, async (req, re
   const { referral: referralInput, ...data } = manualProfileSchema.parse(req.body);
   // NSDL's answer wins over anything typed by hand: once a PAN is verified, the name and date of birth are NSDL's.
   // (The other way round still works: verifying a PAN later replaces hand-typed details.)
-  const verified = await production.userProfile.findFirst({ where: { userId, source: "NSDL", verified: true }, select: { id: true } });
-  if (verified) {
+  if (await hasVerifiedProfile(userId)) {
     throw new HttpError(409, "PROFILE_VERIFIED", "Your name and date of birth are already verified from your PAN, so they can't be changed here");
   }
   const referral = await resolveReferral(userId, referralInput);
   const dateOfBirth = data.dateOfBirth ? new Date(data.dateOfBirth) : null; // optional
-  const profile = await production.userProfile.upsert({
-    where: { userId },
-    create: { userId, ...data, dateOfBirth, source: "MANUAL_UNVERIFIED", verified: false },
-    update: { ...data, dateOfBirth, source: "MANUAL_UNVERIFIED", verified: false },
-  });
+  const profile = await saveProfile(userId, { ...data, dateOfBirth, source: "MANUAL_UNVERIFIED", verified: false });
   await trackJourney({
     userRef: userId, eventType: "DETAILS_SAVED", step: "REPORT", outcome: "SUCCESS", requestId: req.requestId,
     metadata: { source: profile.source, hasEmail: Boolean(profile.email), hasDob: Boolean(profile.dateOfBirth) }, set: { identitySource: "MANUAL" },
@@ -481,8 +479,7 @@ app.post("/api/v1/profile/manual", requireAuth, sensitiveLimiter, async (req, re
 app.post("/api/v1/profile/pan", requireAuth, sensitiveLimiter, async (req, res) => {
   const userId = userContext(req);
   const { referral: referralInput, pan, removePan, ...name } = panProfileSchema.parse(req.body);
-  const verified = await production.userProfile.findFirst({ where: { userId, source: "NSDL", verified: true }, select: { id: true } });
-  if (verified) {
+  if (await hasVerifiedProfile(userId)) {
     throw new HttpError(409, "PROFILE_VERIFIED", "Your name and date of birth are already verified from your PAN, so they can't be changed here");
   }
   const referral = await resolveReferral(userId, referralInput);
@@ -497,7 +494,7 @@ app.post("/api/v1/profile/pan", requireAuth, sensitiveLimiter, async (req, res) 
   // with nothing on screen to correct it.
   const profile = { ...name, dateOfBirth: null, source: "MANUAL_UNVERIFIED" as const, verified: false };
   await production.$transaction(async (tx) => {
-    await tx.userProfile.upsert({ where: { userId }, create: { userId, ...profile, email: "" }, update: profile });
+    await saveProfile(userId, profile, tx);
     if (pan && panHash) {
       await tx.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), panEncrypted: encrypt(pan), status: "UNVERIFIED" } });
     } else if (removePan) {
@@ -571,14 +568,10 @@ app.post("/api/v1/kyc/verify", requireAuth, sensitiveLimiter, async (req, res) =
       : "We couldn't confirm this PAN belongs to you, so it wasn't verified. Your details stay as you entered them", false);
   }
   const fields = { ...identity, dateOfBirth: new Date(identity.dateOfBirth), source: "NSDL" as const, verified: true };
-  await production.$transaction([
-    production.userProfile.upsert({
-      where: { userId },
-      create: { userId, ...fields, email },
-      update: { ...fields, ...(email && { email }) },
-    }),
-    production.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), panEncrypted: encrypt(pan), ...fromNsdl, status: "VERIFIED", providerRef, verifiedAt: new Date() } }),
-  ]);
+  await production.$transaction(async (tx) => {
+    await saveProfile(userId, { ...fields, ...(email && { email }) }, tx);
+    await tx.kycVerification.create({ data: { userId, panHash, panLast4: pan.slice(-4), panEncrypted: encrypt(pan), ...fromNsdl, status: "VERIFIED", providerRef, verifiedAt: new Date() } });
+  });
   await trackJourney({
     userRef: userId, eventType: "PAN_VERIFIED", step: "REPORT", outcome: "SUCCESS", requestId: req.requestId,
     // Only a PAN record naming one of this user's own mobiles gets here (panMobileMatched is true).
@@ -622,14 +615,14 @@ app.post("/api/v1/credit/report", requireAuth, sensitiveLimiter, async (req, res
       if (duplicate.userId !== userId) throw new HttpError(409, "IDEMPOTENCY_CONFLICT", "This request key is already in use");
       return res.json(await getWorkflow(userId));
     }
-    const [user, profile, authorization, current] = await Promise.all([
+    const [user, authorization, current] = await Promise.all([
       production.user.findUniqueOrThrow({ where: { id: userId } }),
-      production.userProfile.findUnique({ where: { userId } }),
       production.userConsent.findFirst({ where: { userId, purpose: "CREDIT_REPORT", status: "GRANTED" }, orderBy: { grantedAt: "desc" } }),
       production.creditReport.findFirst({ where: { userId, status: "CURRENT", expiresAt: { gt: new Date() } } }),
     ]);
     // Bureau pulls are billed: a current report is reused until it expires.
     if (current) return res.json(await getWorkflow(userId));
+    const profile = profileOf(user);
     if (!profile) throw new HttpError(409, "PROFILE_REQUIRED", "Complete your profile before requesting a report");
     // Granted with the signup checkbox; older accounts re-consent by logging in again.
     if (!authorization) throw new HttpError(409, "CONSENT_REQUIRED", "Please log out and log in again to give consent for fetching your credit report");
@@ -858,10 +851,11 @@ app.post("/api/v1/credit/no-history", requireAuth, sensitiveLimiter, async (req,
 // temporary, so it is only used (and copied) if it still happens to work.
 app.get("/api/v1/credit/report-pdf", requireAuth, sensitiveLimiter, async (req, res) => {
   const userId = userContext(req);
-  const report = await production.creditReport.findFirst({ where: { userId, status: "CURRENT" }, orderBy: { retrievedAt: "desc" } });
+  const report = await production.creditReport.findFirst({
+    where: { userId, status: "CURRENT" }, orderBy: { retrievedAt: "desc" }, select: { id: true, bureau: true, rawResponse: true, pdf: true },
+  });
   if (!report || !reportPdfLink(report.rawResponse)) throw new HttpError(404, "REPORT_PDF_UNAVAILABLE", "The bureau did not provide a PDF for this report");
-  const stored = await production.creditReportPdf.findUnique({ where: { reportId: report.id } });
-  const pdf = stored ? Buffer.from(stored.content) : await saveReportPdf(report.id, report.rawResponse);
+  const pdf = report.pdf ? Buffer.from(report.pdf) : await saveReportPdf(report.id, report.rawResponse);
   if (!pdf) {
     throw new HttpError(410, "REPORT_PDF_EXPIRED", "The bureau's PDF for this report is no longer available. It will be available again after your next report update");
   }
@@ -1123,7 +1117,7 @@ app.use("/api/v1/merchant/network", requireDistributor, partners);
 
 // ---- Partner sign-in (/merchant/login), for CSPs (then /merchant) and distributors (then /network): the number they
 // were added with, and an OTP. Only active, unarchived partners; no public sign-up. Same OTP rules as customers (one use, expiry, resend gap, send limit, 3 wrong = 15-minute
-// lock), but their own tables and a strict cookie sent only to /api/v1/merchant. ----
+// lock), but a strict cookie sent only to /api/v1/merchant. Their OTPs and sign-ins carry partner_id, customers' user_id. ----
 
 const merchantCookie = () => ({ httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "strict" as const, path: "/api/v1/merchant" });
 const notAPartner = () => new HttpError(403, "MERCHANT_NOT_FOUND", `This number isn't registered as a Relive partner. Email ${SUPPORT_EMAIL} to get access`);
@@ -1150,16 +1144,16 @@ app.post("/api/v1/merchant/auth/request-otp", authLimiter, async (req, res) => {
   }
   assertNotLocked({ status: "ACTIVE", blockedUntil: partner.otpBlockedUntil });
   const [last, recentSends] = await Promise.all([
-    production.partnerOtpTransaction.findFirst({ where: { partnerId: partner.id }, orderBy: { createdAt: "desc" } }),
-    production.partnerOtpTransaction.count({ where: { partnerId: partner.id, createdAt: { gt: new Date(Date.now() - OTP_SEND_WINDOW_MS) } } }),
+    production.otpTransaction.findFirst({ where: { partnerId: partner.id }, orderBy: { createdAt: "desc" } }),
+    production.otpTransaction.count({ where: { partnerId: partner.id, createdAt: { gt: new Date(Date.now() - OTP_SEND_WINDOW_MS) } } }),
   ]);
   assertSendAllowed(last, recentSends);
   const transactionId = randomUUID();
   const sent = await providers.sendOtp(undefined, mobile, scenario(req), transactionId);
   const now = Date.now();
   await production.$transaction([
-    production.partnerOtpTransaction.updateMany({ where: { partnerId: partner.id, status: "PENDING" }, data: { status: "EXPIRED" } }),
-    production.partnerOtpTransaction.create({ data: {
+    production.otpTransaction.updateMany({ where: { partnerId: partner.id, status: "PENDING" }, data: { status: "EXPIRED" } }),
+    production.otpTransaction.create({ data: {
       id: transactionId, partnerId: partner.id, providerRef: sent.providerRef, otpHash: sent.otp ? hashOtp(transactionId, sent.otp) : null,
       expiresAt: new Date(now + OTP_TTL_MS), resendAfter: new Date(now + OTP_RESEND_AFTER_MS),
     }}),
@@ -1170,11 +1164,12 @@ app.post("/api/v1/merchant/auth/request-otp", authLimiter, async (req, res) => {
   });
 });
 
-// Mirrors consumeOtp (customers), on the merchant's tables.
+// Mirrors consumeOtp (customers), for partners.
 app.post("/api/v1/merchant/auth/verify-otp", authLimiter, async (req, res) => {
   const data = verifyOtpSchema.parse(req.body);
-  const transaction = await production.partnerOtpTransaction.findUnique({ where: { id: data.transactionId }, include: { partner: true } });
-  if (!transaction) {
+  const transaction = await production.otpTransaction.findUnique({ where: { id: data.transactionId }, include: { partner: true } });
+  // No partner: a customer's OTP, which never works here.
+  if (!transaction?.partner) {
     // Someone being onboarded: signing in confirms their number too.
     const sent = onboardingOn ? await findOnboardingOtp(data.transactionId) : null;
     if (!sent) throw new HttpError(400, "OTP_TRANSACTION_NOT_FOUND", "OTP request was not found. Request a new OTP");
@@ -1188,7 +1183,7 @@ app.post("/api/v1/merchant/auth/verify-otp", authLimiter, async (req, res) => {
   if (transaction.status === "USED") throw new HttpError(409, "OTP_ALREADY_USED", "This OTP has already been used. Request a new OTP");
   if (transaction.status === "BLOCKED") throw new HttpError(429, "OTP_ATTEMPTS_EXCEEDED", "Too many attempts. Please try again later");
   if (transaction.status === "EXPIRED" || transaction.expiresAt <= new Date()) {
-    if (transaction.status === "PENDING") await production.partnerOtpTransaction.update({ where: { id: transaction.id }, data: { status: "EXPIRED" } });
+    if (transaction.status === "PENDING") await production.otpTransaction.update({ where: { id: transaction.id }, data: { status: "EXPIRED" } });
     throw new HttpError(410, "OTP_EXPIRED", "This OTP has expired. Request a new OTP", true);
   }
 
@@ -1224,7 +1219,7 @@ app.post("/api/v1/merchant/auth/verify-otp", authLimiter, async (req, res) => {
     if (locked) {
       await production.$transaction([
         production.agent.update({ where: { id: partner.id }, data: { otpFailedCount: 0, otpBlockedUntil: new Date(Date.now() + LOCKOUT_MS) } }),
-        production.partnerOtpTransaction.updateMany({ where: { partnerId: partner.id, status: "PENDING" }, data: { status: "BLOCKED" } }),
+        production.otpTransaction.updateMany({ where: { partnerId: partner.id, status: "PENDING" }, data: { status: "BLOCKED" } }),
       ]);
     }
     await writeAudit({
@@ -1236,11 +1231,11 @@ app.post("/api/v1/merchant/auth/verify-otp", authLimiter, async (req, res) => {
     throw new HttpError(400, "INVALID_OTP", `Invalid OTP. ${attemptsRemaining} attempt${attemptsRemaining === 1 ? "" : "s"} left`, false, { attemptsRemaining });
   }
 
-  const claimed = await production.partnerOtpTransaction.updateMany({ where: { id: transaction.id, status: "PENDING" }, data: { status: "USED", verifiedAt: new Date() } });
+  const claimed = await production.otpTransaction.updateMany({ where: { id: transaction.id, status: "PENDING" }, data: { status: "USED", verifiedAt: new Date() } });
   if (claimed.count !== 1) throw new HttpError(409, "OTP_ALREADY_USED", "This OTP has already been used. Request a new OTP");
   await production.agent.update({ where: { id: partner.id }, data: { otpFailedCount: 0, otpBlockedUntil: null } });
   const token = newToken();
-  await production.partnerSession.create({ data: { partnerId: partner.id, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + SESSION_TTL_MS) } });
+  await production.session.create({ data: { partnerId: partner.id, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + SESSION_TTL_MS) } });
   res.cookie(MERCHANT_COOKIE, token, { ...merchantCookie(), maxAge: SESSION_TTL_MS });
   await writeAudit({ eventType: "MERCHANT_LOGIN", status: "SUCCESS", requestId: req.requestId, transactionId: transaction.id, metadata: { partnerId: partner.id, kind: partner.kind } });
   res.json({ name: partner.name, mobileLast4: partner.mobileLast4, kind: partner.kind }); // kind: which dashboard to open
@@ -1261,7 +1256,7 @@ app.get("/api/v1/merchant/session", async (req, res) => {
 
 app.post("/api/v1/merchant/auth/logout", async (req, res) => {
   const token = req.cookies?.[MERCHANT_COOKIE] as string | undefined;
-  if (token) await production.partnerSession.updateMany({ where: { tokenHash: hashToken(token), revokedAt: null }, data: { revokedAt: new Date() } });
+  if (token) await production.session.updateMany({ where: { tokenHash: hashToken(token), partnerId: { not: null }, revokedAt: null }, data: { revokedAt: new Date() } });
   res.clearCookie(MERCHANT_COOKIE, merchantCookie());
   res.status(204).end();
 });

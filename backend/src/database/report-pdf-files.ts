@@ -20,14 +20,14 @@ export const pdfFileName = (r: Named, built: boolean) =>
 /** The fields pdfFileName needs, for one report or many. */
 export const namedReportSelect = {
   id: true, userId: true, bureau: true, score: true, retrievedAt: true,
-  user: { select: { mobileLast4: true, profile: { select: { firstName: true, lastName: true } } } },
+  user: { select: { mobileLast4: true, firstName: true, lastName: true } },
 } as const;
 
-type NamedRow = { id: string; userId: string; bureau: string; score: number; retrievedAt: Date; user: { mobileLast4: string; profile: { firstName: string; lastName: string } | null } };
+type NamedRow = { id: string; userId: string; bureau: string; score: number; retrievedAt: Date; user: { mobileLast4: string; firstName: string | null; lastName: string | null } };
 
 export const named = (row: NamedRow): Named & { userId: string; score: number } => ({
   id: row.id, userId: row.userId, bureau: row.bureau, score: row.score, retrievedAt: row.retrievedAt, mobileLast4: row.user.mobileLast4,
-  customerName: [row.user.profile?.firstName, row.user.profile?.lastName].filter(Boolean).join(" "),
+  customerName: [row.user.firstName, row.user.lastName].filter(Boolean).join(" "),
 });
 
 const csv = (value: string | number) => {
@@ -40,13 +40,13 @@ export async function writeIndex() {
   const rows = await production.creditReport.findMany({
     where: { status: { not: "NO_RECORD" } },
     orderBy: { retrievedAt: "desc" },
-    select: { ...namedReportSelect, pdf: { select: { reportId: true } } },
+    select: { ...namedReportSelect, pdfSavedAt: true },
   });
   const lines = [["Customer name", "Mobile (last 4)", "Bureau", "Score", "Pulled on", "Bureau PDF stored", "File", "Report id", "User id"].join(",")];
   for (const row of rows) {
     const r = named(row);
     const file = [pdfFileName(r, false), pdfFileName(r, true)].find((name) => existsSync(join(exportsFolder, name))) ?? "";
-    lines.push([r.customerName || "Name not given", r.mobileLast4, r.bureau, r.score, day(r.retrievedAt), row.pdf ? "Yes" : "No", file, r.id, r.userId].map(csv).join(","));
+    lines.push([r.customerName || "Name not given", r.mobileLast4, r.bureau, r.score, day(r.retrievedAt), row.pdfSavedAt ? "Yes" : "No", file, r.id, r.userId].map(csv).join(","));
   }
   mkdirSync(exportsFolder, { recursive: true });
   const path = join(exportsFolder, "credit-reports-index.csv");

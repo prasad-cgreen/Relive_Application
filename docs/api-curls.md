@@ -49,7 +49,7 @@ It sits outside `/api/v1`:
 ```bash
 curl --location 'http://127.0.0.1:4100/health'
 ```
-To check that both databases are reachable, use `/health/database`. Only by hand: a timer on it keeps Neon awake all day.
+To check that the database is reachable too, use `/health/database`.
 Response: `{ "status": "ok", "services": {…}, "providers": { "otp": "mock", "pan": "indiconnect", "bureau": "indiconnect" } }`
 
 ### 1. Request OTP

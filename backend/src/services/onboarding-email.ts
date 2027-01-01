@@ -4,6 +4,7 @@ import { production } from "../database/clients.js";
 import { decrypt } from "../lib/crypto.js";
 import type { NormalizedReport } from "./bureau.js";
 import { scoreBandLabel } from "./credit-score.js";
+import { concernsOf } from "./profile.js";
 import { button, esc, FONT, row, sender, shareRow, TABLE, transport } from "./lead-email.js";
 
 type Onboarded = {
@@ -32,10 +33,8 @@ export async function emailOnboarded(userId: string) {
   const user = await production.user.findUniqueOrThrow({
     where: { id: userId },
     include: {
-      profile: true,
-      concern: true,
       reports: { orderBy: { retrievedAt: "asc" }, take: 1 },
-      referredBy: { include: { partner: { select: { name: true, kind: true } }, agentUser: { include: { profile: true } } } },
+      referredBy: { include: { partner: { select: { name: true, kind: true } }, agentUser: { select: { firstName: true, lastName: true } } } },
     },
   });
   const report = user.reports[0];
@@ -62,27 +61,28 @@ export async function emailOnboarded(userId: string) {
   if (referral) {
     const who = referral.partner
       ? `${referral.partner.name} (${LEVEL_NAME[referral.partner.kind]})`
-      : [referral.agentUser?.profile?.firstName, referral.agentUser?.profile?.lastName].filter(Boolean).join(" ") || `Mobile ending ${referral.agentMobileLast4}`;
+      : [referral.agentUser?.firstName, referral.agentUser?.lastName].filter(Boolean).join(" ") || `Mobile ending ${referral.agentMobileLast4}`;
     const how = referral.source === "QR" ? "QR code" : "typed referral code";
     details.push(["Referred by", `${who}, ${how}${referral.scanPlaceLabel ? ` · ${referral.scanPlaceLabel}` : ""}`]);
   } else {
     details.push(["Referred by", "Nobody (came directly)"]);
   }
-  if (user.concern?.selectedConcern.length) details.push(["Came to Relive for", user.concern.selectedConcern.join("; ")]);
+  const concerns = concernsOf(user) ?? [];
+  if (concerns.length) details.push(["Came to Relive for", concerns.join("; ")]);
 
   let customerText = "";
   try {
-    customerText = user.concern?.customerTextEncrypted ? decrypt(user.concern.customerTextEncrypted) : "";
+    customerText = user.concernTextEncrypted ? decrypt(user.concernTextEncrypted) : "";
   } catch {
     customerText = ""; // unreadable (key rotated): the email still goes out without it
   }
 
   const o: Onboarded = {
     ref: user.id.slice(0, 8).toUpperCase(),
-    name: [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(" "),
+    name: [user.firstName, user.lastName].filter(Boolean).join(" "),
     mobile: digits ? `+91 ${digits}` : `•••••• ${user.mobileLast4}`,
     tel: digits ? `+91${digits}` : null,
-    email: user.profile?.email || "",
+    email: user.email || "",
     result,
     details,
     customerText,

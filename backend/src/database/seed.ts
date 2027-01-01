@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import { audit, production } from "./clients.js";
 import { encrypt, hashMobile, hashPan } from "../lib/crypto.js";
 import { demoReport } from "../services/bureau.js";
+import { saveProfile } from "../services/profile.js";
 
 async function resetUser(mobile: string) {
   const existing = await production.user.findUnique({ where: { mobileHash: hashMobile(mobile) } });
   if (existing) {
     await audit.auditLog.deleteMany({ where: { userRef: existing.id } });
     await audit.onboardingJourney.deleteMany({ where: { userRef: existing.id } });
-    await production.user.delete({ where: { id: existing.id } }); // cascades to profile, OTPs, KYC, reports
+    await production.user.delete({ where: { id: existing.id } }); // cascades to OTPs, KYC, reports
   }
 }
 
@@ -21,10 +22,10 @@ async function createUser(mobile: string) {
 // 1. Existing user, profile complete -> straight to the dashboard
 const complete = await createUser("9876543210");
 const pan = "ABCDE1234F";
-await production.userProfile.create({ data: {
-  userId: complete.id, firstName: "Aarav", lastName: "Sharma", email: "aarav.demo@relive.test",
+await saveProfile(complete.id, {
+  firstName: "Aarav", lastName: "Sharma", email: "aarav.demo@relive.test",
   dateOfBirth: new Date("1992-06-14"), source: "NSDL", verified: true,
-}});
+});
 await production.kycVerification.create({ data: { userId: complete.id, panHash: hashPan(pan), panLast4: pan.slice(-4), status: "VERIFIED", verifiedAt: new Date() } });
 await production.userConsent.create({ data: { userId: complete.id, purpose: "CREDIT_REPORT", version: "relive-consent-v2" } });
 const idempotencyKey = randomUUID();
@@ -38,10 +39,10 @@ await production.creditReport.create({ data: {
 
 // 2. Existing user, details saved but no report yet (e.g. bureaus were down) -> resumes at "fetch score"
 const partial = await createUser("9876543211");
-await production.userProfile.create({ data: {
-  userId: partial.id, firstName: "Priya", lastName: "Patel", email: "priya.demo@relive.test",
+await saveProfile(partial.id, {
+  firstName: "Priya", lastName: "Patel", email: "priya.demo@relive.test",
   dateOfBirth: new Date("1995-08-20"), source: "MANUAL_UNVERIFIED", verified: false,
-}});
+});
 await production.userConsent.create({ data: { userId: partial.id, purpose: "CREDIT_REPORT", version: "relive-consent-v2" } });
 
 // 3. New user -> nothing stored, so login starts at "Enter PAN"

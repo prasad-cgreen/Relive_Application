@@ -18,11 +18,11 @@ export const SESSION_COOKIE = "relive_session";
 export async function findSession(req: Request) {
   const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
   if (!token) return null;
-  const session = await production.userSession.findUnique({ where: { tokenHash: hashToken(token) } });
-  if (!session || session.revokedAt || session.expiresAt <= new Date()) return null;
+  const session = await production.session.findUnique({ where: { tokenHash: hashToken(token) } });
+  if (!session?.userId || session.revokedAt || session.expiresAt <= new Date()) return null;
   // Local dev: each `npm run dev` starts signed out (sessions from earlier runs don't count). Never in production.
   if (env.NODE_ENV === "development" && env.RELIVE_DEV_RUN_STARTED_AT && session.createdAt.getTime() < env.RELIVE_DEV_RUN_STARTED_AT) return null;
-  return session;
+  return { ...session, userId: session.userId };
 }
 
 // Super Admin (the admin page): the super admins in CGreen's staff table, with their alias and password from there
@@ -46,7 +46,7 @@ export async function requireAdmin(req: Request, _res: Response, next: NextFunct
 }
 
 // Partners who sign in: CSPs and agents (/merchant), super distributors and distributors (/network). Their own sessions
-// (partner_sessions) and cookie, sent only to /api/v1/merchant, so a partner who is also a customer is signed in to each
+// (sessions.partner_id) and cookie, sent only to /api/v1/merchant, so a partner who is also a customer is signed in to each
 // independently.
 export const MERCHANT_COOKIE = "relive_merchant";
 
@@ -60,12 +60,12 @@ export const canSignIn = (partner: { active: boolean; archivedAt: Date | null })
 export async function findPartnerSession(req: Request) {
   const token = req.cookies?.[MERCHANT_COOKIE] as string | undefined;
   if (!token) return null;
-  const session = await production.partnerSession.findUnique({
+  const session = await production.session.findUnique({
     where: { tokenHash: hashToken(token) },
     include: { partner: { select: { name: true, mobileLast4: true, publicPhone: true, kind: true, active: true, archivedAt: true } } },
   });
-  if (!session || session.revokedAt || session.expiresAt <= new Date()) return null;
-  return canSignIn(session.partner) ? session : null;
+  if (!session?.partnerId || !session.partner || session.revokedAt || session.expiresAt <= new Date()) return null;
+  return canSignIn(session.partner) ? { ...session, partnerId: session.partnerId, partner: session.partner } : null;
 }
 
 async function partnerSession(req: Request) {

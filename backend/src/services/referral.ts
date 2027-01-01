@@ -3,7 +3,8 @@ import { COMMISSION_OFFER, isManager, PAMPHLET_LIMIT, REFERRING_KINDS, type refe
 import type { z } from "zod";
 import { onboardingOn } from "../config/env.js";
 import { production } from "../database/clients.js";
-import { Prisma, type PartnerKind } from "../generated/production/client.js";
+import { among, rowsOf } from "../database/sql.js";
+import { Prisma, type PartnerKind } from "../generated/relive/client.js";
 import { decrypt, encrypt, hashMobile } from "../lib/crypto.js";
 import { HttpError } from "../lib/errors.js";
 import { writeAudit } from "./audit.js";
@@ -11,6 +12,7 @@ import type { LoanCategory } from "./bureau.js";
 import { reverseGeocode } from "./geocode.js";
 import { commissionsOf, networkOf, savePartner, type Manager } from "./hierarchy.js";
 import { onboardedAs } from "./onboarding.js";
+import { findProfile } from "./profile.js";
 
 // Partners live in the agents table. Design: docs/referral-database-design.md. Who works under whom: hierarchy.ts.
 
@@ -81,19 +83,18 @@ export async function listAgents(manager: Manager = null) {
   const eligible = manager ? undefined : await eligibleCustomers();
   const agents = await production.agent.findMany({ where: networkOf(manager), orderBy: { createdAt: "desc" } });
   const ids = new Set(agents.map((agent) => agent.id));
-  const mine = manager ? Prisma.sql`AND partner_id = ANY(${[...ids]}::uuid[])` : Prisma.empty;
-  const counts = await production.$queryRaw<{ id: string; scans: number; unique_scans: number; referrals: number; via_qr: number; onboarded: number }[]>`
+  const mine = manager ? Prisma.sql`AND partner_id ${among([...ids])}` : Prisma.empty;
+  const counts = await rowsOf<{ id: string; scans: number; unique_scans: number; referrals: number; via_qr: number; onboarded: number }>(Prisma.sql`
     WITH s AS (
-      SELECT partner_id, count(*)::int AS scans, count(DISTINCT coalesce(device_id, user_id, id))::int AS unique_scans
+      SELECT partner_id, count(*) AS scans, count(DISTINCT coalesce(device_id, user_id, id)) AS unique_scans
       FROM referral_visits WHERE true ${mine} GROUP BY partner_id
     ), r AS (
-      SELECT partner_id, count(*)::int AS referrals, (count(*) FILTER (WHERE source = 'QR'))::int AS via_qr,
-             (count(*) FILTER (WHERE onboarding_completed_at IS NOT NULL))::int AS onboarded
+      SELECT partner_id, count(*) AS referrals, count(CASE WHEN source = 'QR' THEN 1 END) AS via_qr, count(onboarding_completed_at) AS onboarded
       FROM referral_journeys WHERE referral_id IS NOT NULL AND partner_id IS NOT NULL ${mine} GROUP BY partner_id
-    )
-    SELECT coalesce(s.partner_id, r.partner_id)::text AS id, coalesce(s.scans, 0) AS scans, coalesce(s.unique_scans, 0) AS unique_scans,
+    ), partners AS (SELECT partner_id FROM s UNION SELECT partner_id FROM r)
+    SELECT p.partner_id AS id, coalesce(s.scans, 0) AS scans, coalesce(s.unique_scans, 0) AS unique_scans,
            coalesce(r.referrals, 0) AS referrals, coalesce(r.via_qr, 0) AS via_qr, coalesce(r.onboarded, 0) AS onboarded
-    FROM s FULL JOIN r ON r.partner_id = s.partner_id`;
+    FROM partners p LEFT JOIN s ON s.partner_id = p.partner_id LEFT JOIN r ON r.partner_id = p.partner_id`);
   const byAgent = new Map(counts.map((row) => [row.id, row]));
   const [commissions, onboarded] = await Promise.all([commissionsOf([...ids]), onboardingOn ? onboardedAs([...ids]) : new Map<string, never>()]);
   return agents.map((agent) => {
@@ -118,14 +119,14 @@ export async function listAgents(manager: Manager = null) {
  * loan that has since been settled still counted. By whether they registered during the offer (shared/commission-policy.ts).
  */
 async function eligibleCustomers() {
-  const rows = await production.$queryRaw<{ id: string; offer: number; other: number }[]>`
+  const rows = await rowsOf<{ id: string; offer: number; other: number }>(Prisma.sql`
     WITH eligible AS (
-      SELECT m.partner_id, m.pan_completed_at >= ${COMMISSION_OFFER.from}::timestamptz AND m.pan_completed_at < ${COMMISSION_OFFER.until}::timestamptz AS in_offer
+      SELECT m.partner_id, m.pan_completed_at >= ${new Date(COMMISSION_OFFER.from)} AND m.pan_completed_at < ${new Date(COMMISSION_OFFER.until)} AS in_offer
       FROM partner_referrals_masked m JOIN referrals r ON r.id = m.referral_id
       WHERE EXISTS (SELECT 1 FROM credit_reports cr WHERE cr.user_id = r.referred_user_id AND cr.loan_category IN ('NPA', 'WRITE_OFF'))
     )
-    SELECT partner_id::text AS id, (count(*) FILTER (WHERE in_offer))::int AS offer, (count(*) FILTER (WHERE NOT in_offer))::int AS other
-    FROM eligible WHERE partner_id IS NOT NULL GROUP BY partner_id`;
+    SELECT partner_id AS id, count(CASE WHEN in_offer THEN 1 END) AS offer, count(CASE WHEN NOT in_offer THEN 1 END) AS other
+    FROM eligible WHERE partner_id IS NOT NULL GROUP BY partner_id`);
   return new Map(rows.map(({ id, ...counts }) => [id, counts]));
 }
 
@@ -142,32 +143,32 @@ export type NoReportReason =
 
 /** The reason, in a query grouped by fetch, from its calls `c` to the bureaus. */
 export const fetchOutcome = Prisma.sql`CASE
-                WHEN bool_or(c.status::text = 'SUCCESS') THEN coalesce(max(c.error_code) FILTER (WHERE c.status::text = 'SUCCESS'), 'UNKNOWN')
-                WHEN bool_or(c.status::text <> 'BUSINESS_FAILURE') OR count(DISTINCT c.operation) < 2 THEN 'TECHNICAL_ERROR'
+                WHEN max(c.status = 'SUCCESS') THEN coalesce(max(CASE WHEN c.status = 'SUCCESS' THEN c.error_code END), 'UNKNOWN')
+                WHEN max(c.status <> 'BUSINESS_FAILURE') OR count(DISTINCT c.operation) < 2 THEN 'TECHNICAL_ERROR'
                 ELSE 'NO_CREDIT_RECORD' END`;
 
 /** These partners' registered customers without a report, by referral id. */
 export const noReportReasons = (partnerIds: string[]) =>
-  reasonsOf(Prisma.sql`SELECT r.id, r.referred_user_id AS user_id FROM referrals r WHERE r.partner_id = ANY(${partnerIds}::uuid[])`);
+  reasonsOf(Prisma.sql`SELECT r.id, r.referred_user_id AS user_id FROM referrals r WHERE r.partner_id ${among(partnerIds)}`);
 
 /** Everyone without a report, also those who came without a partner, by user id. For the Super Admin's report. */
 export const everyNoReportReason = () => reasonsOf(Prisma.sql`SELECT u.id, u.id AS user_id FROM users u`);
 
 /** `customers`: a query for the user_id of each, and the id to list their reason under. */
 async function reasonsOf(customers: Prisma.Sql) {
-  const rows = await production.$queryRaw<{ id: string; reason: NoReportReason; last_tried_at: Date | null }[]>`
+  const rows = await rowsOf<{ id: string; reason: NoReportReason; last_tried_at: Date | null }>(Prisma.sql`
     WITH customers AS (${customers}), pending AS (
       SELECT * FROM customers WHERE NOT EXISTS (SELECT 1 FROM credit_reports cr WHERE cr.user_id = customers.user_id)
     ), calls AS (
-      SELECT t.user_id, t.operation, t.status::text AS status, t.error_code, t.created_at, t.idempotency_key,
+      SELECT t.user_id, t.operation, t.status, t.error_code, t.created_at, t.idempotency_key,
              first_value(t.idempotency_key) OVER (PARTITION BY t.user_id ORDER BY t.created_at DESC) AS last_key
       FROM api_transactions t JOIN pending ON pending.user_id = t.user_id
       WHERE t.operation IN ('CREDIT_REPORT_EXPERIAN', 'CREDIT_REPORT_CRIF')
     )
-    SELECT p.id::text AS id, max(c.created_at) AS last_tried_at,
+    SELECT p.id, max(c.created_at) AS last_tried_at,
            CASE WHEN count(c.status) = 0 THEN 'NOT_REQUESTED' ELSE ${fetchOutcome} END AS reason
-    FROM pending p LEFT JOIN calls c ON c.user_id = p.user_id AND c.idempotency_key IS NOT DISTINCT FROM c.last_key
-    GROUP BY p.id`;
+    FROM pending p LEFT JOIN calls c ON c.user_id = p.user_id AND c.idempotency_key <=> c.last_key
+    GROUP BY p.id`);
   return new Map(rows.map((row) => [row.id, { reason: row.reason, lastTriedAt: row.last_tried_at?.toISOString() ?? null }]));
 }
 
@@ -186,23 +187,22 @@ export async function customersOf(partnerIds: string[], viewer: Viewer, limit?: 
   // For anyone but STAFF the number and the rest of the name stay in the database: only whether there is more comes out.
   // A dot or hyphen ends the first name too: "Neha.Kulkarni" can be typed in one field.
   const names = viewer === "STAFF" ? Prisma.sql`,
-           regexp_replace(btrim(concat_ws(' ', p.first_name, p.last_name)), '[[:space:]]+', ' ', 'g') AS full_name, u.mobile, u.id::text AS customer_id` : Prisma.sql`,
-           (regexp_split_to_array(btrim(p.first_name), '[[:space:].-]+'))[1] AS first_name,
-           btrim(p.first_name) ~ '[[:space:].-]' OR btrim(p.last_name) <> '' AS more_name`;
-  const rows = await production.$queryRaw<{
+           regexp_replace(trim(concat_ws(' ', u.first_name, u.last_name)), '[[:space:]]+', ' ') AS full_name, u.mobile, u.id AS customer_id` : Prisma.sql`,
+           regexp_substr(trim(u.first_name), '^[^[:space:].-]+') AS first_name,
+           regexp_like(trim(u.first_name), '[[:space:].-]') OR trim(u.last_name) <> '' AS more_name`;
+  const rows = await rowsOf<{
     partner_id: string; referral_id: string; pan_completed_at: Date; customer_initial: string | null; customer_mobile_last4: string; qr_label: string | null; source: string; referral_status: string;
-    category: LoanCategory | null; first_name?: string | null; more_name?: boolean | null; full_name?: string; mobile?: string | null; customer_id?: string;
-  }[]>`
-    SELECT m.partner_id::text AS partner_id, m.referral_id::text AS referral_id, m.pan_completed_at, m.customer_initial, m.customer_mobile_last4, m.qr_label, m.source::text, m.referral_status, c.category${names}
+    category: LoanCategory | null; first_name?: string | null; more_name?: 0 | 1 | null; full_name?: string; mobile?: string | null; customer_id?: string;
+  }>(Prisma.sql`
+    SELECT m.partner_id, m.referral_id, m.pan_completed_at, m.customer_initial, m.customer_mobile_last4, m.qr_label, m.source, m.referral_status, c.category${names}
     FROM partner_referrals_masked m
     JOIN referrals r ON r.id = m.referral_id
     JOIN users u ON u.id = r.referred_user_id
-    LEFT JOIN user_profiles p ON p.user_id = r.referred_user_id
     LEFT JOIN LATERAL (
-      SELECT cr.loan_category::text AS category FROM credit_reports cr WHERE cr.user_id = r.referred_user_id ORDER BY cr.retrieved_at DESC LIMIT 1
+      SELECT cr.loan_category AS category FROM credit_reports cr WHERE cr.user_id = r.referred_user_id ORDER BY cr.retrieved_at DESC LIMIT 1
     ) c ON true
-    WHERE m.partner_id = ANY(${partnerIds}::uuid[])
-    ORDER BY m.pan_completed_at DESC ${limit ? Prisma.sql`LIMIT ${limit}` : Prisma.empty}`;
+    WHERE m.partner_id ${among(partnerIds)}
+    ORDER BY m.pan_completed_at DESC ${limit ? Prisma.sql`LIMIT ${limit}` : Prisma.empty}`);
   return rows.map(({ first_name: first, more_name: more, full_name: full, mobile = null, ...row }) => ({
     ...row, mobile, name: viewer === "STAFF" ? full || null : maskedName(first, more),
   }));
@@ -220,44 +220,44 @@ export async function customersOf(partnerIds: string[], viewer: Viewer, limit?: 
  */
 export async function partnerPerformance(partnerId: string, viewer: Viewer = "PARTNER") {
   const [[totals], qrCodes, recent, categories, noReport] = await Promise.all([
-    production.$queryRaw<{ scans: number; unique_scans: number; mobile_verified: number; returning_customers: number; registrations: number; via_qr: number; onboarded: number }[]>`
+    rowsOf<{ scans: number; unique_scans: number; mobile_verified: number; returning_customers: number; registrations: number; via_qr: number; onboarded: number }>(Prisma.sql`
       WITH signed_in AS (
-        SELECT bool_or(p.created_at IS NULL OR p.created_at >= v.mobile_verified_at) AS new_customer
-        FROM referral_visits v LEFT JOIN user_profiles p ON p.user_id = v.user_id
-        WHERE v.partner_id = ${partnerId}::uuid AND v.mobile_verified_at IS NOT NULL
+        SELECT max(u.profile_saved_at IS NULL OR u.profile_saved_at >= v.mobile_verified_at) AS new_customer
+        FROM referral_visits v LEFT JOIN users u ON u.id = v.user_id
+        WHERE v.partner_id = ${partnerId} AND v.mobile_verified_at IS NOT NULL
         GROUP BY coalesce(v.user_id, v.id)
       )
       SELECT
-        (SELECT count(*)::int FROM referral_visits WHERE partner_id = ${partnerId}::uuid) AS scans,
-        (SELECT count(DISTINCT coalesce(device_id, user_id, id))::int FROM referral_visits WHERE partner_id = ${partnerId}::uuid) AS unique_scans,
-        (SELECT (count(*) FILTER (WHERE new_customer))::int FROM signed_in) AS mobile_verified,
-        (SELECT (count(*) FILTER (WHERE NOT new_customer))::int FROM signed_in) AS returning_customers,
-        (SELECT count(*)::int FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid) AS registrations,
-        (SELECT count(*)::int FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid AND source = 'QR') AS via_qr,
-        (SELECT count(*)::int FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid AND referral_status = 'COMPLETED') AS onboarded`,
-    production.$queryRaw<{ id: string; label: string; is_default: boolean; created_at: Date; scans: number; unique_scans: number; registrations: number; onboarded: number }[]>`
+        (SELECT count(*) FROM referral_visits WHERE partner_id = ${partnerId}) AS scans,
+        (SELECT count(DISTINCT coalesce(device_id, user_id, id)) FROM referral_visits WHERE partner_id = ${partnerId}) AS unique_scans,
+        (SELECT count(CASE WHEN new_customer THEN 1 END) FROM signed_in) AS mobile_verified,
+        (SELECT count(CASE WHEN NOT new_customer THEN 1 END) FROM signed_in) AS returning_customers,
+        (SELECT count(*) FROM partner_referrals_masked WHERE partner_id = ${partnerId}) AS registrations,
+        (SELECT count(*) FROM partner_referrals_masked WHERE partner_id = ${partnerId} AND source = 'QR') AS via_qr,
+        (SELECT count(*) FROM partner_referrals_masked WHERE partner_id = ${partnerId} AND referral_status = 'COMPLETED') AS onboarded`),
+    rowsOf<{ id: string; label: string; is_default: 0 | 1; created_at: Date; scans: number; unique_scans: number; registrations: number; onboarded: number }>(Prisma.sql`
       WITH v AS (
-        SELECT qr_code_id, count(*)::int AS scans, count(DISTINCT coalesce(device_id, user_id, id))::int AS unique_scans
-        FROM referral_visits WHERE partner_id = ${partnerId}::uuid GROUP BY qr_code_id
+        SELECT qr_code_id, count(*) AS scans, count(DISTINCT coalesce(device_id, user_id, id)) AS unique_scans
+        FROM referral_visits WHERE partner_id = ${partnerId} GROUP BY qr_code_id
       ), r AS (
-        SELECT qr_code_id, count(*)::int AS registrations, (count(*) FILTER (WHERE referral_status = 'COMPLETED'))::int AS onboarded
-        FROM partner_referrals_masked WHERE partner_id = ${partnerId}::uuid GROUP BY qr_code_id
+        SELECT qr_code_id, count(*) AS registrations, count(CASE WHEN referral_status = 'COMPLETED' THEN 1 END) AS onboarded
+        FROM partner_referrals_masked WHERE partner_id = ${partnerId} GROUP BY qr_code_id
       )
-      SELECT q.id::text AS id, q.label, q.is_default, q.created_at, coalesce(v.scans, 0) AS scans, coalesce(v.unique_scans, 0) AS unique_scans,
+      SELECT q.id, q.label, q.is_default, q.created_at, coalesce(v.scans, 0) AS scans, coalesce(v.unique_scans, 0) AS unique_scans,
              coalesce(r.registrations, 0) AS registrations, coalesce(r.onboarded, 0) AS onboarded
       FROM qr_codes q LEFT JOIN v ON v.qr_code_id = q.id LEFT JOIN r ON r.qr_code_id = q.id
-      WHERE q.partner_id = ${partnerId}::uuid AND q.archived_at IS NULL
-      ORDER BY q.is_default DESC, q.created_at`,
+      WHERE q.partner_id = ${partnerId} AND q.archived_at IS NULL
+      ORDER BY q.is_default DESC, q.created_at`),
     customersOf([partnerId], viewer, 2000),
     // Onboarded = has a credit report (as in partner_referrals_masked); the latest one decides.
-    production.$queryRaw<{ category: LoanCategory | null; customers: number }[]>`
-      SELECT c.category, count(*)::int AS customers
+    rowsOf<{ category: LoanCategory | null; customers: number }>(Prisma.sql`
+      SELECT c.category, count(*) AS customers
       FROM referrals r
       JOIN LATERAL (
-        SELECT cr.loan_category::text AS category FROM credit_reports cr WHERE cr.user_id = r.referred_user_id ORDER BY cr.retrieved_at DESC LIMIT 1
+        SELECT cr.loan_category AS category FROM credit_reports cr WHERE cr.user_id = r.referred_user_id ORDER BY cr.retrieved_at DESC LIMIT 1
       ) c ON true
-      WHERE r.partner_id = ${partnerId}::uuid
-      GROUP BY c.category`,
+      WHERE r.partner_id = ${partnerId}
+      GROUP BY c.category`),
     noReportReasons([partnerId]),
   ]);
   const onboardedAs = (category: LoanCategory | null) => categories.find((row) => row.category === category)?.customers ?? 0;
@@ -269,7 +269,7 @@ export async function partnerPerformance(partnerId: string, viewer: Viewer = "PA
       onboardedBy: { writeOff: onboardedAs("WRITE_OFF"), npa: onboardedAs("NPA"), other: onboardedAs("OTHER"), unclassified: onboardedAs(null) },
     },
     qrCodes: qrCodes.map((q) => ({
-      id: q.id, label: q.label, isDefault: q.is_default, createdAt: q.created_at.toISOString(),
+      id: q.id, label: q.label, isDefault: Boolean(q.is_default), createdAt: q.created_at.toISOString(),
       scans: q.scans, uniqueScans: q.unique_scans, registrations: q.registrations, onboarded: q.onboarded,
     })),
     recent: recent.map((r) => ({
@@ -282,7 +282,7 @@ export async function partnerPerformance(partnerId: string, viewer: Viewer = "PA
 }
 
 /** "Neha ####": always four, so not even the length of the rest shows. Null: no name saved. */
-const maskedName = (first?: string | null, more?: boolean | null) =>
+const maskedName = (first?: string | null, more?: 0 | 1 | null) =>
   (first ? `${first[0]!.toUpperCase()}${first.slice(1).toLowerCase()}${more ? " ####" : ""}` : null);
 
 /** A merchant's new QR pamphlet. Labels are unique per partner among undeleted ones, ignoring case (the database checks). */
@@ -356,29 +356,30 @@ export async function setVisitLocation(visitId: string, lat: number, lng: number
 
 /** Staff only: where a partner's QR codes were scanned, as scans per ~1 km area (the top 10), and how many scans had a location. */
 export async function scanAreas(partnerId: string) {
-  const rows = await production.$queryRaw<{ lat: number; lng: number; scans: number; located: number }[]>`
-    SELECT round(scan_lat::numeric, 2)::float8 AS lat, round(scan_lng::numeric, 2)::float8 AS lng, count(*)::int AS scans, (sum(count(*)) OVER ())::int AS located
-    FROM referral_visits WHERE partner_id = ${partnerId}::uuid AND scan_lat IS NOT NULL
-    GROUP BY 1, 2 ORDER BY scans DESC, lat, lng LIMIT 10`;
-  return { located: rows[0]?.located ?? 0, top: rows.map(({ lat, lng, scans }) => ({ lat, lng, scans })) };
+  // Rounded as written (decimal), so 19.125 always becomes 19.13.
+  const rows = await rowsOf<{ lat: number; lng: number; scans: number; located: unknown }>(Prisma.sql`
+    SELECT CAST(round(CAST(scan_lat AS DECIMAL(9, 3)), 2) AS DOUBLE) AS lat, CAST(round(CAST(scan_lng AS DECIMAL(9, 3)), 2) AS DOUBLE) AS lng, count(*) AS scans, sum(count(*)) OVER () AS located
+    FROM referral_visits WHERE partner_id = ${partnerId} AND scan_lat IS NOT NULL
+    GROUP BY 1, 2 ORDER BY scans DESC, lat, lng LIMIT 10`);
+  return { located: Number(rows[0]?.located ?? 0), top: rows.map(({ lat, lng, scans }) => ({ lat, lng, scans })) };
 }
 
 /** Scans and registrations per day (Indian time) for the last 30 days, oldest first, of these partners added up. null: every partner. */
 async function activityDays(partnerIds: string[] | null) {
-  const theirs = partnerIds ? Prisma.sql`partner_id = ANY(${partnerIds}::uuid[])` : Prisma.sql`partner_id IS NOT NULL`;
-  return production.$queryRaw<{ day: string; scans: number; registrations: number }[]>`
-    WITH d AS (
-      SELECT generate_series(today - interval '29 days', today, interval '1 day') AS day
-      FROM (SELECT date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AS today) t
+  const theirs = partnerIds ? Prisma.sql`partner_id ${among(partnerIds)}` : Prisma.sql`partner_id IS NOT NULL`;
+  return rowsOf<{ day: string; scans: number; registrations: number }>(Prisma.sql`
+    WITH RECURSIVE d AS (
+      SELECT date(convert_tz(utc_timestamp(), '+00:00', '+05:30')) - INTERVAL 29 DAY AS day, 1 AS nth
+      UNION ALL SELECT day + INTERVAL 1 DAY, nth + 1 FROM d WHERE nth < 30
     ), v AS (
-      SELECT date_trunc('day', landed_at AT TIME ZONE 'Asia/Kolkata') AS day, count(*)::int AS scans
-      FROM referral_visits WHERE ${theirs} AND landed_at >= now() - interval '31 days' GROUP BY 1
+      SELECT date(convert_tz(landed_at, '+00:00', '+05:30')) AS day, count(*) AS scans
+      FROM referral_visits WHERE ${theirs} AND landed_at >= utc_timestamp() - INTERVAL 31 DAY GROUP BY 1
     ), r AS (
-      SELECT date_trunc('day', created_at AT TIME ZONE 'Asia/Kolkata') AS day, count(*)::int AS registrations
-      FROM referrals WHERE ${theirs} AND created_at >= now() - interval '31 days' GROUP BY 1
+      SELECT date(convert_tz(created_at, '+00:00', '+05:30')) AS day, count(*) AS registrations
+      FROM referrals WHERE ${theirs} AND created_at >= utc_timestamp() - INTERVAL 31 DAY GROUP BY 1
     )
-    SELECT to_char(d.day, 'YYYY-MM-DD') AS day, coalesce(v.scans, 0) AS scans, coalesce(r.registrations, 0) AS registrations
-    FROM d LEFT JOIN v ON v.day = d.day LEFT JOIN r ON r.day = d.day ORDER BY d.day`;
+    SELECT date_format(d.day, '%Y-%m-%d') AS day, coalesce(v.scans, 0) AS scans, coalesce(r.registrations, 0) AS registrations
+    FROM d LEFT JOIN v ON v.day = d.day LEFT JOIN r ON r.day = d.day ORDER BY d.day`);
 }
 
 /** The same for everyone a manager has under them. */
@@ -395,14 +396,14 @@ export async function partnerActivity(partnerId: string, kind: PartnerKind) {
   const [days, scan, signIn] = await Promise.all([
     isManager(kind) ? networkDays({ id: partnerId, kind }) : activityDays([partnerId]),
     production.referralVisit.findFirst({ where: { partnerId }, orderBy: { landedAt: "desc" }, select: { landedAt: true } }),
-    production.partnerSession.findFirst({ where: { partnerId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+    production.session.findFirst({ where: { partnerId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
   ]);
   return { days, lastScanAt: scan?.landedAt.toISOString() ?? null, lastSignInAt: signIn?.createdAt.toISOString() ?? null };
 }
 
 export async function markOtpRequested(visitId: string) {
   await production.$executeRaw`
-    UPDATE referral_visits SET otp_requested_at = greatest(${new Date()}::timestamptz, landed_at) WHERE id = ${visitId}::uuid AND otp_requested_at IS NULL`;
+    UPDATE referral_visits SET otp_requested_at = greatest(CAST(${new Date()} AS DATETIME(3)), landed_at) WHERE id = ${visitId} AND otp_requested_at IS NULL`;
 }
 
 /**
@@ -412,8 +413,8 @@ export async function markOtpRequested(visitId: string) {
  */
 export async function linkVisit(visitId: string, userId: string) {
   await production.$executeRaw`
-    UPDATE referral_visits SET user_id = ${userId}::uuid, mobile_verified_at = greatest(${new Date()}::timestamptz, landed_at)
-    WHERE id = ${visitId}::uuid AND user_id IS NULL AND mobile_verified_at IS NULL`;
+    UPDATE referral_visits SET user_id = ${userId}, mobile_verified_at = greatest(CAST(${new Date()} AS DATETIME(3)), landed_at)
+    WHERE id = ${visitId} AND user_id IS NULL AND mobile_verified_at IS NULL`;
 }
 
 /**
@@ -433,7 +434,7 @@ export async function firstTouch(userId: string) {
   if (!visit) return { touched: false, credit: null };
   const [self, profile] = await Promise.all([
     production.user.findUnique({ where: { id: userId }, select: { mobileHash: true } }),
-    production.userProfile.findUnique({ where: { userId }, select: { createdAt: true } }),
+    findProfile(userId),
   ]);
   const { partner } = visit;
   const returning = Boolean(profile && visit.mobileVerifiedAt && profile.createdAt < visit.mobileVerifiedAt);

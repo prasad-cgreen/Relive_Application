@@ -4,7 +4,8 @@ import {
 } from "@relive/shared";
 import type { z } from "zod";
 import { production } from "../database/clients.js";
-import type { Prisma } from "../generated/production/client.js";
+import { among, rowsOf } from "../database/sql.js";
+import { Prisma } from "../generated/relive/client.js";
 import { decrypt, encrypt, hashMobile } from "../lib/crypto.js";
 import { HttpError, SUPPORT_EMAIL } from "../lib/errors.js";
 
@@ -156,10 +157,12 @@ async function saveCommissions(given: { partnerId: string; commission: Commissio
 
 /** The latest commission figures of these partners, by partner id. For the partner, the distributors above them and the Super Admin. */
 export async function commissionsOf(partnerIds: string[]) {
-  const rows = await production.$queryRaw<({ partnerId: string; uploadedAt: Date } & Record<keyof Commission, unknown>)[]>`
-    SELECT DISTINCT ON (partner_id) partner_id::text AS "partnerId", uploaded_at AS "uploadedAt", enquiries, per_enquiry AS "perEnquiry",
-           enquiry_commission AS "enquiryCommission", amount_settled AS "amountSettled", settled_commission AS "settledCommission", total, paid, pending
-    FROM partner_commissions WHERE partner_id = ANY(${partnerIds}::uuid[]) ORDER BY partner_id, uploaded_at DESC`;
+  const rows = await rowsOf<{ partnerId: string; uploadedAt: Date } & Record<keyof Commission, unknown>>(Prisma.sql`
+    SELECT partner_id AS partnerId, uploaded_at AS uploadedAt, enquiries, per_enquiry AS perEnquiry,
+           enquiry_commission AS enquiryCommission, amount_settled AS amountSettled, settled_commission AS settledCommission, total, paid, pending
+    FROM (
+      SELECT c.*, row_number() OVER (PARTITION BY partner_id ORDER BY uploaded_at DESC) AS nth FROM partner_commissions c WHERE partner_id ${among(partnerIds)}
+    ) uploads WHERE nth = 1`);
   return new Map(rows.map((row) => [row.partnerId, { uploadedAt: row.uploadedAt.toISOString(), ...figures(row) }]));
 }
 export const commissionOf = async (partnerId: string) => (await commissionsOf([partnerId])).get(partnerId) ?? null;

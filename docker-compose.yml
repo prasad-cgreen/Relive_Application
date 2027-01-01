@@ -49,10 +49,11 @@ services:
     env_file: backend/.env
     profiles: ["tools"] # only runs when called: docker compose run --rm migrate
 
-  # SSH tunnel to CGreen's MySQL (Super Admin sign-in, and the landing page's "Resolution in action"), the same tunnel as
-  # `ssh -N cgreen-db` locally. Off until set up; without it nobody can sign in as Super Admin. To turn on:
+  # SSH tunnel to CGreen's two MySQL servers: port 33306 for the Super Admin sign-in and the landing page's "Resolution in
+  # action", port 33307 for Relive's own database, relivedb. Off until set up; without it the API has no database. To turn on:
   #   1. Put the server's private key, authorised on CGreen's gateway, at cgreen-tunnel/key (chmod 600; git-ignored).
   #   2. In backend/.env: CGREEN_DB_URL=mysql://<login>:<URL-encoded password>@cgreen-tunnel:33306
+  #                       DATABASE_URL=mysql://<login>:<URL-encoded password>@cgreen-tunnel:33307/relivedb
   #   3. COMPOSE_PROFILES=cgreen in the root .env, then: docker compose up -d
   # The port isn't published: only the API container reaches it. Docker restarts the tunnel if it drops.
   cgreen-tunnel:
@@ -67,5 +68,6 @@ services:
       exec ssh -N -i /key -p 10210
       -o UserKnownHostsFile=/known_hosts -o StrictHostKeyChecking=yes
       -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes
-      -L 0.0.0.0:33306:192.168.60.46:46898 cgreenclientworkuser@115.84.171.60"
+      -L 0.0.0.0:33306:192.168.60.46:46898
+      -L 0.0.0.0:33307:192.168.60.53:46898 cgreenclientworkuser@115.84.171.60"
     restart: unless-stopped

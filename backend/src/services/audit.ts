@@ -1,5 +1,6 @@
 import { audit } from "../database/clients.js";
-import type { Prisma } from "../generated/audit/client.js";
+import { savedOnce } from "../database/sql.js";
+import type { Prisma } from "../generated/relive/client.js";
 
 type AuditEvent = {
   eventType: string;
@@ -20,7 +21,7 @@ type Counter = "otpSends" | "otpFailures" | "panAttempts" | "reportAttempts";
 /**
  * Records one login/onboarding step: an audit_logs event (full history) plus the user's
  * onboarding_journeys row (current position, counters). Never pass full mobile/PAN numbers.
- * Never throws: the audit database being down must not fail a login or a (billed) report fetch.
+ * Never throws: a log that can't be saved must not fail a login or a (billed) report fetch.
  */
 export async function trackJourney(event: {
   userRef: string;
@@ -56,14 +57,14 @@ async function recordJourney(event: Parameters<typeof trackJourney>[0]) {
   });
   const counters = Object.fromEntries(increment.map((counter) => [counter, { increment: 1 }]));
   const finished = set.status && set.status !== "IN_PROGRESS" ? { completedAt: now } : {};
-  await audit.onboardingJourney.upsert({
+  await savedOnce(() => audit.onboardingJourney.upsert({
     where: { userRef },
     create: {
       userRef, currentStep: step, lastEvent: eventType, lastOutcome: outcome, lastActivityAt: now, ...set, ...finished,
       ...Object.fromEntries(increment.map((counter) => [counter, 1])),
     },
     update: { currentStep: step, lastEvent: eventType, lastOutcome: outcome, lastActivityAt: now, ...set, ...finished, ...counters },
-  });
+  }));
 }
 
 /** Maps the workflow stage to the journey step the user lands on. */

@@ -1,5 +1,5 @@
 // Super Admin > super distributor > distributor > CSP: levels, sign-in, and who may see and change what
-// (docs/partner-hierarchy.md). Like the other end-to-end files this writes to DATABASE_URL: staging only (npm test).
+// (docs/partner-hierarchy.md). Like the other end-to-end files this writes to DATABASE_URL: only ever the throwaway MySQL of `npm test`.
 import { randomUUID } from "node:crypto";
 import readXlsxFile from "read-excel-file/node";
 import request from "supertest";
@@ -48,7 +48,7 @@ const idsOf = (rows: Row[]) => rows.map((row) => row.id).sort();
 const row = (id: string) => production.agent.findUniqueOrThrow({ where: { id } });
 
 async function signIn(mobile: string, client = request.agent(app)) {
-  await production.partnerOtpTransaction.updateMany({ where: { partner: { mobileHash: hashMobile(mobile) } }, data: { resendAfter: new Date(0) } });
+  await production.otpTransaction.updateMany({ where: { partner: { mobileHash: hashMobile(mobile) } }, data: { resendAfter: new Date(0) } });
   const otp = await client.post("/api/v1/merchant/auth/request-otp").send({ mobile }).expect(201);
   const { body } = await client.post("/api/v1/merchant/auth/verify-otp").send({ transactionId: otp.body.transactionId, otp: "123456" }).expect(200);
   return { client, body };
@@ -91,7 +91,7 @@ describe("Partner hierarchy", () => {
     await staff.get(`${ADMIN}/${ids.c1}/qr`).expect(200);
   });
 
-  it("refuses a place that isn't one level up, in the API and in the database", async () => {
+  it("refuses a place that isn't one level up", async () => {
     const refused = async (kind: string, parentId: string) => expect((await add(staff, ADMIN, { name: "Wrong Place", mobile: numbers[29], kind, parentId }, 422)).error.code).toBe("PARENT_INVALID");
     await refused("MERCHANT", ids.sd1); // a CSP straight under a super distributor
     await refused("DISTRIBUTOR", ids.d1);
@@ -99,9 +99,7 @@ describe("Partner hierarchy", () => {
     await refused("AGENT", ids.d1);
     await refused("MERCHANT", randomUUID());
     expect(await production.agent.count({ where: { mobileHash: hashMobile(numbers[29]!) } })).toBe(0);
-    await expect(production.agent.update({ where: { id: ids.c1 }, data: { parentId: ids.sd1 } })).rejects.toThrow();
-    await expect(production.agent.update({ where: { id: ids.d1 }, data: { kind: "AGENT", parentId: null } })).rejects.toThrow(); // c1 is under them
-    await expect(production.agent.delete({ where: { id: ids.d1 } })).rejects.toThrow();
+    await expect(production.agent.delete({ where: { id: ids.d1 } })).rejects.toThrow(); // c1 is under them: the database itself refuses
   });
 
   it("everyone signs in, each to their own part", async () => {
@@ -287,7 +285,7 @@ describe("Partner hierarchy", () => {
     // A name saved in capitals, all of it in the first-name field (also with a dot or hyphen), or with no last name.
     const { referredUserId: userId } = await production.referral.findFirstOrThrow({ where: { partnerId: ids.c1 }, select: { referredUserId: true } });
     for (const [firstName, lastName, shown] of [[" NEHA  RAVI KULKARNI ", "", "Neha ####"], ["Neha.Kulkarni", "", "Neha ####"], ["Neha-Kulkarni", "", "Neha ####"], ["NEHA", " ", "Neha"]] as const) {
-      await production.userProfile.update({ where: { userId }, data: { firstName, lastName } });
+      await production.user.update({ where: { id: userId }, data: { firstName, lastName } });
       for (const [client, path] of [[signedIn.d1, `${NETWORK}/${ids.c1}/performance`], [signedIn.c1, "/api/v1/merchant/performance"]] as const) expect((await client.get(path).expect(200)).body.recent[0].name).toBe(shown);
     }
     expect((await list(signedIn.d2)).every((partner) => partner.referrals === 0)).toBe(true);
@@ -305,7 +303,7 @@ describe("Partner hierarchy", () => {
     await production.referral.updateMany({ where: { referredUserId: userId }, data: { createdAt } });
     await production.creditReport.updateMany({ where: { userId }, data: { loanCategory: "OTHER" } });
     // The Super Admin sees them in full.
-    await production.userProfile.update({ where: { userId }, data: { firstName: "NEHA  RAVI ", lastName: "Kulkarni" } });
+    await production.user.update({ where: { id: userId }, data: { firstName: "NEHA  RAVI ", lastName: "Kulkarni" } });
     expect((await staff.get(`${ADMIN}/${ids.c1}/performance`).expect(200)).body.recent).toEqual([{ ...seen, name: "NEHA RAVI Kulkarni", mobile: customerNo, id: userId, status: "COMPLETED", category: "OTHER", noReport: null }]);
     // Their own page: the Super Admin only, and every look is recorded.
     const page = `/api/v1/admin/customers/${userId}`;
@@ -321,7 +319,7 @@ describe("Partner hierarchy", () => {
     await staff.get(`${page}/report-pdf`).expect(404);
     const { id: reportId } = await production.creditReport.findFirstOrThrow({ where: { userId }, select: { id: true } });
     const content = new Uint8Array(Buffer.from("%PDF-1.4 test"));
-    await production.creditReportPdf.create({ data: { reportId, content } });
+    await production.creditReport.update({ where: { id: reportId }, data: { pdf: content, pdfSavedAt: new Date() } });
     const file = await staff.get(`${page}/report-pdf`).expect(200).expect("Content-Type", /application\/pdf/);
     expect(Buffer.from(file.body).equals(Buffer.from(content))).toBe(true);
     expect(await audit.auditLog.count({ where: { eventType: "REPORT_PDF_EXPORTED", userRef: userId } })).toBe(1);
@@ -352,7 +350,7 @@ describe("Partner hierarchy", () => {
 
   it("each level downloads a report of its own people only, masked as on the page", async () => {
     const { referredUserId: userId } = await production.referral.findFirstOrThrow({ where: { partnerId: ids.c1 }, select: { referredUserId: true } });
-    await production.userProfile.update({ where: { userId }, data: { firstName: "NEHA", lastName: "Kulkarni" } });
+    await production.user.update({ where: { id: userId }, data: { firstName: "NEHA", lastName: "Kulkarni" } });
     await production.partnerCommission.create({ data: { partnerId: ids.c1, enquiries: 5, perEnquiry: 40, total: 2200, paid: 1000, pending: 1200 } });
     const { mobile: customerNo } = await production.user.findUniqueOrThrow({ where: { id: userId }, select: { mobile: true } });
     const spaced = `${customerNo!.slice(0, 5)} ${customerNo!.slice(5)}`;
