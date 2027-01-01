@@ -393,6 +393,7 @@ try {
   console.error(`sync-relivedb: STOPPED, ${committing ? "the connection dropped while saving: do a dry run to see whether it was saved" : "relivedb was not changed"}. ${error.message}`);
   process.exitCode = 1;
 } finally {
-  await pool?.end().catch(() => {});
-  ssh?.kill();
+  // Not waiting for the goodbyes for long: after a network error they may never come.
+  await Promise.race([pool?.end().catch(() => {}), new Promise((done) => setTimeout(done, 5000))]);
+  process.exit();
 }
