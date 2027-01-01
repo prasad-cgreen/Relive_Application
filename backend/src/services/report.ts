@@ -5,7 +5,7 @@
 import { LEVEL_KINDS, LEVEL_NAME, PARTNER_KINDS, refersCustomers } from "@relive/shared";
 import { production } from "../database/clients.js";
 import { indianDay, type Cell, type Table } from "../lib/spreadsheet.js";
-import type { LoanCategory } from "./bureau.js";
+import { LOAN_LABEL, type LoanCategory } from "./bureau.js";
 import { allCustomers } from "./customer.js";
 import { allSheetDetails, commissionOf, type Manager } from "./hierarchy.js";
 import { customersOf, everyNoReportReason, listAgents, networkDays, noReportReasons, partnerActivity, partnerPerformance, type NoReportReason } from "./referral.js";
@@ -19,7 +19,6 @@ type Customer = {
 };
 type Figures = Awaited<ReturnType<typeof commissionOf>>;
 
-const LOAN: Record<LoanCategory, string> = { WRITE_OFF: "Write-off", NPA: "NPA", OTHER: "Other" };
 const PROGRESS = { SIGNED_IN: "Only signed in", REGISTERED: "Registered", COMPLETED: "Onboarded" };
 const STATUS = { ACTIVE: "Active", INACTIVE: "Switched off", ARCHIVED: "Deleted" };
 // The same words as on the partner's page (frontend/components/partner-performance.tsx).
@@ -34,7 +33,7 @@ const rupees = (value: number | null | undefined): Cell => (value == null ? null
 const add = (values: (number | null)[]) => Math.round(values.reduce<number>((sum, value) => sum + (value ?? 0), 0) * 100) / 100;
 const madeOn = () => new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 const onboarded = (customer: Customer) => customer.status === "COMPLETED";
-const loanStatus = (customer: Customer) => (onboarded(customer) ? (customer.category ? LOAN[customer.category] : "Not classified yet") : null);
+const loanStatus = (customer: Customer) => (onboarded(customer) ? (customer.category ? LOAN_LABEL[customer.category] : "Not classified yet") : null);
 const cameFrom = (source: string, label: string | null) => (source === "QR" ? (label && label !== "Default" ? label : "Main QR code") : "Typed the referral code");
 const why = (reason: NoReportReason | undefined) => (reason ? NO_REPORT[reason] : null);
 

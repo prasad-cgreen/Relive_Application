@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 // Pure template: no database needed, so give env.ts placeholder URLs before importing.
 process.env.DATABASE_URL ??= "mysql://test@localhost/relive_test";
-const { onboardedHtml, onboardedText } = await import("./onboarding-email.js");
+const { onboardedHtml, onboardedSubject, onboardedText } = await import("./onboarding-email.js");
 const { shareLinks } = await import("./lead-email.js");
 
 const base = {
   ref: "AB12CD34", name: "Prasad Nikam", mobile: "+91 9604451908", tel: "+919604451908", email: "",
-  result: "CRIF High Mark score 747 (Very Good)", details: [["Referred by", "Ravi Stores (merchant), QR code"]] as [string, string][],
+  result: "CRIF High Mark score 747 (Very Good)", loan: "Write-off", details: [["Referred by", "Ravi Stores (merchant), QR code"]] as [string, string][],
   customerText: "", signedUp: "9 Dec 2026, 10:00 am", onboarded: "9 Dec 2026, 10:05 am",
 };
 
@@ -19,6 +19,12 @@ describe("new customer email", () => {
     expect(html).toContain("Ravi Stores (merchant), QR code");
     expect(html).toContain('href="tel:+919604451908"');
     expect(html).not.toContain("In their own words"); // no text given
+  });
+
+  it("names the loan type in the subject, the text and the page", () => {
+    expect(onboardedSubject(base)).toBe("New customer onboarded: Prasad Nikam, loan type Write-off, CRIF High Mark score 747 (Very Good)");
+    expect(onboardedText(base)).toContain("\nLoan type: Write-off\n");
+    expect(onboardedHtml(base).match(/Write-off/g)!.length).toBeGreaterThan(2); // the line on top, the list, and what Forward and WhatsApp carry
   });
 
   it("offers Copy details, Forward and WhatsApp, each carrying the whole plain-text email", () => {

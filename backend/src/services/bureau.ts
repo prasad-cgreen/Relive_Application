@@ -21,6 +21,8 @@ export type NormalizedAccount = {
  * is never OTHER: WRITE_OFF if it was ever 90+ days past due, else NPA (its write-off amount doesn't decide).
  */
 export type LoanCategory = "WRITE_OFF" | "NPA" | "OTHER";
+/** As the dashboards call them: for the downloaded reports and the email to the team. */
+export const LOAN_LABEL: Record<LoanCategory, string> = { WRITE_OFF: "Write-off", NPA: "NPA", OTHER: "Other" };
 type LoanFlags = { writtenOff: boolean; npa: boolean; settled?: boolean };
 /** What one loan alone would make the customer's category, so staff see which loan caused it. settled: it was settled since. */
 export type LoanMark = { category: LoanCategory; settled: boolean };

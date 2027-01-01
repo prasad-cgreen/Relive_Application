@@ -174,7 +174,8 @@ describe("Onboarding sheet", () => {
     expect((await top.get(`${NETWORK}/overview`).expect(200)).body.commission).toMatchObject({ total: 7_101 });
     expect((await neighbour.get("/api/v1/merchant/performance").expect(200)).body.commission).toBeNull();
     // Nobody sees the commission of someone above them, beside them or in another network.
-    const all = async (client: typeof top, paths: string[]) => (await Promise.all(paths.map((path) => client.get(path)))).map((response) => response.text).join();
+    // Without the ids: a random one can have these digits in it.
+    const all = async (client: typeof top, paths: string[]) => (await Promise.all(paths.map((path) => client.get(path)))).map((response) => response.text.replace(/[0-9a-f-]{36}/g, "id")).join();
     const [own, network] = [["/api/v1/merchant/session", "/api/v1/merchant/performance"], [NETWORK, `${NETWORK}/overview`, `${NETWORK}/${id}/performance`]];
     expect(await all(shop, [...own, ...network])).not.toMatch(/710[12]/);
     expect(await all(middle, network)).not.toMatch(/7101/);

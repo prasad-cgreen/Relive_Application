@@ -2,7 +2,7 @@ import { LEVEL_NAME } from "@relive/shared";
 import { env } from "../config/env.js";
 import { production } from "../database/clients.js";
 import { decrypt } from "../lib/crypto.js";
-import type { NormalizedReport } from "./bureau.js";
+import { LOAN_LABEL, type NormalizedReport } from "./bureau.js";
 import { scoreBandLabel } from "./credit-score.js";
 import { concernsOf } from "./profile.js";
 import { button, esc, FONT, row, sender, shareRow, TABLE, transport } from "./lead-email.js";
@@ -14,6 +14,7 @@ type Onboarded = {
   tel: string | null;
   email: string;
   result: string; // "CRIF High Mark score 747 (Very Good)" or "No credit history"
+  loan: string; // their loan type: "Write-off", "NPA" or "Other"
   details: [label: string, value: string][]; // report figures, referral, concerns
   customerText: string; // "Tell us in your own words", "" when blank
   signedUp: string; // IST
@@ -84,6 +85,7 @@ export async function emailOnboarded(userId: string) {
     tel: digits ? `+91${digits}` : null,
     email: user.email || "",
     result,
+    loan: report.loanCategory ? LOAN_LABEL[report.loanCategory] : "Not classified yet",
     details,
     customerText,
     signedUp: ist(user.createdAt),
@@ -100,7 +102,7 @@ export async function emailOnboarded(userId: string) {
   });
 }
 
-const onboardedSubject = (o: Onboarded) => `New customer onboarded: ${o.name || "Name not given"}, ${o.result}`;
+export const onboardedSubject = (o: Onboarded) => `New customer onboarded: ${o.name || "Name not given"}, loan type ${o.loan}, ${o.result}`;
 
 /** The plain-text body: the email's text part, and what Copy details / Forward / WhatsApp share. */
 export const onboardedText = (o: Onboarded) =>
@@ -111,6 +113,7 @@ export const onboardedText = (o: Onboarded) =>
     `Mobile: ${o.mobile}`,
     `Email: ${o.email || "Not given"}`,
     `Result: ${o.result}`,
+    `Loan type: ${o.loan}`,
     "",
     ...o.details.map(([label, value]) => `${label}: ${value}`),
     ...(o.customerText ? ["", "In their own words:", o.customerText] : []),
@@ -121,7 +124,7 @@ export const onboardedText = (o: Onboarded) =>
 
 /** The HTML body, in the same layout as the "Get help" lead email. Every user-supplied value goes through esc(). */
 export function onboardedHtml(o: Onboarded) {
-  const preheader = [o.name || "New customer", o.result].join(" · ");
+  const preheader = [o.name || "New customer", `Loan type ${o.loan}`, o.result].join(" · ");
   const buttons =
     (o.tel ? button(`tel:${o.tel}`, `Call ${o.mobile}`, true) : "") +
     (o.email ? button(`mailto:${o.email}?subject=${encodeURIComponent("Welcome to Relive")}`, "Email them", !o.tel) : "");
@@ -140,13 +143,14 @@ export function onboardedHtml(o: Onboarded) {
 </td></tr>
 <tr><td style="padding:28px 28px 10px">
   <h1 style="margin:0 0 6px;font-size:22px;line-height:29px;font-weight:700;color:#183b2f">${esc(o.name || "A new customer")} finished onboarding</h1>
-  <p style="margin:0 0 22px;font-size:15px;line-height:22px;color:#4f6358"><strong style="color:#216b49">${esc(o.result)}</strong> &middot; dashboard ready ${esc(o.onboarded)} IST</p>
+  <p style="margin:0 0 22px;font-size:15px;line-height:22px;color:#4f6358"><strong style="color:#216b49">${esc(o.result)}</strong> &middot; loan type <strong style="color:#216b49">${esc(o.loan)}</strong> &middot; dashboard ready ${esc(o.onboarded)} IST</p>
   ${buttons}
 </td></tr>
 <tr><td style="padding:8px 28px 6px">
   <table ${TABLE}>
     ${row("Mobile", o.mobile)}
     ${row("Email", o.email || "Not given")}
+    ${row("Loan type", o.loan)}
     ${o.details.map(([label, value]) => row(esc(label), value)).join("\n    ")}
     ${row("Signed up", `${o.signedUp} IST`)}
   </table>
