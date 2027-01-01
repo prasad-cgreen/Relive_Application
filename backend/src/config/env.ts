@@ -21,11 +21,10 @@ const schema = z.object({
   AUDIT_DATABASE_URL_UNPOOLED: z.string().url().optional(),
   SESSION_SECRET: z.string().min(24).default("relive-local-session-pepper-change-me"),
   OTP_PEPPER: z.string().min(24).default("relive-local-otp-pepper-change-me-now"),
+  // Encrypts mobile numbers, what new partners fill in and the photos of their documents.
   DATA_ENCRYPTION_KEY: z.string().min(24).default("relive-local-data-key-change-me-please"),
-  // Encrypts what new partners fill in and the photos of their documents. Its own key, as DATA_ENCRYPTION_KEY may still be the
-  // placeholder on the live server. It is also the switch: without it partner onboarding is off, its tables aren't needed, and
-  // partners are added as before.
-  KYC_ENCRYPTION_KEY: z.string().min(24).optional(),
+  // off: new partners don't fill in a form, they are added as before, and the onboarding tables aren't used.
+  PARTNER_ONBOARDING: z.enum(["on", "off"]).default("on"),
   OTP_MOCK_CODE: z.string().regex(/^\d{6}$/).default("123456"),
   // Per service: mock (local fakes, OTP = OTP_MOCK_CODE) or indiconnect (real, billed API calls).
   OTP_PROVIDER: z.enum(["mock", "indiconnect", "smartping"]).default("mock"),
@@ -107,8 +106,8 @@ export const env = schema.parse(Object.fromEntries(Object.entries(process.env).f
 /** Whether OTP requests must carry a Cloudflare Turnstile token. */
 export const turnstileOn = Boolean(env.TURNSTILE_SECRET_KEY) && (env.NODE_ENV === "production" || env.NEXT_PUBLIC_TURNSTILE_ENABLED !== "false");
 
-/** Whether new partners go through onboarding: with a real key for their documents. */
-export const onboardingOn = Boolean(env.KYC_ENCRYPTION_KEY) && !/change-me|replace-with/.test(env.KYC_ENCRYPTION_KEY!);
+/** Whether new partners go through onboarding. */
+export const onboardingOn = env.PARTNER_ONBOARDING === "on";
 
 export function databaseUrl(database = "neondb", pooled = true) {
   if (database === "relive_audit") {

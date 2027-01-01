@@ -67,7 +67,7 @@ ORDER BY users_via_qr DESC, a.name;
 
 Super Admin > super distributor > distributor > CSP (a merchant). Who can see and do what, where each level signs in, and how to release it: [docs/partner-hierarchy.md](docs/partner-hierarchy.md).
 
-How a new partner fills in their details and documents, confirms their number and gets approved: [docs/partner-onboarding.md](docs/partner-onboarding.md). It is off until `KYC_ENCRYPTION_KEY` is set.
+How a new partner fills in their details and documents, confirms their number and gets approved: [docs/partner-onboarding.md](docs/partner-onboarding.md). It is on unless `PARTNER_ONBOARDING=off` is set.
 
 ## Audit trail
 

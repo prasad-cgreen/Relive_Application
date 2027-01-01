@@ -583,7 +583,7 @@ model PartnerOnboarding {
   mobileEncrypted   String                     @map("mobile_encrypted") // AES-256-GCM
   mobileConfirmedAt DateTime?                  @map("mobile_confirmed_at") @db.Timestamptz(3)
   mobileWasLast4    String?                    @map("mobile_was_last4") // the number they were added with, when it was corrected
-  details           Bytes? // what they filled in, as encrypted JSON (OnboardingDetails in @relive/shared), with KYC_ENCRYPTION_KEY
+  details           Bytes? // what they filled in, as encrypted JSON (OnboardingDetails in @relive/shared), with DATA_ENCRYPTION_KEY
   panHash           String?                    @map("pan_hash") // to notice the same PAN or bank account twice
   accountHash       String?                    @map("account_hash")
   placedByRelive    Boolean                    @default(false) @map("placed_by_relive") // the Super Admin corrected the level or who they work under
@@ -619,7 +619,7 @@ model PartnerOnboardingPhoto {
   id           String            @id @default(uuid()) @db.Uuid
   onboardingId String            @map("onboarding_id") @db.Uuid
   kind         String // PhotoKind in @relive/shared
-  content      Bytes // JPEG, encrypted with KYC_ENCRYPTION_KEY
+  content      Bytes // JPEG, encrypted with DATA_ENCRYPTION_KEY
   bytes        Int // before encrypting
   createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   onboarding   PartnerOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)

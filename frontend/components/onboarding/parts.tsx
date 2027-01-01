@@ -189,6 +189,7 @@ export const Upline = ({ one, agents }: { one: Agent; agents: Agent[] }) => {
 const LONGEST = 1600; // pixels: a card is still easy to read
 const SHORTEST = 160; // smaller than this is an icon, not a photo
 const READABLE = 800; // a document smaller than this is taken, but they are asked to check that it can be read
+const HEAVIEST = 900_000; // bytes: the live server's nginx refuses more than 1 MB
 const size = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
 
 /**
@@ -206,7 +207,12 @@ async function shrink(file: File): Promise<{ blob: Blob; longest: number } | str
   canvas.height = Math.round(picture.height * scale);
   canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
   picture.close();
-  const small = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+  // Nearly always about 300 KB at the first go. Only a photo full of fine detail needs another.
+  let small: Blob | null = null;
+  for (const quality of [0.8, 0.65, 0.5, 0.35]) {
+    small = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (!small || small.size <= HEAVIEST) break;
+  }
   return small ? { blob: small, longest } : "This photo can't be opened. Please try another one";
 }
 

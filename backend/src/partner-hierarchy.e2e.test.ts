@@ -12,7 +12,7 @@ import { STAFF_LOGIN } from "./testing/cgreen-staff.js";
 // CGreen's staff table, where Super Admins come from, is a stand-in here.
 vi.mock("./database/cgreen.js", () => import("./testing/cgreen-staff.js"));
 
-// Onboarding off, as on a server without KYC_ENCRYPTION_KEY: distributors add partners at once. With it on: partner-onboarding.e2e.test.ts.
+// Onboarding off, as on a server with PARTNER_ONBOARDING=off: distributors add partners at once. With it on: partner-onboarding.e2e.test.ts.
 vi.mock("./config/env.js", async (original) => ({ ...(await original<typeof import("./config/env.js")>()), onboardingOn: false }));
 
 // Numbers used only here.

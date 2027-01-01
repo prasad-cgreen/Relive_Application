@@ -2,7 +2,7 @@
 
 How someone new becomes a super distributor, distributor, CSP or agent: they fill in their details and documents, confirm their mobile number with an OTP, and work after the Super Admin approves them. Built 30 and 31 December 2026. The levels themselves are in [partner-hierarchy.md](partner-hierarchy.md).
 
-It is **off** until the server has `KYC_ENCRYPTION_KEY` (see "Release"). While it is off, partners are added as before and the new tables aren't needed.
+It is **on** unless the server has `PARTNER_ONBOARDING=off`. While it is off, partners are added as before.
 
 ## From start to finish
 
@@ -64,7 +64,7 @@ The PAN isn't checked with the tax department: that lookup is off for customers 
 ## What is kept, and how
 
 - **Aadhaar: only the last 4 digits.** The whole number is checked on the phone and never sent. The photos of the card do show it.
-- **Details and photos are encrypted** in the database with `KYC_ENCRYPTION_KEY`, each one sealed to its own row. Photos are made smaller in the browser (at most 1600 pixels, about 300 KB) and are only accepted as JPEG, up to 3 MB. A small photo of a document (under 800 pixels) is taken with a note to check that it can be read; only tiny ones (under 160 pixels) are refused.
+- **Details and photos are encrypted** in the database, next to the credit report PDFs, with the `DATA_ENCRYPTION_KEY` the server already has for mobile numbers, each one sealed to its own row. Photos are made smaller in the browser (at most 1600 pixels, about 300 KB, never more than 900 KB) and are only accepted as JPEG, up to 3 MB. A small photo of a document (under 800 pixels) is taken with a note to check that it can be read; only tiny ones (under 160 pixels) are refused.
 - PAN and account number are also kept as a hash, to find the same one with someone else.
 - The consent is recorded with its time and version (`partner-onboarding-v1`).
 - The audit log records what was done and by whom (`ONBOARDING_ADDED`, `_OPENED`, `_SUBMITTED`, `_OTP_SENT`, `_CONFIRMED`, `_MOBILE_CORRECTED`, `_VIEWED`, `_EDITED`, `_PHOTO_VIEWED`, `_PLACED`, `_SENT_BACK`, `_APPROVED`, `_REMOVED`), never what is in the form.
@@ -87,18 +87,21 @@ To renew the lists, now and then: `npm run build -w shared && node backend/scrip
 
 ## Release
 
-This comes with the move to the new database, after the new code is live: see [the order](partner-hierarchy.md#release). Until then onboarding stays off: don't set the key on a database without these tables.
+Its tables have been on the live database since 1 January 2027 (`20261230120000_partner_onboarding`), so only the code has to be deployed:
 
-1. Run the migrations on the new database first: `npm run db:migrate` (`docker compose run --rm migrate`). `20261230120000_partner_onboarding` only adds five tables. It ran on the Neon branch `partner-hierarchy` on 31 December 2026, **not on the live database**.
-2. Build both images again and deploy the API and the website together. The API's image now needs `backend/data`; the Dockerfile copies it.
-3. Set `KYC_ENCRYPTION_KEY` in `backend/.env` to a long random value (`openssl rand -base64 32`) and restart the API. This switches onboarding on. **Keep a copy somewhere safe and never change it:** without it nobody can open the documents again.
-4. `SMTP_URL` has to be set, or new partners get no email when they are approved or have to fix something.
-5. The server needs to reach `https://ifsc.razorpay.com`. Without it the form still works, as above.
-6. If a proxy or load balancer in front of the API limits the size of uploads, allow at least 4 MB. The live site is behind nginx, which allows 1 MB unless it is told otherwise (`client_max_body_size 4m;`).
+1. Build both images again and deploy the API and the website together. Onboarding is on right away.
+2. No new settings. `DATA_ENCRYPTION_KEY` stays as it is: **never change or lose it**, or nobody can open the documents again.
 
-**To switch it off again,** remove `KYC_ENCRYPTION_KEY` and restart the API: partners are added as before. Those who are approved keep working, and those who aren't are still there when it is switched on again with the same key.
+Nice to have, the form works without them:
 
-Once these tables are on the live database, `sync-relivedb` stops without changing anything, until its layout says what to do with them. Decide first whether documents should be copied to `relivedb` at all.
+- `SMTP_URL`: without it new partners get no email when they are approved or have to fix something.
+- The server can reach `https://ifsc.razorpay.com`, for bank branches that aren't in our own list.
+
+The live site is behind nginx, which allows uploads up to 1 MB unless it is told otherwise. The photos stay below that.
+
+**To switch it off,** set `PARTNER_ONBOARDING=off` in `backend/.env` and restart the API: partners are added as before. Those who are approved keep working, and those who aren't are still there when it is switched on again.
+
+`sync-relivedb` stops without changing anything, until its layout says what to do with the onboarding tables. Decide first whether documents should be copied to `relivedb` at all.
 
 ## Not decided or not built yet
 
