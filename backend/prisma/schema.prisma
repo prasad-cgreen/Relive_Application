@@ -1,0 +1,667 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/relive"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// relivedb, on CGreen's MySQL: customers, partners, reports and the logs in one database. Every time is UTC; the app's
+// connections are set to UTC too (src/database/clients.ts), as the server itself runs on Indian time.
+// What Prisma can't describe is in the migrations: the checks, two views (referral_journeys, partner_referrals_masked) and
+// the unique keys on an expression (one main QR code each, no label twice, one open onboarding for a number).
+// Text compares without upper and lower case here (utf8mb4_unicode_ci).
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum ProfileSource {
+  NSDL
+  MANUAL_UNVERIFIED
+}
+
+enum ConsentPurpose {
+  LOGIN
+  CREDIT_REPORT
+  MARKETING
+}
+
+enum ConsentStatus {
+  GRANTED
+  WITHDRAWN
+}
+
+enum OtpPurpose {
+  LOGIN
+  BUREAU_MOBILE // OTP to an alternate number the bureaus may have on file
+}
+
+enum OtpStatus {
+  PENDING
+  USED
+  EXPIRED
+  BLOCKED
+}
+
+enum KycStatus {
+  VERIFIED
+  FAILED
+  MANUAL_REVIEW
+  UNVERIFIED // typed by the user on the signup form, not looked up with NSDL; sent to the bureaus as typed
+}
+
+/// Expiry is not a status: a CURRENT report past expires_at is expired.
+enum ReportStatus {
+  CURRENT
+  NO_RECORD
+}
+
+/// A customer's worst loan in a credit report (services/bureau.ts): any written off, else any NPA, else other.
+enum LoanCategory {
+  WRITE_OFF
+  NPA
+  OTHER
+}
+
+enum TransactionStatus {
+  SUCCESS
+  BUSINESS_FAILURE
+  TECHNICAL_FAILURE
+  TIMEOUT
+}
+
+model User {
+  id                    String            @id @default(uuid()) @db.Char(36)
+  mobileHash            String            @unique @map("mobile_hash") // the lookup key at login and for referrals
+  // The number itself, readable (not hashed or encrypted) at the owner's request: anyone who can read this database
+  // can read it. Null only for accounts from before the column that `npm run backfill-mobile -w backend` has not filled.
+  mobile                String?
+  mobileLast4           String            @map("mobile_last4")
+  mobileEncrypted       String?           @map("mobile_encrypted") // AES-256-GCM; bureau APIs need the raw number
+  bureauMobileEncrypted String?           @map("bureau_mobile_encrypted") // OTP-verified alternate number used for bureau pulls
+  bureauMobileLast4     String?           @map("bureau_mobile_last4")
+  referralCode          String?           @unique @map("referral_code") // set by the other referral work on production; not used by this code
+  status                UserStatus        @default(ACTIVE)
+  failedOtpWindow       Int               @default(0) @map("failed_otp_window")
+  blockedUntil          DateTime?         @map("blocked_until") @db.DateTime(3)
+  createdAt             DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt             DateTime          @updatedAt @map("updated_at") @db.DateTime(3)
+  // Their profile (services/profile.ts). profileSavedAt: when they first gave their name; null: they haven't yet.
+  firstName             String?           @map("first_name")
+  lastName              String?           @map("last_name")
+  email                 String?
+  dateOfBirth           DateTime?         @map("date_of_birth") @db.Date
+  profileSource         ProfileSource?    @map("profile_source")
+  profileVerified       Boolean           @default(false) @map("profile_verified")
+  profileSavedAt        DateTime?         @map("profile_saved_at") @db.DateTime(3)
+  // The name in Hindi (Devanagari) for the Hindi dashboard, written once by AI. nameHiSource is the English
+  // "first|last" it was written from: when the name is edited they no longer match and it is written again.
+  firstNameHi           String?           @map("first_name_hi")
+  lastNameHi            String?           @map("last_name_hi")
+  nameHiSource          String?           @map("name_hi_source")
+  // Their answers to "What brings you to Relive today?" (latest wins). concerns: a list of texts; null: never answered.
+  concerns              Json?
+  concernTextEncrypted  String?           @map("concern_text_encrypted") @db.Text // AES-256-GCM: free text can hold personal details
+  consents              UserConsent[]
+  otps                  OtpTransaction[]
+  sessions              Session[]
+  kycs                  KycVerification[]
+  reports               CreditReport[]
+  transactions          ApiTransaction[]
+  supportRequests       SupportRequest[]
+  referredBy            Referral?         @relation("ReferredUser")
+  referralsMade         Referral[]        @relation("ReferrerUser") // as the referrer (any user, agent or not)
+  referralVisits        ReferralVisit[]
+
+  @@map("users")
+}
+
+// Single values by name. Only admin_password so far: the agents admin page's shared password from before the Super Admin
+// signed in with their CGreen login, stored readable (not hashed) at the owner's request (`npm run admin-password -w backend`).
+model AppSetting {
+  key       String   @id
+  value     String   @db.Text
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@map("app_settings")
+}
+
+/// Partner levels: SUPER_DISTRIBUTOR > DISTRIBUTOR > MERCHANT (called CSP on every screen). The Super Admin is the admin
+/// page, not a row here. AGENT is a company agent, outside the hierarchy.
+enum PartnerKind {
+  AGENT
+  MERCHANT
+  SUPER_DISTRIBUTOR
+  DISTRIBUTOR
+}
+
+// Partners: company agents, and the hierarchy of super distributors, distributors and CSPs (merchants, shopkeepers). The
+// table keeps its name from when there were only agents. Agents and CSPs bring in customers (referrals.partner_id);
+// distributors only manage the partners under them (services/hierarchy.ts) and have no QR code. A partner with any
+// scans, referrals or partners under them can't be deleted (the database refuses): it is archived instead. Everyone but
+// agents can sign in while active and unarchived (/merchant/login).
+// Design: docs/referral-database-design.md, docs/partner-hierarchy.md.
+model Agent {
+  id               String              @id @default(uuid()) @db.Char(36)
+  name             String
+  kind             PartnerKind         @default(AGENT)
+  mobileHash       String              @unique @map("mobile_hash")
+  mobileLast4      String              @map("mobile_last4")
+  mobileEncrypted  String              @map("mobile_encrypted") // AES-256-GCM
+  active           Boolean             @default(true) // inactive: QR code and number stop earning referrals; a merchant can't sign in
+  archivedAt       DateTime?           @map("archived_at") @db.DateTime(3) // instead of deleting a partner with history; a DB check keeps it inactive
+  otpFailedCount   Int                 @default(0) @map("otp_failed_count") // merchant login: 3 wrong OTPs lock it
+  otpBlockedUntil  DateTime?           @map("otp_blocked_until") @db.DateTime(3)
+  publicPhone      String?             @map("public_phone") // optional, printed on a merchant's pamphlets; never the sign-in number
+  createdAt        DateTime            @default(now()) @map("created_at") @db.DateTime(3)
+  // Who they work under; null: directly under the Super Admin. Only the levels above: services/hierarchy.ts checks it.
+  parentId         String?             @map("parent_id") @db.Char(36)
+  // Who switched an inactive partner off: a distributor above them; null: the Super Admin. Decides who may switch them on.
+  deactivatedById  String?             @map("deactivated_by_id") @db.Char(36)
+  // The rest of their onboarding sheet row, as encrypted JSON [{ label, value }] (services/hierarchy.ts). Super Admin only.
+  detailsEncrypted String?             @map("details_encrypted") @db.Text
+  parent           Agent?              @relation("PartnerParent", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "agents_parent_id_fkey")
+  children         Agent[]             @relation("PartnerParent")
+  deactivatedBy    Agent?              @relation("PartnerDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "agents_deactivated_by_id_fkey")
+  deactivated      Agent[]             @relation("PartnerDeactivatedBy")
+  qrCodes          QrCode[]
+  visits           ReferralVisit[]
+  referrals        Referral[]
+  otps             OtpTransaction[]
+  sessions         Session[]
+  commissions      PartnerCommission[]
+  tickets          PartnerTicket[]
+  onboardings      PartnerOnboarding[] @relation("OnboardedAgent") // their documents; the latest approved one counts
+  newPartners      PartnerOnboarding[] @relation("OnboardingParent")
+
+  @@index([kind, active], map: "agents_kind_active_idx")
+  @@index([parentId], map: "agents_parent_idx")
+  @@map("agents")
+}
+
+// A QR code / pamphlet. Every partner has exactly one default, which links without &qr= count against (all codes
+// printed before pamphlets existed, and shared links); merchants add labelled ones. The migration's SQL also enforces:
+// one default per partner, labels unique per partner ignoring case, no blank label, a default can't be archived.
+model QrCode {
+  id         String          @id @default(uuid()) @db.Char(36)
+  partnerId  String          @map("partner_id") @db.Char(36)
+  label      String
+  isDefault  Boolean         @default(false) @map("is_default")
+  archivedAt DateTime?       @map("archived_at") @db.DateTime(3) // deleted by the merchant, but has history: hidden, its past numbers still count, new scans go to the default
+  createdAt  DateTime        @default(now()) @map("created_at") @db.DateTime(3)
+  // Cascade: a partner with no history goes with its unused QR codes; scans and referrals refuse the delete.
+  partner    Agent           @relation(fields: [partnerId], references: [id], onDelete: Cascade, map: "qr_codes_partner_id_fkey")
+  visits     ReferralVisit[]
+  referrals  Referral[]
+
+  @@unique([id, partnerId], map: "qr_codes_id_partner_key")
+  @@map("qr_codes")
+}
+
+// One QR scan: the landing page opened from a QR code or referral link. The id is made by the browser (one per tab),
+// so a refresh isn't a second scan. deviceId is random and only counts unique scans; it is cleared when the scan is
+// linked to a signed-in customer. The customer's first linked scan is their
+// first touch, which decides who is credited (services/referral.ts). Never deleted: after 24 months it is anonymised.
+model ReferralVisit {
+  id               String     @id @db.Char(36)
+  deviceId         String?    @map("device_id") @db.Char(36)
+  partnerId        String     @map("partner_id") @db.Char(36)
+  qrCodeId         String     @map("qr_code_id") @db.Char(36)
+  landedAt         DateTime   @default(now()) @map("landed_at") @db.DateTime(3) // milestone: QR scan
+  otpRequestedAt   DateTime?  @map("otp_requested_at") @db.DateTime(3) // checkpoint: login started
+  mobileVerifiedAt DateTime?  @map("mobile_verified_at") @db.DateTime(3) // milestone: mobile verification (linked)
+  userId           String?    @map("user_id") @db.Char(36)
+  // Where it was scanned, rounded to about 100 m, if the customer allowed location: staff only; cleared after 24 months.
+  scanLat          Float?     @map("scan_lat")
+  scanLng          Float?     @map("scan_lng")
+  partner          Agent      @relation(fields: [partnerId], references: [id], onDelete: Restrict, map: "referral_visits_partner_id_fkey")
+  qrCode           QrCode     @relation(fields: [qrCodeId, partnerId], references: [id, partnerId], onDelete: Restrict, map: "referral_visits_qr_code_fkey")
+  user             User?      @relation(fields: [userId], references: [id], onDelete: SetNull, map: "referral_visits_user_id_fkey")
+  referrals        Referral[] // at most one (referrals.visit_id is unique)
+
+  @@unique([id, partnerId], map: "referral_visits_id_partner_key")
+  @@index([partnerId, landedAt], map: "referral_visits_partner_landed_idx")
+  @@index([qrCodeId, landedAt], map: "referral_visits_qr_landed_idx")
+  @@index([landedAt], map: "referral_visits_landed_idx")
+  @@map("referral_visits")
+}
+
+enum ReferralSource {
+  QR // prefilled from the agent's QR code
+  MANUAL // typed by the user
+}
+
+/// Who referred a user: given once, during onboarding. Either agentId (benefit) or referrerUserId (no benefit) is set.
+// Who referred each user (first referral only). The referral code is the referrer's mobile number, stored like the
+// user's own: hash (for matching agents.mobile_hash), last 4 digits and AES-encrypted. agentUserId is the referrer's
+// Relive account, if they have one. services/referral.ts stops a user referring themselves.
+model Referral {
+  id                   String         @id @default(uuid()) @db.Char(36)
+  referredUserId       String         @unique @map("referred_user_id") @db.Char(36)
+  agentUserId          String?        @map("agent_user_id") @db.Char(36)
+  agentMobileHash      String         @map("agent_mobile_hash")
+  agentMobileEncrypted String?        @map("agent_mobile_encrypted")
+  agentMobileLast4     String         @map("agent_mobile_last4")
+  source               ReferralSource
+  // Where the QR code was scanned. lat/lng are from the customer's phone (null = GPS denied/unavailable); scanAddress
+  // is lat/lng reverse-geocoded to a readable place; scanPlaceLabel is the place printed into the QR (?loc=).
+  scanLat              Float?         @map("scan_lat")
+  scanLng              Float?         @map("scan_lng")
+  scanAccuracyM        Int?           @map("scan_accuracy_m")
+  scanAddress          String?        @map("scan_address") @db.Text
+  scanPlaceLabel       String?        @map("scan_place_label") @db.Text
+  createdAt            DateTime       @default(now()) @map("created_at") @db.DateTime(3) // milestone: PAN completion (registration)
+  // The partner credited (first touch, fixed at PAN completion), the QR code and the scan that converted. Composite
+  // keys make the database refuse a QR code or scan that belongs to a different partner.
+  partnerId            String?        @map("partner_id") @db.Char(36)
+  qrCodeId             String?        @map("qr_code_id") @db.Char(36)
+  visitId              String?        @unique(map: "referrals_visit_id_key") @map("visit_id") @db.Char(36)
+  referredUser         User           @relation("ReferredUser", fields: [referredUserId], references: [id], onDelete: Cascade)
+  agentUser            User?          @relation("ReferrerUser", fields: [agentUserId], references: [id], onDelete: SetNull)
+  partner              Agent?         @relation(fields: [partnerId], references: [id], onDelete: Restrict, map: "referrals_partner_id_fkey")
+  qrCode               QrCode?        @relation(fields: [qrCodeId, partnerId], references: [id, partnerId], onDelete: Restrict, map: "referrals_qr_code_fkey")
+  visit                ReferralVisit? @relation(fields: [visitId, partnerId], references: [id, partnerId], onDelete: Restrict, map: "referrals_visit_fkey")
+
+  @@index([agentUserId, createdAt])
+  @@index([agentMobileHash])
+  @@index([partnerId, createdAt], map: "referrals_partner_created_idx")
+  @@index([qrCodeId], map: "referrals_qr_code_idx")
+  @@index([createdAt], map: "referrals_created_at_idx")
+  @@map("referrals")
+}
+
+/// A partner's commission figures as the Super Admin's sheet had them, one row each time they change (services/hierarchy.ts).
+/// Relive doesn't calculate them. Rupees; null: blank in the sheet.
+model PartnerCommission {
+  id                String   @id @default(uuid()) @db.Char(36)
+  partnerId         String   @map("partner_id") @db.Char(36)
+  enquiries         Int?
+  perEnquiry        Decimal? @map("per_enquiry") @db.Decimal(14, 2)
+  enquiryCommission Decimal? @map("enquiry_commission") @db.Decimal(14, 2)
+  amountSettled     Decimal? @map("amount_settled") @db.Decimal(14, 2)
+  settledCommission Decimal? @map("settled_commission") @db.Decimal(14, 2)
+  total             Decimal? @db.Decimal(14, 2)
+  paid              Decimal? @db.Decimal(14, 2)
+  pending           Decimal? @db.Decimal(14, 2)
+  uploadedAt        DateTime @default(now()) @map("uploaded_at") @db.DateTime(3)
+  partner           Agent    @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, uploadedAt], map: "partner_commissions_partner_idx")
+  @@map("partner_commissions")
+}
+
+/// Kept per purpose with status/withdrawn_at so a consent can be withdrawn later (DPDP).
+model UserConsent {
+  id          String         @id @default(uuid()) @db.Char(36)
+  userId      String         @map("user_id") @db.Char(36)
+  purpose     ConsentPurpose
+  version     String
+  status      ConsentStatus  @default(GRANTED)
+  grantedAt   DateTime       @default(now()) @map("granted_at") @db.DateTime(3)
+  withdrawnAt DateTime?      @map("withdrawn_at") @db.DateTime(3)
+  ipAddress   String?        @map("ip_address")
+  userAgent   String?        @map("user_agent") @db.Text
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, grantedAt])
+  @@map("user_consents")
+}
+
+/// One OTP sent by SMS, to a customer (userId) or to a partner who signs in (partnerId): always one of the two, so every query
+/// says which. Wrong attempts are counted per person (users.failed_otp_window, agents.otp_failed_count), not per OTP.
+model OtpTransaction {
+  id                    String     @id @default(uuid()) @db.Char(36)
+  userId                String?    @map("user_id") @db.Char(36)
+  partnerId             String?    @map("partner_id") @db.Char(36)
+  otpHash               String?    @map("otp_hash")
+  providerRef           String?    @map("provider_ref") @db.Text
+  purpose               OtpPurpose @default(LOGIN)
+  targetMobileEncrypted String?    @map("target_mobile_encrypted") // set for BUREAU_MOBILE
+  status                OtpStatus  @default(PENDING)
+  expiresAt             DateTime   @map("expires_at") @db.DateTime(3)
+  resendAfter           DateTime   @map("resend_after") @db.DateTime(3)
+  verifiedAt            DateTime?  @map("verified_at") @db.DateTime(3)
+  createdAt             DateTime   @default(now()) @map("created_at") @db.DateTime(3)
+  user                  User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  partner               Agent?     @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([partnerId, createdAt])
+  @@map("otp_transactions")
+}
+
+/// A sign-in, of a customer (userId, cookie relive_session) or a partner (partnerId, cookie relive_merchant): always one of the
+/// two, so every query says which. Only the token's hash is stored.
+model Session {
+  id        String    @id @default(uuid()) @db.Char(36)
+  userId    String?   @map("user_id") @db.Char(36)
+  partnerId String?   @map("partner_id") @db.Char(36)
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.DateTime(3)
+  revokedAt DateTime? @map("revoked_at") @db.DateTime(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  partner   Agent?    @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([partnerId, expiresAt])
+  @@map("sessions")
+}
+
+/// One row per PAN lookup (attempts per day = rows per day).
+model KycVerification {
+  id            String    @id @default(uuid()) @db.Char(36)
+  userId        String    @map("user_id") @db.Char(36)
+  panHash       String    @map("pan_hash")
+  panLast4      String    @map("pan_last4")
+  panEncrypted  String?   @map("pan_encrypted") // AES-256-GCM, VERIFIED and UNVERIFIED rows: bureau pulls send it
+  // What NSDL answered, kept on the lookup itself so it survives later profile edits. Set whenever NSDL returned a
+  // record (VERIFIED and MANUAL_REVIEW). On MANUAL_REVIEW the PAN may be someone else's: for staff review only.
+  nameOnPan     String?   @map("name_on_pan")
+  dobOnPan      DateTime? @map("dob_on_pan") @db.Date
+  status        KycStatus
+  providerRef   String?   @map("provider_ref") @db.Text
+  failureReason String?   @map("failure_reason") @db.Text
+  createdAt     DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  verifiedAt    DateTime? @map("verified_at") @db.DateTime(3)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("kyc_verifications")
+}
+
+model CreditReport {
+  id             String        @id @default(uuid()) @db.Char(36)
+  userId         String        @map("user_id") @db.Char(36)
+  bureau         String        @default("EXPERIAN") // EXPERIAN | CRIF | NONE (no record)
+  score          Int
+  reportJson     Json          @map("report_json")
+  rawResponse    Json?         @map("raw_response") // full bureau payload, never sent to the browser
+  // Write-off / NPA / other, from this report (no credit history: OTHER). Null only for a report saved before the column
+  // that `npm run backfill-loan-category -w backend` hasn't read yet. Staff only; merchants see counts.
+  loanCategory   LoanCategory? @map("loan_category")
+  // Each loan's days past due, as the category saw them: [{ loan, open, dpd_now, dpd_highest, month }] (services/bureau.ts
+  // LoanDpd). Empty for no credit history; null like loan_category until the backfill reads an older report.
+  dpdDays        Json?         @map("dpd_days")
+  status         ReportStatus  @default(CURRENT)
+  providerRef    String?       @map("provider_ref") @db.Text
+  idempotencyKey String        @unique @map("idempotency_key") @db.Char(36)
+  retrievedAt    DateTime      @default(now()) @map("retrieved_at") @db.DateTime(3)
+  expiresAt      DateTime      @map("expires_at") @db.DateTime(3)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The bureau's own PDF, copied while its temporary link still works. Never read along with a report: the client leaves it out
+  // unless it is selected (src/database/clients.ts). pdfSavedAt says whether there is one.
+  pdf            Bytes?        @db.LongBlob
+  pdfSavedAt     DateTime?     @map("pdf_saved_at") @db.DateTime(3)
+  // AI-written dashboard summary, the latest for each language. The hash is of what it was written from, so it costs one model call.
+  insightEn      Json?         @map("insight_en")
+  insightEnHash  String?       @map("insight_en_hash")
+  insightHi      Json?         @map("insight_hi")
+  insightHiHash  String?       @map("insight_hi_hash")
+
+  @@index([userId, status, expiresAt])
+  @@map("credit_reports")
+}
+
+/// Every external provider call (OTP, PAN, bureau): the billing and outage record.
+// rawResponse is everything the provider answered, kept for every call, successful or not: an array with one
+// { httpStatus, body } per HTTP exchange (a bureau pull can make two). It holds personal data (the NSDL record, whole
+// bureau reports, including ones rejected because they may be someone else's), so select it only when it is needed.
+// Null for mock providers and for calls that got no answer (timeout, network error).
+model ApiTransaction {
+  id             String            @id @default(uuid()) @db.Char(36)
+  userId         String?           @map("user_id") @db.Char(36)
+  provider       String
+  operation      String
+  status         TransactionStatus
+  attempt        Int               @default(1)
+  idempotencyKey String?           @map("idempotency_key")
+  errorCode      String?           @map("error_code") @db.Text
+  durationMs     Int               @map("duration_ms")
+  rawResponse    Json?             @map("raw_response")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  user           User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([provider, operation, createdAt])
+  @@map("api_transactions")
+}
+
+enum TicketTopic {
+  COMMISSION
+  QR_CODE
+  CUSTOMER
+  PARTNERS
+  ACCOUNT
+  OTHER
+}
+
+/// OPEN: waiting for Relive. ANSWERED: Relive wrote last. In this order, the ones to answer sort first.
+enum TicketStatus {
+  OPEN
+  ANSWERED
+  CLOSED
+}
+
+/// A question from a partner who signs in (CSP, distributor, super distributor) to Relive (services/tickets.ts).
+model PartnerTicket {
+  id            String                 @id @default(uuid()) @db.Char(36)
+  number        Int                    @unique @default(autoincrement()) // shown as "Ticket #12"
+  partnerId     String                 @map("partner_id") @db.Char(36)
+  topic         TicketTopic
+  status        TicketStatus           @default(OPEN)
+  unread        Boolean                @default(false) // Relive answered and the partner hasn't opened it yet
+  createdAt     DateTime               @default(now()) @map("created_at") @db.DateTime(3)
+  lastMessageAt DateTime               @default(now()) @map("last_message_at") @db.DateTime(3)
+  partner       Agent                  @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  messages      PartnerTicketMessage[]
+
+  @@index([partnerId, lastMessageAt], map: "partner_tickets_partner_idx")
+  @@index([status, lastMessageAt], map: "partner_tickets_status_idx")
+  @@map("partner_tickets")
+}
+
+model PartnerTicketMessage {
+  id         String        @id @default(uuid()) @db.Char(36)
+  ticketId   String        @map("ticket_id") @db.Char(36)
+  fromRelive Boolean       @map("from_relive")
+  body       String        @db.Text
+  createdAt  DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+  ticket     PartnerTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt], map: "partner_ticket_messages_ticket_idx")
+  @@map("partner_ticket_messages")
+}
+
+enum SupportTopic {
+  OPTIONS
+  LENDER_DISCUSSION
+  NOTICE
+}
+
+enum SupportStatus {
+  NEW
+  CONTACTED
+  CLOSED
+}
+
+/// A "Get help" request from the dashboard: a lead for the Relive team to call back.
+/// The contact number is the user's verified mobile (users.mobile_encrypted).
+model SupportRequest {
+  id                String        @id @default(uuid()) @db.Char(36)
+  userId            String        @map("user_id") @db.Char(36)
+  topic             SupportTopic
+  accountLabel      String?       @map("account_label") // lender + masked number, e.g. "ICICI Bank · •••• 5295"; null = overall situation
+  question          String        @db.Text
+  preferredTime     String        @map("preferred_time")
+  preferredLanguage String        @map("preferred_language")
+  status            SupportStatus @default(NEW)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@map("support_requests")
+}
+
+enum OnboardingStatus {
+  DRAFT
+  OTP_PENDING // submitted and saved; only the code from their phone is missing
+  WAITING // for the Super Admin
+  SENT_BACK
+  APPROVED // only now they are a partner (agent_id)
+}
+
+// Someone being onboarded as a partner (services/onboarding.ts, docs/partner-onboarding.md). A unique key in the
+// migration allows one open onboarding for each number.
+model PartnerOnboarding {
+  id                String                     @id @default(uuid()) @db.Char(36)
+  kind              PartnerKind
+  parentId          String?                    @map("parent_id") @db.Char(36)
+  status            OnboardingStatus           @default(DRAFT)
+  mobileHash        String                     @map("mobile_hash")
+  mobileLast4       String                     @map("mobile_last4")
+  mobileEncrypted   String                     @map("mobile_encrypted") // AES-256-GCM
+  mobileConfirmedAt DateTime?                  @map("mobile_confirmed_at") @db.DateTime(3)
+  mobileWasLast4    String?                    @map("mobile_was_last4") // the number they were added with, when it was corrected
+  details           Bytes?                     @db.LongBlob // what they filled in, as encrypted JSON (OnboardingDetails in @relive/shared), with DATA_ENCRYPTION_KEY
+  panHash           String?                    @map("pan_hash") // to notice the same PAN or bank account twice
+  accountHash       String?                    @map("account_hash")
+  placedByRelive    Boolean                    @default(false) @map("placed_by_relive") // the Super Admin corrected the level or who they work under
+  filledBy          String?                    @map("filled_by") // who else filled it in for them
+  consentAt         DateTime?                  @map("consent_at") @db.DateTime(3)
+  consentVersion    String?                    @map("consent_version")
+  sentBackStep      Int?                       @map("sent_back_step")
+  sentBackReason    String?                    @map("sent_back_reason") @db.Text
+  otpFailedCount    Int                        @default(0) @map("otp_failed_count")
+  otpBlockedUntil   DateTime?                  @map("otp_blocked_until") @db.DateTime(3)
+  submittedAt       DateTime?                  @map("submitted_at") @db.DateTime(3)
+  approvedAt        DateTime?                  @map("approved_at") @db.DateTime(3)
+  agentId           String?                    @map("agent_id") @db.Char(36)
+  version           Int                        @default(0) // counts every change, so nobody approves something they haven't seen
+  createdAt         DateTime                   @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt         DateTime                   @updatedAt @map("updated_at") @db.DateTime(3)
+  parent            Agent?                     @relation("OnboardingParent", fields: [parentId], references: [id], onDelete: SetNull)
+  agent             Agent?                     @relation("OnboardedAgent", fields: [agentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  photos            PartnerOnboardingPhoto[]
+  otps              PartnerOnboardingOtp[]
+  sessions          PartnerOnboardingSession[]
+  events            PartnerOnboardingEvent[]
+
+  @@index([status, createdAt], map: "partner_onboardings_status_idx")
+  @@index([parentId], map: "partner_onboardings_parent_idx")
+  @@index([agentId], map: "partner_onboardings_agent_idx")
+  @@index([panHash], map: "partner_onboardings_pan_idx")
+  @@index([accountHash], map: "partner_onboardings_account_idx")
+  @@map("partner_onboardings")
+}
+
+model PartnerOnboardingPhoto {
+  id           String            @id @default(uuid()) @db.Char(36)
+  onboardingId String            @map("onboarding_id") @db.Char(36)
+  kind         String // PhotoKind in @relive/shared
+  content      Bytes             @db.LongBlob // JPEG, encrypted with DATA_ENCRYPTION_KEY
+  bytes        Int // before encrypting
+  createdAt    DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  onboarding   PartnerOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+
+  @@unique([onboardingId, kind], map: "partner_onboarding_photos_kind_key")
+  @@map("partner_onboarding_photos")
+}
+
+model PartnerOnboardingOtp {
+  id           String            @id @default(uuid()) @db.Char(36)
+  onboardingId String            @map("onboarding_id") @db.Char(36)
+  otpHash      String?           @map("otp_hash")
+  providerRef  String?           @map("provider_ref") @db.Text
+  status       OtpStatus         @default(PENDING)
+  expiresAt    DateTime          @map("expires_at") @db.DateTime(3)
+  resendAfter  DateTime          @map("resend_after") @db.DateTime(3)
+  verifiedAt   DateTime?         @map("verified_at") @db.DateTime(3)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  onboarding   PartnerOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+
+  @@index([onboardingId, createdAt], map: "partner_onboarding_otps_idx")
+  @@map("partner_onboarding_otps")
+}
+
+// The new partner's own form, on the phone they opened it on.
+model PartnerOnboardingSession {
+  id           String            @id @default(uuid()) @db.Char(36)
+  onboardingId String            @map("onboarding_id") @db.Char(36)
+  tokenHash    String            @unique(map: "partner_onboarding_sessions_token_hash_key") @map("token_hash")
+  expiresAt    DateTime          @map("expires_at") @db.DateTime(3)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  onboarding   PartnerOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+
+  @@index([onboardingId], map: "partner_onboarding_sessions_idx")
+  @@map("partner_onboarding_sessions")
+}
+
+model PartnerOnboardingEvent {
+  id           String            @id @default(uuid()) @db.Char(36)
+  onboardingId String            @map("onboarding_id") @db.Char(36)
+  by           String // as they were called then
+  what         String            @db.Text
+  createdAt    DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  onboarding   PartnerOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+
+  @@index([onboardingId, createdAt], map: "partner_onboarding_events_idx")
+  @@map("partner_onboarding_events")
+}
+
+// ─── Logs (until 2027 in a database of their own) ───
+
+model AuditLog {
+  id            String   @id @default(uuid()) @db.Char(36)
+  eventType     String   @map("event_type")
+  userRef       String?  @map("user_ref")
+  transactionId String?  @map("transaction_id")
+  status        String
+  requestId     String?  @map("request_id")
+  metadata      Json?
+  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([eventType, createdAt])
+  @@index([userRef, createdAt])
+  @@map("audit_logs")
+}
+
+/// One row per user: where they are in login/onboarding. Unfinished = status IN_PROGRESS.
+/// Only masked identifiers (last 4 digits) are stored here.
+model OnboardingJourney {
+  userRef        String    @id @map("user_ref")
+  mobileLast4    String?   @map("mobile_last4")
+  status         String    @default("IN_PROGRESS") // IN_PROGRESS | COMPLETED | NO_CREDIT_HISTORY
+  currentStep    String    @map("current_step") // MOBILE | OTP | PAN | DETAILS | REPORT | ALT_MOBILE | DASHBOARD
+  lastEvent      String    @map("last_event")
+  lastOutcome    String    @map("last_outcome") // SUCCESS or the error code
+  identitySource String?   @map("identity_source") // PAN | MANUAL
+  panLast4       String?   @map("pan_last4")
+  altMobileLast4 String?   @map("alt_mobile_last4")
+  bureau         String? // EXPERIAN | CRIF
+  otpSends       Int       @default(0) @map("otp_sends")
+  otpFailures    Int       @default(0) @map("otp_failures")
+  panAttempts    Int       @default(0) @map("pan_attempts")
+  reportAttempts Int       @default(0) @map("report_attempts")
+  startedAt      DateTime  @default(now()) @map("started_at") @db.DateTime(3)
+  lastActivityAt DateTime  @default(now()) @map("last_activity_at") @db.DateTime(3)
+  completedAt    DateTime? @map("completed_at") @db.DateTime(3)
+
+  @@index([status, lastActivityAt])
+  @@map("onboarding_journeys")
+}
+
+model ErrorLog {
+  id        String   @id @default(uuid()) @db.Char(36)
+  code      String
+  message   String   @db.Text
+  requestId String?  @map("request_id")
+  userRef   String?  @map("user_ref")
+  metadata  Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([code, createdAt])
+  @@map("error_logs")
+}

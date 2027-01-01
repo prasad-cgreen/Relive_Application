@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // Pure template: no database needed, so give env.ts placeholder URLs before importing.
-process.env.DATABASE_URL ??= "postgresql://test@localhost/test";
-process.env.DATABASE_URL_UNPOOLED ??= "postgresql://test@localhost/test";
+process.env.DATABASE_URL ??= "mysql://test@localhost/relive_test";
 process.env.FRONTEND_ORIGIN = "https://relive.co.in, https://admin.relive.co.in";
 const { ticketEmail } = await import("./tickets.js");
 

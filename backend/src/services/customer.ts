@@ -2,11 +2,14 @@
 // brought them, what they need, where they opened the QR link, what happened until their credit report was ready, and what is
 // in it. Everything is read from what is already saved: no bureau is asked.
 import { production } from "../database/clients.js";
+import { rowsOf } from "../database/sql.js";
+import { Prisma } from "../generated/relive/client.js";
 import { decrypt } from "../lib/crypto.js";
 import { parseStored, type LoanCategory, type LoanMark, type NormalizedAccount, type NormalizedReport } from "./bureau.js";
 import { scoreBandLabel } from "./credit-score.js";
 import { placeName } from "./geocode.js";
 import { TOPIC_LABEL } from "./lead-email.js";
+import { concernsOf, profileFields, profileOf } from "./profile.js";
 import { fetchOutcome, type NoReportReason } from "./referral.js";
 
 /** READY: the report was saved. Otherwise why it wasn't, as on the partner's page. */
@@ -24,31 +27,30 @@ const fullName = (...parts: (string | null | undefined)[]) => parts.join(" ").tr
  */
 // ponytail: all of them at once, searched in the browser, like the partner list; search in the database once there are thousands
 export async function allCustomers() {
-  const rows = await production.$queryRaw<{
+  const rows = await rowsOf<{
     id: string; first_name: string | null; last_name: string | null; mobile: string | null; mobile_encrypted: string | null; mobile_last4: string; created_at: Date;
-    registered_at: Date | null; onboarded: boolean; category: LoanCategory | null; partner_id: string | null; partner: string | null; source: string | null; qr_label: string | null; asked_for_help: boolean;
-  }[]>`
-    SELECT u.id::text AS id, p.first_name, p.last_name, u.mobile, CASE WHEN u.mobile IS NULL THEN u.mobile_encrypted END AS mobile_encrypted, u.mobile_last4, u.created_at,
+    registered_at: Date | null; onboarded: 0 | 1; category: LoanCategory | null; partner_id: string | null; partner: string | null; source: string | null; qr_label: string | null; asked_for_help: 0 | 1;
+  }>(Prisma.sql`
+    SELECT u.id, u.first_name, u.last_name, u.mobile, CASE WHEN u.mobile IS NULL THEN u.mobile_encrypted END AS mobile_encrypted, u.mobile_last4, u.created_at,
            -- A partner's customer: as on the partner's page, also when their name is no longer saved.
-           coalesce(CASE WHEN r.partner_id IS NOT NULL THEN r.created_at END, p.created_at) AS registered_at,
-           c.user_id IS NOT NULL AS onboarded, c.category, a.id::text AS partner_id, a.name AS partner, r.source::text AS source, q.label AS qr_label,
+           coalesce(CASE WHEN r.partner_id IS NOT NULL THEN r.created_at END, u.profile_saved_at) AS registered_at,
+           c.user_id IS NOT NULL AS onboarded, c.category, a.id AS partner_id, a.name AS partner, r.source, q.label AS qr_label,
            EXISTS (SELECT 1 FROM support_requests s WHERE s.user_id = u.id) AS asked_for_help
     FROM users u
-    LEFT JOIN user_profiles p ON p.user_id = u.id
     LEFT JOIN referrals r ON r.referred_user_id = u.id
     LEFT JOIN agents a ON a.id = r.partner_id
     LEFT JOIN qr_codes q ON q.id = r.qr_code_id
     LEFT JOIN LATERAL (
-      SELECT cr.user_id, cr.loan_category::text AS category FROM credit_reports cr WHERE cr.user_id = u.id ORDER BY cr.retrieved_at DESC LIMIT 1
+      SELECT cr.user_id, cr.loan_category AS category FROM credit_reports cr WHERE cr.user_id = u.id ORDER BY cr.retrieved_at DESC LIMIT 1
     ) c ON true
-    WHERE p.user_id IS NOT NULL OR r.partner_id IS NOT NULL OR EXISTS (SELECT 1 FROM otp_transactions o WHERE o.user_id = u.id AND o.purpose = 'LOGIN' AND o.verified_at IS NOT NULL)
-    ORDER BY u.created_at DESC`;
+    WHERE u.profile_saved_at IS NOT NULL OR r.partner_id IS NOT NULL OR EXISTS (SELECT 1 FROM otp_transactions o WHERE o.user_id = u.id AND o.purpose = 'LOGIN' AND o.verified_at IS NOT NULL)
+    ORDER BY u.created_at DESC`);
   return rows.map((row) => ({
     id: row.id, name: fullName(row.first_name, row.last_name), mobile: row.mobile ?? readable(row.mobile_encrypted), mobileLast4: row.mobile_last4,
     signedUpAt: row.created_at, registeredAt: row.registered_at,
     // As on a partner's page. SIGNED_IN: confirmed their number, then stopped before giving their name.
     status: row.onboarded ? "COMPLETED" as const : row.registered_at ? "REGISTERED" as const : "SIGNED_IN" as const,
-    category: row.category, partnerId: row.partner_id, partner: row.partner, source: row.source, qrLabel: row.qr_label, askedForHelp: row.asked_for_help,
+    category: row.category, partnerId: row.partner_id, partner: row.partner, source: row.source, qrLabel: row.qr_label, askedForHelp: Boolean(row.asked_for_help),
   }));
 }
 
@@ -67,7 +69,7 @@ export async function customerDetails(userId: string) {
       where: { id: userId },
       select: {
         mobile: true, mobileEncrypted: true, mobileLast4: true, createdAt: true,
-        profile: { select: { firstName: true, lastName: true, createdAt: true } },
+        ...profileFields, concerns: true, concernTextEncrypted: true,
         kycs: { orderBy: { createdAt: "desc" }, take: 1, select: { panLast4: true, status: true, panEncrypted: true } },
         referredBy: {
           select: {
@@ -75,31 +77,32 @@ export async function customerDetails(userId: string) {
             partner: { select: { id: true, name: true } }, qrCode: { select: { label: true, isDefault: true } },
           },
         },
-        concern: { select: { selectedConcern: true, customerTextEncrypted: true } },
         supportRequests: { orderBy: { createdAt: "desc" }, select: { id: true, topic: true, accountLabel: true, question: true, preferredTime: true, preferredLanguage: true, createdAt: true } },
         referralVisits: { orderBy: { landedAt: "desc" }, take: 50, select: { id: true, landedAt: true, scanLat: true, scanLng: true, partner: { select: { name: true } } } },
         reports: {
           orderBy: { retrievedAt: "desc" }, take: 1,
-          select: { bureau: true, score: true, status: true, loanCategory: true, reportJson: true, rawResponse: true, retrievedAt: true, expiresAt: true, pdf: { select: { reportId: true } } }, // not the file itself
+          select: { bureau: true, score: true, status: true, loanCategory: true, reportJson: true, rawResponse: true, retrievedAt: true, expiresAt: true, pdfSavedAt: true }, // not the file itself
         },
       },
     }),
     // Each fetch once: its Experian and CRIF calls share an idempotency key.
-    production.$queryRaw<Fetch[]>`
+    rowsOf<Fetch>(Prisma.sql`
       SELECT max(c.created_at) AS at,
-             CASE WHEN EXISTS (SELECT 1 FROM credit_reports cr WHERE cr.user_id = ${userId}::uuid AND cr.idempotency_key::text = c.idempotency_key) THEN 'READY' ELSE ${fetchOutcome} END AS outcome
+             CASE WHEN EXISTS (SELECT 1 FROM credit_reports cr WHERE cr.user_id = ${userId} AND cr.idempotency_key = c.idempotency_key) THEN 'READY' ELSE ${fetchOutcome} END AS outcome
       FROM api_transactions c
-      WHERE c.user_id = ${userId}::uuid AND c.operation IN ('CREDIT_REPORT_EXPERIAN', 'CREDIT_REPORT_CRIF')
-      GROUP BY c.idempotency_key ORDER BY 1 DESC LIMIT 50`,
+      WHERE c.user_id = ${userId} AND c.operation IN ('CREDIT_REPORT_EXPERIAN', 'CREDIT_REPORT_CRIF')
+      GROUP BY c.idempotency_key ORDER BY 1 DESC LIMIT 50`),
   ]);
   if (!user) return null;
-  const { profile, kycs: [pan], referredBy: referral, reports: [report], concern } = user;
+  const { kycs: [pan], referredBy: referral, reports: [report] } = user;
+  const profile = profileOf(user);
+  const answers = concernsOf(user);
   const noHistory = report?.status === "NO_RECORD"; // both bureaus know nothing about them, and they confirmed it
   const data = report && !noHistory ? (report.reportJson as unknown as NormalizedReport) : null;
   // Which loan is written off or an NPA isn't saved with the report: read from the bureau's answer again. Same loans, same order.
   const marks = data ? parseStored(report!.bureau, report!.rawResponse)?.loanMarks : undefined;
   const loans = data?.accounts.map((account, index) => loan(account, marks?.length === data.accounts.length ? marks[index] : undefined)) ?? [];
-  const told = concern && { answers: concern.selectedConcern, words: readable(concern.customerTextEncrypted) || null };
+  const told = answers && { answers, words: readable(user.concernTextEncrypted) || null };
   return {
     id: userId,
     name: fullName(profile?.firstName, profile?.lastName),
@@ -123,7 +126,7 @@ export async function customerDetails(userId: string) {
     })),
     fetches,
     report: report ? {
-      noHistory, category: report.loanCategory, retrievedAt: report.retrievedAt, old: report.expiresAt <= new Date(), pdf: Boolean(report.pdf),
+      noHistory, category: report.loanCategory, retrievedAt: report.retrievedAt, old: report.expiresAt <= new Date(), pdf: Boolean(report.pdfSavedAt),
       ...(data ? {
         bureau: report.bureau, score: report.score, band: scoreBandLabel(report.bureau, report.score),
         totalBalance: data.summary.totalBalance,
@@ -136,8 +139,8 @@ export async function customerDetails(userId: string) {
 
 /** The bureau's own PDF of the report on their page. Null: not saved (only copied since 18 November 2026, while the bureau's link still worked). */
 export async function customerReportPdf(userId: string) {
-  const report = await production.creditReport.findFirst({ where: { userId }, orderBy: { retrievedAt: "desc" }, select: { id: true, bureau: true, pdf: { select: { content: true } } } });
-  return report?.pdf ? { reportId: report.id, bureau: report.bureau, content: Buffer.from(report.pdf.content) } : null;
+  const report = await production.creditReport.findFirst({ where: { userId }, orderBy: { retrievedAt: "desc" }, select: { id: true, bureau: true, pdf: true } });
+  return report?.pdf ? { reportId: report.id, bureau: report.bureau, content: Buffer.from(report.pdf) } : null;
 }
 
 /** City and state of each of their visits that has a location, by visit id. On its own: a new place takes about a second (geocode.ts). */

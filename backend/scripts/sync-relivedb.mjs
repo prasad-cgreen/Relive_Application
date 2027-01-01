@@ -38,13 +38,23 @@ if (missing.length) {
 }
 
 // ---- Layout ----
+const ONBOARDING = ["partner_onboardings", "partner_onboarding_photos", "partner_onboarding_otps", "partner_onboarding_sessions", "partner_onboarding_events"];
 // Copied as they are, same columns on both sides.
-const SAME_IN_APP = ["agents", "qr_codes", "referral_visits", "referrals", "user_consents", "kyc_verifications", "api_transactions", "support_requests", "partner_commissions", "partner_tickets", "partner_ticket_messages"];
+const SAME_IN_APP = ["agents", "qr_codes", "referral_visits", "referrals", "user_consents", "kyc_verifications", "api_transactions", "support_requests", "partner_commissions", "partner_tickets", "partner_ticket_messages", ...ONBOARDING];
 const SAME_IN_AUDIT = ["audit_logs", "error_logs", "onboarding_journeys"];
 // relivedb keeps these inside another table (see toRelivedb).
 const MERGED = ["users", "user_profiles", "user_concerns", "otp_transactions", "partner_otp_transactions", "user_sessions", "partner_sessions", "credit_reports", "credit_report_pdfs", "dashboard_insights", "admin_password"];
 // relivedb's tables, parents before the tables that refer to them.
-const TARGETS = ["users", "agents", "qr_codes", "referral_visits", "referrals", "otp_transactions", "sessions", "user_consents", "kyc_verifications", "credit_reports", "api_transactions", "support_requests", "partner_commissions", "partner_tickets", "partner_ticket_messages", "audit_logs", "error_logs", "onboarding_journeys", "app_settings"];
+const TARGETS = ["users", "agents", "qr_codes", "referral_visits", "referrals", "otp_transactions", "sessions", "user_consents", "kyc_verifications", "credit_reports", "api_transactions", "support_requests", "partner_commissions", "partner_tickets", "partner_ticket_messages", ...ONBOARDING, "audit_logs", "error_logs", "onboarding_journeys", "app_settings"];
+// Files, by relivedb's column: where the file itself is in Neon. Everywhere else here they are their SHA-256, and a file is
+// fetched only when it has to be written.
+const FILES = {
+  credit_reports: { pdf: { table: "credit_report_pdfs", key: "report_id", column: "content" } },
+  partner_onboardings: { details: { table: "partner_onboardings", key: "id", column: "details" } },
+  partner_onboarding_photos: { content: { table: "partner_onboarding_photos", key: "id", column: "content" } },
+};
+// Partners above others come first, as a partner can only be added after the one they work under.
+const LEVELS = ["SUPER_DISTRIBUTOR", "DISTRIBUTOR", "MERCHANT", "AGENT"];
 const keyOf = (table) => ({ onboarding_journeys: "user_ref", app_settings: "key" })[table] ?? "id";
 const byKey = (rows, key) => new Map(rows.map((row) => [row[key], row]));
 
@@ -62,6 +72,7 @@ function toRelivedb(neon) {
   const same = Object.fromEntries([...SAME_IN_APP, ...SAME_IN_AUDIT].map((table) => [table, neon[table]]));
   return {
     ...same,
+    agents: [...neon.agents].sort((a, b) => LEVELS.indexOf(a.kind) - LEVELS.indexOf(b.kind)),
     users: neon.users.map((user) => {
       const profile = profiles.get(user.id);
       const concern = concerns.get(user.id);
@@ -94,7 +105,7 @@ function toRelivedb(neon) {
       const { en, hi } = insights.get(report.id) ?? {};
       return {
         ...report,
-        pdf: pdf?.content ?? null, // its SHA-256 here; the file itself is fetched only when it has to be written
+        pdf: pdf?.content ?? null,
         pdf_saved_at: pdf?.created_at ?? null,
         insight_en: en?.content ?? null,
         insight_en_hash: en?.input_hash ?? null,
@@ -152,12 +163,21 @@ async function readNeon(url, tables, big) {
   }
 }
 
-async function readPdfs(reportIds) {
-  if (!reportIds.length) return new Map();
+/** The files that have to be written, by "table.column.id". */
+async function readFiles(changes) {
+  const files = new Map();
+  const wanted = Object.entries(FILES).flatMap(([table, columns]) => Object.entries(columns).map(([name, from]) => {
+    const rows = [...changes[table].add, ...changes[table].update.filter(({ columns: changed }) => changed.includes(name)).map(({ row }) => row)];
+    return { table, name, from, ids: rows.filter((row) => row[name]).map((row) => row.id) };
+  })).filter(({ ids }) => ids.length);
+  if (!wanted.length) return files;
   const client = await neonClient(appUrl);
   try {
-    const { rows } = await client.query("SELECT report_id::text AS id, content FROM credit_report_pdfs WHERE report_id = ANY($1::uuid[])", [reportIds]);
-    return new Map(rows.map((row) => [row.id, Buffer.from(row.content)]));
+    for (const { table, name, from, ids } of wanted) {
+      const { rows } = await client.query(`SELECT "${from.key}"::text AS id, "${from.column}" AS content FROM "${from.table}" WHERE "${from.key}" = ANY($1::uuid[])`, [ids]);
+      for (const row of rows) files.set(`${table}.${name}.${row.id}`, Buffer.from(row.content));
+    }
+    return files;
   } finally {
     await client.end();
   }
@@ -265,14 +285,14 @@ function checkColumns(wanted, types) {
 // ---- Write ----
 let committing = false; // true only while waiting for the answer to COMMIT
 async function write(pool, changes, wanted, types) {
-  const pdfReports = [...changes.credit_reports.add, ...changes.credit_reports.update.filter(({ columns }) => columns.includes("pdf")).map(({ row }) => row)].filter((row) => row.pdf);
-  const pdfs = await readPdfs(pdfReports.map((row) => row.id));
+  const files = await readFiles(changes);
   const toValue = (table, name, row) => {
     const value = row[name];
     if (value === null || value === undefined) return null;
     if (types[table][name] === "longblob") {
-      if (!pdfs.has(row.id)) throw new Error(`The PDF of report ${row.id} is no longer in Neon. Run the sync again.`);
-      return pdfs.get(row.id);
+      const file = files.get(`${table}.${name}.${row.id}`);
+      if (!file) throw new Error(`A file of ${table} ${row.id} is no longer in Neon. Run the sync again.`);
+      return file;
     }
     return typeof value === "boolean" ? Number(value) : value;
   };

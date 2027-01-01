@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Who is in whose report. The database is replaced by a few made-up people, so this runs without a staging database.
+// Who is in whose report. The database is replaced by a few made-up people, so this runs without one.
 const shop = { id: "csp", parentId: "dist", name: "Asha Stores", kind: "MERCHANT", status: "ACTIVE", mobile: "9000000001", publicPhone: null, createdAt: "2026-12-01T00:00:00Z", scans: 5, uniqueScans: 4, referrals: 1, onboarded: 1, commission: null };
 const day = new Date("2026-12-27T20:00:00Z"); // 28 December in India
 const person = { registeredAt: day, signedUpAt: day, mobileLast4: "0002", category: null, partnerId: null, partner: null, source: null, qrLabel: null, askedForHelp: false };

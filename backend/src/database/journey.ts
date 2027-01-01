@@ -1,4 +1,4 @@
-// Prints login/onboarding history from the audit database.
+// Prints login/onboarding history.
 //   npm run journey -w backend -- 9876543210   one user's summary + full timeline
 //   npm run journey -w backend                 everyone with unfinished onboarding
 import { audit, production } from "./clients.js";

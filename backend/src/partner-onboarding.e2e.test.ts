@@ -1,5 +1,5 @@
 // Partner onboarding from the first number to the approval: who may do and see what, the OTP, and what is never let through
-// (docs/partner-onboarding.md). Writes to DATABASE_URL: staging only (npm test).
+// (docs/partner-onboarding.md). Writes to DATABASE_URL: only ever the throwaway MySQL of `npm test`.
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import request from "supertest";
@@ -376,7 +376,7 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
     expect(Object.keys(photos).sort()).toEqual([...NEEDED].sort());
     expect(history.map(({ what }) => what)).toEqual(["OTP confirmed", "Submitted from their own phone", "Added"]);
     await staff.get(`${ADMIN}/${id}/form/photos/panFront`).expect(200).expect("Content-Type", /image\/jpeg/);
-    expect(await audit.auditLog.count({ where: { eventType: "ONBOARDING_PHOTO_VIEWED", metadata: { path: ["onboardingId"], equals: id } } })).toBe(1);
+    expect(await audit.auditLog.count({ where: { eventType: "ONBOARDING_PHOTO_VIEWED", metadata: { path: "$.onboardingId", equals: id } } })).toBe(1);
     const { agentId } = (await staff.post(`${ADMIN}/${id}/approve`).send({ version }).expect(200)).body;
     expect(await production.agent.findUniqueOrThrow({ where: { id: agentId }, include: { qrCodes: true } })).toMatchObject({ name: "SHREE GANESH MOBILE", kind: "MERCHANT", parentId: ids.d, active: true, qrCodes: [{ isDefault: true }] });
     await staff.post(`${ADMIN}/${id}/approve`).send({ version: version + 2 }).expect(409);

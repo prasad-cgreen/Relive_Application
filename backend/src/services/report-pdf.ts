@@ -31,7 +31,7 @@ export async function saveReportPdf(reportId: string, raw: unknown): Promise<Buf
     const bytes = url ? await downloadReportPdf(url) : null;
     if (!bytes) return null;
     const content = new Uint8Array(bytes);
-    await production.creditReportPdf.upsert({ where: { reportId }, create: { reportId, content }, update: { content } });
+    await production.creditReport.update({ where: { id: reportId }, data: { pdf: content, pdfSavedAt: new Date() }, select: { id: true } });
     return bytes;
   } catch {
     return null;

@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // No database and no network: placeholder URLs for env.ts, and fetch is stubbed.
-process.env.DATABASE_URL ??= "postgresql://test@localhost/test";
-process.env.DATABASE_URL_UNPOOLED ??= "postgresql://test@localhost/test";
+process.env.DATABASE_URL ??= "mysql://test@localhost/relive_test";
 process.env.GEOCODE_ENABLED = "true";
 const { cityAndState, placeName, scansByCity } = await import("./geocode.js");
 

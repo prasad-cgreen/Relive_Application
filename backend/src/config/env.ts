@@ -15,10 +15,8 @@ const schema = z.object({
   HOST: z.string().min(1).default("127.0.0.1"),
   // Every address the web app is served on, staff/merchant address included (production: https://relive.co.in,https://admin.relive.co.in).
   FRONTEND_ORIGIN: z.string().default("http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://admin.localhost:3000,http://admin.localhost:5173"),
-  DATABASE_URL: z.string().url(),
-  DATABASE_URL_UNPOOLED: z.string().url(),
-  AUDIT_DATABASE_URL: z.string().url().optional(),
-  AUDIT_DATABASE_URL_UNPOOLED: z.string().url().optional(),
+  // relivedb, on CGreen's MySQL: mysql://user:password@host:port/relivedb (password URL-encoded).
+  DATABASE_URL: z.string().url().refine((url) => /^mysql:\/\/[^/]+\/.+/.test(url), "DATABASE_URL must be relivedb's address: mysql://user:password@host:port/relivedb"),
   SESSION_SECRET: z.string().min(24).default("relive-local-session-pepper-change-me"),
   OTP_PEPPER: z.string().min(24).default("relive-local-otp-pepper-change-me-now"),
   // Encrypts mobile numbers, what new partners fill in and the photos of their documents.
@@ -108,14 +106,3 @@ export const turnstileOn = Boolean(env.TURNSTILE_SECRET_KEY) && (env.NODE_ENV ==
 
 /** Whether new partners go through onboarding. */
 export const onboardingOn = env.PARTNER_ONBOARDING === "on";
-
-export function databaseUrl(database = "neondb", pooled = true) {
-  if (database === "relive_audit") {
-    const explicit = pooled ? env.AUDIT_DATABASE_URL : env.AUDIT_DATABASE_URL_UNPOOLED;
-    if (explicit) return explicit;
-  }
-  const value = pooled ? env.DATABASE_URL : env.DATABASE_URL_UNPOOLED;
-  const url = new URL(value);
-  url.pathname = `/${database}`;
-  return url.toString();
-}

@@ -7,7 +7,7 @@ import {
 } from "@relive/shared";
 import { randomUUID } from "node:crypto";
 import { production } from "../database/clients.js";
-import type { Prisma } from "../generated/production/client.js";
+import type { Prisma } from "../generated/relive/client.js";
 import { decrypt, encrypt, hashAccount, hashMobile, hashOtp, hashPan, hashToken, newToken, openBytes, sealBytes, secureEqual } from "../lib/crypto.js";
 import { HttpError, ProviderError, SUPPORT_EMAIL } from "../lib/errors.js";
 import { assertSendAllowed, LOCKOUT_MS, OTP_MAX_FAILED_ATTEMPTS, OTP_RESEND_AFTER_MS, OTP_SEND_WINDOW_MS, OTP_TTL_MS, secondsUntil } from "../lib/requests.js";

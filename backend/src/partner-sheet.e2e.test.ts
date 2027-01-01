@@ -1,5 +1,5 @@
 // The Super Admin's onboarding sheet: partners of every level, with whatever else it says about them
-// (docs/partner-hierarchy.md). Writes to DATABASE_URL: staging only (npm test).
+// (docs/partner-hierarchy.md). Writes to DATABASE_URL: only ever the throwaway MySQL of `npm test`.
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "./app.js";

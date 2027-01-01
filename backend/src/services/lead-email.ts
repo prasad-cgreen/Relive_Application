@@ -36,16 +36,16 @@ export async function emailLead(supportRequestId: string) {
   if (!transport) return;
   const lead = await production.supportRequest.findUniqueOrThrow({
     where: { id: supportRequestId },
-    include: { user: { include: { profile: true } } },
+    include: { user: true },
   });
   const { user } = lead;
   const digits = user.mobileEncrypted ? decrypt(user.mobileEncrypted) : null;
   const l: Lead = {
     ref: lead.id.slice(0, 8).toUpperCase(),
-    name: [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(" "),
+    name: [user.firstName, user.lastName].filter(Boolean).join(" "),
     mobile: digits ? `+91 ${digits}` : `•••••• ${user.mobileLast4}`,
     tel: digits ? `+91${digits}` : null,
-    email: user.profile?.email || "",
+    email: user.email || "",
     topic: TOPIC_LABEL[lead.topic],
     account: lead.accountLabel ?? "Overall debt situation",
     time: lead.preferredTime,

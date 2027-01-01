@@ -8,6 +8,7 @@ import { encrypt, hashMobile, hashPan } from "./lib/crypto.js";
 import { ProviderError } from "./lib/errors.js";
 import { providers } from "./services/providers.js";
 import { forgetAdmins } from "./services/company-admin.js";
+import { customerDetails, customerReportPdf } from "./services/customer.js";
 import { listAgents } from "./services/referral.js";
 import { company, STAFF_LOGIN, storedPassword } from "./testing/cgreen-staff.js";
 
@@ -41,13 +42,14 @@ afterAll(async () => {
 
 describe("Relive end-to-end member workflow", () => {
   it("answers the server's health check without waking the database", async () => {
-    const asked = [vi.spyOn(production, "$queryRaw"), vi.spyOn(audit, "$queryRaw")];
+    const query = vi.spyOn(production, "$queryRaw");
     const health = await request(app).get("/health");
     expect(health.status).toBe(200);
     expect(health.body).toMatchObject({ status: "ok", services: { api: "ok" }, providers: { otp: "mock" } });
-    for (const query of asked) expect(query).not.toHaveBeenCalled();
-    expect((await request(app).get("/health/database")).body.services).toEqual({ api: "ok", productionDatabase: "ok", auditDatabase: "ok" });
-    for (const query of asked) { expect(query).toHaveBeenCalledOnce(); query.mockRestore(); }
+    expect(query).not.toHaveBeenCalled();
+    expect((await request(app).get("/health/database")).body.services).toEqual({ api: "ok", database: "ok" });
+    expect(query).toHaveBeenCalledOnce();
+    query.mockRestore();
   });
 
   it("rejects invalid mobile numbers and missing consent", async () => {
@@ -590,7 +592,7 @@ describe("Relive end-to-end member workflow", () => {
     // NSDL's details win: details typed by hand cannot replace them.
     const typed = await agent.post("/api/v1/profile/manual").send({ firstName: "Someone", lastName: "Else" }).expect(409);
     expect(typed.body.error.code).toBe("PROFILE_VERIFIED");
-    expect(await production.userProfile.findUnique({ where: { userId } })).toMatchObject({ firstName: "Aarav", source: "NSDL", verified: true });
+    expect(await production.user.findUnique({ where: { id: userId } })).toMatchObject({ firstName: "Aarav", profileSource: "NSDL", profileVerified: true });
 
     const idempotencyKey = randomUUID();
     // Experian fails (mock business failure) -> CRIF fallback is used.
@@ -617,6 +619,19 @@ describe("Relive end-to-end member workflow", () => {
     expect(session.body).toMatchObject({ authenticated: true, stage: "DASHBOARD" });
     expect(new Date(session.body.expiresAt).getTime()).toBeGreaterThan(Date.now());
     expect(session.headers["cache-control"]).toBe("no-store");
+
+    // Real reports are big: the bureau's answer is up to 0.5 MB and its PDF as much, where MySQL sorts in 256 KB unless told
+    // otherwise (database/clients.ts). Everyone who opens the newest of two such reports must get it.
+    const pdf = new Uint8Array(Buffer.concat([Buffer.from("%PDF-1.4 "), Buffer.alloc(3_000_000, "x")]));
+    const { id, ...saved } = await production.creditReport.findFirstOrThrow({ where: { userId } });
+    const big = { rawResponse: { credit_report_link: "https://bureau.example/report.pdf", padding: "x".repeat(2_000_000) }, pdf, pdfSavedAt: new Date() };
+    await production.creditReport.update({ where: { id }, data: big });
+    await production.creditReport.create({ data: { ...saved, ...big, reportJson: saved.reportJson!, dpdDays: saved.dpdDays!, insightEn: undefined, insightHi: undefined, idempotencyKey: randomUUID(), retrievedAt: new Date(saved.retrievedAt.getTime() - 86_400_000) } });
+    expect((await agent.get("/api/v1/dashboard").expect(200)).body).toMatchObject({ bureau: "CRIF", score: 731 });
+    expect((await agent.get("/api/v1/credit/overview").expect(200)).body).toBeTruthy();
+    expect((await agent.get("/api/v1/credit/report-pdf").expect(200)).body).toHaveLength(pdf.length);
+    expect((await customerDetails(userId))!.report).toMatchObject({ bureau: "CRIF", score: 731, pdf: true });
+    expect((await customerReportPdf(userId))!.content).toHaveLength(pdf.length);
 
     await agent.post("/api/v1/auth/logout").expect(204);
     await agent.get("/api/v1/workflow").expect(401);

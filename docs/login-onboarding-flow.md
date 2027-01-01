@@ -202,9 +202,9 @@ The "No credit history yet" card, and a failed refresh that has a way out (`NO_C
 | Session | 8 h |
 | Per-IP | 20 auth requests and 30 sensitive requests per 10 min |
 
-## Audit trail (audit database)
+## Audit trail
 
-Nothing about onboarding is kept in the browser: it holds only the httpOnly session cookie, the theme setting, and a `relive:signed-in` flag in localStorage. The flag is not a credential. It only lets the landing page hide itself while it checks the session, so Back from the dashboard doesn't flash the landing page. Progress lives on the server, and every step is recorded in the **audit database** (`relive_audit`). Only the last 4 digits of mobile and PAN numbers are stored there. These writes are best-effort: if the audit database is down, login and the report still work and the miss is logged.
+Nothing about onboarding is kept in the browser: it holds only the httpOnly session cookie, the theme setting, and a `relive:signed-in` flag in localStorage. The flag is not a credential. It only lets the landing page hide itself while it checks the session, so Back from the dashboard doesn't flash the landing page. Progress lives on the server, and every step is recorded in `audit_logs` and `onboarding_journeys`. Only the last 4 digits of mobile and PAN numbers are stored there. These writes are best-effort: if one fails, login and the report still work and the miss is logged.
 
 **`audit_logs`**: one row per event, in order:
 

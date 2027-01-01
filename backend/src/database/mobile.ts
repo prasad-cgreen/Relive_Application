@@ -13,7 +13,6 @@ if (!byId && !/^\d{4}$/.test(query)) {
 } else {
   const users = await production.user.findMany({
     where: byId ? { id: query } : { mobileLast4: query },
-    include: { profile: true },
     orderBy: { createdAt: "desc" },
   });
   if (users.length === 0) console.log(`No user found for ${query}.`);
@@ -27,7 +26,7 @@ if (!byId && !/^\d{4}$/.test(query)) {
     await audit.auditLog.create({ data: { eventType: "MOBILE_REVEALED", userRef: user.id, status: "SUCCESS", metadata: { via: "mobile script" } } });
     console.log({
       id: user.id,
-      name: [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(" ") || "(no profile yet)",
+      name: [user.firstName, user.lastName].filter(Boolean).join(" ") || "(no profile yet)",
       mobile,
       signedUp: user.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }),
     });

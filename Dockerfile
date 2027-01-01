@@ -28,10 +28,8 @@ RUN npm ci -w backend -w shared --no-audit --no-fund
 COPY shared shared
 COPY backend backend
 RUN npm run build -w shared
-# prisma generate only reads the schema; the URL just has to parse.
-RUN cd backend \
- && DATABASE_URL_UNPOOLED=postgresql://build:build@localhost:5432/build npm run db:generate \
- && npm run build
+# prisma generate only reads the schema: no database needed.
+RUN cd backend && npm run db:generate && npm run build
 
 # Production dependencies only (no Prisma CLI, TypeScript or test tools).
 FROM ${NODE_IMAGE} AS backend-deps
@@ -42,7 +40,7 @@ COPY shared/package.json shared/
 COPY frontend/package.json frontend/
 RUN npm ci -w backend -w shared --omit=dev --no-audit --no-fund
 
-# Runs pending database migrations (production + audit), then exits.
+# Runs pending database migrations, then exits.
 FROM backend-build AS migrate
 WORKDIR /app/backend
 USER node

@@ -1,5 +1,5 @@
 // Agents and merchants, QR scans, merchant sign-in and first-touch attribution (docs/referral-database-design.md).
-// Like app.e2e.test.ts this writes to the database in DATABASE_URL: run it only against a staging branch.
+// Like app.e2e.test.ts this writes to DATABASE_URL: only ever the throwaway MySQL of `npm test`.
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -54,7 +54,7 @@ async function scan(client: ReturnType<typeof request.agent>, partnerId: string,
 }
 
 async function merchantSignIn(number: string, client = request.agent(app)) {
-  await production.partnerOtpTransaction.updateMany({ where: { partner: { mobileHash: hashMobile(number) } }, data: { resendAfter: new Date(0) } });
+  await production.otpTransaction.updateMany({ where: { partner: { mobileHash: hashMobile(number) } }, data: { resendAfter: new Date(0) } });
   const otp = await client.post("/api/v1/merchant/auth/request-otp").send({ mobile: number }).expect(201);
   await client.post("/api/v1/merchant/auth/verify-otp").send({ transactionId: otp.body.transactionId, otp: "123456" }).expect(200);
   return client;
@@ -81,7 +81,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     await client.post("/api/v1/merchant/auth/verify-otp").send({ transactionId: first.body.transactionId, otp: "000000" }).expect(400);
     // A resend doesn't reset the count, and supersedes the earlier OTP.
     const partner = await production.agent.findUniqueOrThrow({ where: { mobileHash: hashMobile(mLock!) } });
-    await production.partnerOtpTransaction.updateMany({ where: { partnerId: partner.id }, data: { resendAfter: new Date(0) } });
+    await production.otpTransaction.updateMany({ where: { partnerId: partner.id }, data: { resendAfter: new Date(0) } });
     const second = await client.post("/api/v1/merchant/auth/request-otp").send({ mobile: mLock }).expect(201);
     await client.post("/api/v1/merchant/auth/verify-otp").send({ transactionId: first.body.transactionId, otp: "123456" }).expect(410);
     const locked = await client.post("/api/v1/merchant/auth/verify-otp").send({ transactionId: second.body.transactionId, otp: "000000" }).expect(429);
@@ -91,7 +91,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
 
     // After the lock: signs in; the cookie is strict, httpOnly and only for /api/v1/merchant.
     await production.agent.update({ where: { id: partner.id }, data: { otpBlockedUntil: null } });
-    await production.partnerOtpTransaction.updateMany({ where: { partnerId: partner.id }, data: { resendAfter: new Date(0) } });
+    await production.otpTransaction.updateMany({ where: { partnerId: partner.id }, data: { resendAfter: new Date(0) } });
     const third = await client.post("/api/v1/merchant/auth/request-otp").send({ mobile: mLock }).expect(201);
     const ok = await client.post("/api/v1/merchant/auth/verify-otp").send({ transactionId: third.body.transactionId, otp: "123456" }).expect(200);
     expect(ok.body).toEqual({ name: "Lock Merchant", mobileLast4: mLock!.slice(-4), kind: "MERCHANT" });
@@ -103,7 +103,7 @@ describe("Referral ecosystem: agents, merchants, QR scans and first touch", () =
     await client.post("/api/v1/merchant/auth/verify-otp").send({ transactionId: third.body.transactionId, otp: "123456" }).expect(409);
     expect((await client.get("/api/v1/merchant/session").expect(200)).body).toMatchObject({ authenticated: true, name: "Lock Merchant" });
     const token = /relive_merchant=([^;]+)/.exec(cookie)![1]!;
-    expect(await production.partnerSession.findMany({ where: { partnerId: partner.id }, select: { tokenHash: true } })).toEqual([{ tokenHash: hashToken(token) }]);
+    expect(await production.session.findMany({ where: { partnerId: partner.id }, select: { tokenHash: true } })).toEqual([{ tokenHash: hashToken(token) }]);
 
     // Deactivated: the session stops working at once; reactivated, it works again until logout.
     await production.agent.update({ where: { id: partner.id }, data: { active: false } });

@@ -184,7 +184,7 @@ export const manualProfileSchema = z.object({
   // Bureaus match on the full name as on PAN; single-name PANs have no last name.
   firstName: z.string().trim().min(1, "Enter your first name").max(80).regex(ENGLISH_NAME, englishLetters),
   lastName: z.string().trim().max(120).regex(ENGLISH_NAME, englishLetters).or(z.literal("")).default(""),
-  email: z.string().trim().email().or(z.literal("")).default(""),
+  email: z.string().trim().max(190).email().or(z.literal("")).default(""),
   // Optional: blank -> null. When given, it's used to check the bureau report is this user's.
   dateOfBirth: z.string().date().or(z.literal("")).optional().transform((value) => value || null),
 });

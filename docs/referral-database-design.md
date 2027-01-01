@@ -1,5 +1,7 @@
 # Relive referral ecosystem: database design
 
+**Since 2027** the tables are in MySQL and some are merged (profiles in `users`, partner logins in `sessions` and `otp_transactions`): `backend/prisma/schema.prisma` is what counts. The SQL below is the Postgres of that time.
+
 **Status:** final design, awaiting approval (5 December 2026). Decisions D1–D7 are adopted (section 12). Nothing in this document has been applied to any database.
 
 **After approval:**
