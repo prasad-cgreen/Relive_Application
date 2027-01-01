@@ -66,7 +66,7 @@ export async function emailOnboarded(userId: string) {
     const how = referral.source === "QR" ? "QR code" : "typed referral code";
     details.push(["Referred by", `${who}, ${how}${referral.scanPlaceLabel ? ` · ${referral.scanPlaceLabel}` : ""}`]);
   } else {
-    details.push(["Referred by", "Nobody (came directly)"]);
+    details.push(["Came from", "Website login (no referral)"]);
   }
   const concerns = concernsOf(user) ?? [];
   if (concerns.length) details.push(["Came to Relive for", concerns.join("; ")]);
