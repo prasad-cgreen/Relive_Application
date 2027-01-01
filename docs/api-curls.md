@@ -44,11 +44,12 @@ The real values live in `backend/.env`. Mark the key variables as **secret** in 
 - **Mock providers.** When a provider is set to `mock` in `backend/.env`, you can force an outcome with the header `x-relive-mock-scenario`. Values: `success` (default), `business_failure`, `technical_failure`, `timeout`, `invalid_response`, `no_record`. The header is ignored for live (`indiconnect`) providers.
 
 ### Health check
-No login needed. Shows whether both databases are reachable, and which providers are mock or live.
+No login needed. Shows that the API runs, and which providers are mock or live. It doesn't touch the database, so it can be called on a timer.
 It sits outside `/api/v1`:
 ```bash
 curl --location 'http://127.0.0.1:4100/health'
 ```
+To check that both databases are reachable, use `/health/database`. Only by hand: a timer on it keeps Neon awake all day.
 Response: `{ "status": "ok", "services": {…}, "providers": { "otp": "mock", "pan": "indiconnect", "bureau": "indiconnect" } }`
 
 ### 1. Request OTP

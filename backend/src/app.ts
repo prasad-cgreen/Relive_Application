@@ -72,9 +72,13 @@ function userContext(req: Request) {
   return req.userId;
 }
 
-app.get("/health", async (_req, res) => {
+const providersInUse = { otp: env.OTP_PROVIDER, pan: env.PAN_PROVIDER, bureau: env.BUREAU_PROVIDER };
+/** The server asks this every 30 seconds. It must not touch the database: Neon would never sleep, and its free hours run out mid-month. */
+app.get("/health", (_req, res) => { res.json({ status: "ok", services: { api: "ok" }, providers: providersInUse }); });
+/** To check the databases by hand. Don't let anything call it on a timer. */
+app.get("/health/database", perIp(10 * 60_000, 20), async (_req, res) => {
   await Promise.all([production.$queryRaw`SELECT 1`, import("./database/clients.js").then(({ audit }) => audit.$queryRaw`SELECT 1`)]);
-  res.json({ status: "ok", services: { api: "ok", productionDatabase: "ok", auditDatabase: "ok" }, providers: { otp: env.OTP_PROVIDER, pan: env.PAN_PROVIDER, bureau: env.BUREAU_PROVIDER } });
+  res.json({ status: "ok", services: { api: "ok", productionDatabase: "ok", auditDatabase: "ok" }, providers: providersInUse });
 });
 
 // Landing page "Resolution in action": CGreen's latest payments and resolved POS, live from its collections database.
