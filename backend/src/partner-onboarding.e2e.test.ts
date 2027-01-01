@@ -2,12 +2,14 @@
 // (docs/partner-onboarding.md). Writes to DATABASE_URL: only ever the throwaway MySQL of `npm test`.
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { unzipSync } from "fflate";
+import readXlsxFile from "read-excel-file/node";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OnboardingReview, OnboardingRow, OnboardingView } from "@relive/shared";
 import { app } from "./app.js";
 import { audit, production } from "./database/clients.js";
-import { hashMobile, sealBytes } from "./lib/crypto.js";
+import { decrypt, hashMobile, sealBytes } from "./lib/crypto.js";
 import { STAFF_LOGIN } from "./testing/cgreen-staff.js";
 
 // CGreen's staff table, where Super Admins come from, is a stand-in here.
@@ -539,6 +541,59 @@ describe("The Super Admin's decision", { timeout: 20_000 }, () => {
     expect(wrong.PAN).toBe("Already used by FIRST SHOP");
     expect((await rows(staff, ADMIN)).find((one) => one.id === id)).toMatchObject({ status: "WAITING", toLookAt: 5 });
     expect((await rows(distributor)).find((one) => one.id === id)).toMatchObject({ toLookAt: 0 });
+  });
+
+  it("the Super Admin downloads everyone's details and photos as one Excel file, and nobody else can", async () => {
+    const report = async () => {
+      const { body } = await staff.get(`${ADMIN}/report`).buffer(true).parse((res, done) => { const parts: Buffer[] = []; res.on("data", (part: Buffer) => parts.push(part)).on("end", () => done(null, Buffer.concat(parts))); })
+        .expect(200).expect("Content-Disposition", /relive-onboarding\.xlsx/).expect("Cache-Control", "no-store");
+      const [details, photos] = await readXlsxFile(body as Buffer);
+      // By heading, as a partner is called in the file.
+      const of = (tab: typeof details, mobile: string) => { const line = tab!.data.find((cells) => cells.includes(`${mobile.slice(0, 5)} ${mobile.slice(5)}`)); return line && Object.fromEntries(tab!.data[0]!.map((title, index) => [title, line[index]])); };
+      return { file: unzipSync(body as Buffer), details: (mobile: string) => of(details, mobile), photos: (mobile: string) => of(photos, mobile) };
+    };
+    // A real picture's first bytes, as the size is read from them: 1200 wide, 1600 high.
+    const real = () => Buffer.concat([Buffer.from("ffd8ffe000104a46494600010100000100010000ffc0000b0804b0064003", "hex"), randomBytes(4000)]);
+    const own = pan();
+    const { mobile, id, client } = await waiting({ pan: own, account: "00123456789012", accountAgain: "00123456789012" });
+    const form = `${ADMIN}/${id}/form`;
+    const taken = real();
+    await staff.put(`${form}/photos/panFront`).set("Content-Type", "image/jpeg").send(taken).expect(200);
+    await staff.put(`${form}/photos/other1`).set("Content-Type", "image/jpeg").send(real()).expect(200);
+    const { version } = await review(id);
+    await staff.post(`${ADMIN}/${id}/approve`).send({ version }).expect(200);
+    const unfinished = await newCsp();
+    await staff.put(`${ADMIN}/${unfinished.id}/form`).send({ name: "Asha Patil" }).expect(200);
+    await staff.put(`${ADMIN}/${unfinished.id}/form/photos/shop`).set("Content-Type", "image/jpeg").send(real()).expect(200);
+    const empty = await newCsp();
+
+    const made = await report();
+    expect(made.details(mobile)).toMatchObject({
+      Partner: "SHREE GANESH MOBILE", Type: "CSP", Onboarding: "Approved", "Works under": "Patil Traders", "Full name": "RAMESH SURESH SHARMA", WhatsApp: "98765 43210", Email: "RAMESH@EXAMPLE.COM",
+      "PIN code": "400601", "City or village": "THANE", "Shop or work address": "SHOP 12, SAI PLAZA, GOKHALE ROAD", "Location (coordinates)": "19.195, 72.979",
+      "Aadhaar, last 4 digits": "7058", PAN: own, Bank: "HDFC BANK", IFSC: "HDFC0000146", "Account number": "00123456789012", Photos: "All 7 added", "Approved on": expect.any(Date), "Filled in by": "Themselves",
+    });
+    expect(made.details(unfinished.mobile)).toMatchObject({ Partner: "ASHA PATIL", Onboarding: "Not finished", Photos: "1 added, 5 missing", "Approved on": null });
+    expect(made.details(empty.mobile)).toMatchObject({ Partner: "No name yet", Photos: "0 added, 6 missing" });
+    const sheetAdded = await production.agent.findUniqueOrThrow({ where: { id: ids.d }, select: { mobileEncrypted: true } });
+    expect(made.details(decrypt(sheetAdded.mobileEncrypted))).toMatchObject({ Partner: "Patil Traders", Type: "Distributor", Onboarding: "Added without the form", "Works under": "Mehta Enterprises", PAN: null, Photos: "None", "Added on": expect.any(Date) });
+
+    // The photo is in the file as it was sent. What isn't a real picture, or is missing, is said in its cell.
+    const pictures = Object.entries(made.file).filter(([path]) => path.startsWith("xl/media/")).map(([, one]) => Buffer.from(one));
+    expect(pictures.some((one) => one.equals(taken))).toBe(true);
+    expect(made.photos(mobile)).toMatchObject({ "PAN front": null, "Other document 1": null, "Other document 2": null });
+    expect(made.photos(unfinished.mobile)).toMatchObject({ "Shop selfie": null, "PAN front": "Not added", "Other document 1": null });
+    expect(made.photos(empty.mobile)).toBeUndefined();
+    // One that was saved with another key doesn't stop the rest.
+    await production.partnerOnboardingPhoto.updateMany({ where: { onboardingId: id, kind: "panFront" }, data: { content: randomBytes(300) } });
+    const later = await report();
+    expect(later.photos(mobile)).toMatchObject({ "PAN front": "This photo can't be opened" });
+    expect(Object.keys(later.file).filter((path) => path.startsWith("xl/media/"))).toHaveLength(pictures.length - 1);
+
+    for (const other of [distributor, boss]) await other.get(`${NETWORK}/report`).expect(403);
+    for (const other of [distributor, boss, client, visitor()]) await other.get(`${ADMIN}/report`).expect(401);
+    await visitor().get(`${NETWORK}/report`).expect(401);
+    expect(await audit.auditLog.findFirstOrThrow({ where: { eventType: "ONBOARDING_REPORT_DOWNLOADED" }, orderBy: { createdAt: "desc" } })).toMatchObject({ metadata: { by: "ADMIN", partners: expect.any(Number), photos: expect.any(Number) } });
   });
 
   it("the database itself refuses an approval without the OTP or without a partner", async () => {

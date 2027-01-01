@@ -2,6 +2,8 @@
 // whoever fills it in for them; what each may see and do comes from who is asking (req.form), never from the request.
 import { addOnboardingSchema, approveOnboardingSchema, IFSC_CODE, onboardingDetailsSchema, PHOTO_KINDS, PHOTO_MAX_BYTES, PIN_CODE, placementSchema, sendBackSchema, STATES, verifyOtpSchema } from "@relive/shared";
 import express, { type NextFunction, type Request, type Response } from "express";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { env, onboardingOn } from "../config/env.js";
 import { production } from "../database/clients.js";
@@ -13,6 +15,7 @@ import {
   addOnboarding, approveOnboarding, confirmOtp, correctMobile, endOnboardingSession, findOnboarding, isSubmitted, listOnboardings, ONBOARDING_SESSION_MS, onboardingOfSession, onboardingsOf, photoOf,
   placeOnboarding, removeOnboarding, removePhoto, reviewOf, saveDetails, savePhoto, sendBack, sendOnboardingOtp, startOnboardingSession, submitOnboarding, viewOf, type Actor,
 } from "../services/onboarding.js";
+import { onboardingReport } from "../services/onboarding-report.js";
 import { emailPartner } from "../services/partner-email.js";
 
 type Row = Awaited<ReturnType<typeof findOnboarding>>;
@@ -132,6 +135,16 @@ ownForm.use("/form", async (req, _res, next) => {
 export const onboardings = express.Router();
 const addLimiter = perIp(10 * 60_000, 60); // adding tells a distributor whether a number is already registered
 onboardings.get("/", async (req, res) => { res.json({ on: onboardingOn, onboardings: onboardingOn ? await listOnboardings(req.manager!) : [] }); });
+
+const staffOnly = (req: Request, _res: Response, next: NextFunction) => next(req.manager ? new HttpError(403, "SUPER_ADMIN_ONLY", `Only Relive can do this. Email ${SUPPORT_EMAIL} for help`) : undefined);
+/** Everything all of them filled in, and their photos, as one Excel file. Also while onboarding is switched off: what is saved stays theirs to look at. */
+onboardings.get("/report", staffOnly, perIp(10 * 60_000, 10), async (req, res) => {
+  const { file, partners, photos } = await onboardingReport();
+  await writeAudit({ eventType: "ONBOARDING_REPORT_DOWNLOADED", status: "SUCCESS", requestId: req.requestId, metadata: { partners, photos, by: "ADMIN" } });
+  res.attachment("relive-onboarding.xlsx");
+  await pipeline(Readable.from(file), res).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ERR_STREAM_PREMATURE_CLOSE") throw error; }); // that one: they closed the page
+});
+
 onboardings.use(mustBeOn);
 const actorOf = async (req: Request): Promise<Actor> => (req.manager
   ? { as: "HELPER", name: (await production.agent.findUniqueOrThrow({ where: { id: req.manager.id }, select: { name: true } })).name }
@@ -156,7 +169,6 @@ onboardings.delete("/:id", async (req, res) => {
   res.status(204).end();
 });
 
-const staffOnly = (req: Request, _res: Response, next: NextFunction) => next(req.manager ? new HttpError(403, "SUPER_ADMIN_ONLY", `Only Relive can do this. Email ${SUPPORT_EMAIL} for help`) : undefined);
 onboardings.get("/:id", staffOnly, async (req, res) => {
   const { row } = req.form!;
   const review = await reviewOf(row);

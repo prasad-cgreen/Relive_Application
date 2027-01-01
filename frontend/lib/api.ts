@@ -27,9 +27,9 @@ export const api = axios.create({
 });
 
 /** Fetches a file and saves it on the person's computer as `fileName`. A failure throws like any other request's. */
-export async function downloadFile(path: string, fileName: string) {
+export async function downloadFile(path: string, fileName: string, timeout?: number) {
   try {
-    const { data } = await api.get<Blob>(path, { responseType: "blob" });
+    const { data } = await api.get<Blob>(path, { responseType: "blob", ...(timeout && { timeout }) });
     const url = URL.createObjectURL(data);
     const link = document.createElement("a");
     link.href = url;

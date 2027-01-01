@@ -1335,6 +1335,7 @@ app.use(async (error: unknown, req: Request, res: Response, _next: NextFunction)
     } catch { /* same as below: never mask the original response */ }
   }
   try { await writeAudit({ eventType: "API_ERROR", userRef: req.userId, status: code, requestId: req.requestId, metadata: { method: req.method, path: req.path } }); } catch { /* preserve the original response if audit storage is unavailable */ }
+  if (res.headersSent) return void res.destroy(); // halfway through a download: it fails there, instead of looking complete
   res.status(status).json({ error: { code, message, retryable, ...(details !== undefined && { details }) } });
 });
 

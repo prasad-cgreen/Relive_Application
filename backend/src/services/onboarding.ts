@@ -40,7 +40,7 @@ export async function findOnboarding(where: Prisma.PartnerOnboardingWhereInput):
 // ─── What they filled in ─────────────────────────────────────────────────────
 
 /** In capitals, also what was saved before the form did that by itself. */
-const read = (row: { id: string; details: Uint8Array | null }): OnboardingDetails => ({
+export const read = (row: { id: string; details: Uint8Array | null }): OnboardingDetails => ({
   ...BLANK_DETAILS,
   ...(row.details && JSON.parse(openBytes(row.details, `${row.id}:details`).toString("utf8"), (_, value: unknown) => (typeof value === "string" ? value.toUpperCase() : value)) as Partial<OnboardingDetails>),
 });
@@ -241,6 +241,16 @@ export async function photoOf(id: string, kind: PhotoKind) {
   const photo = await production.partnerOnboardingPhoto.findUnique({ where: { onboardingId_kind: { onboardingId: id, kind } }, select: { content: true } });
   if (!photo) throw new HttpError(404, "PHOTO_NOT_FOUND", "This photo isn't there any more");
   return openBytes(photo.content, `${id}:${kind}`);
+}
+
+/** All photos of one partner, for the report. Null: this one can't be unlocked. */
+export async function photosIn(id: string) {
+  const photos = await production.partnerOnboardingPhoto.findMany({ where: { onboardingId: id }, select: { kind: true, content: true } });
+  return photos.map(({ kind, content }) => {
+    let jpeg: Buffer | null = null;
+    try { jpeg = openBytes(content, `${id}:${kind}`); } catch { /* saved with another key, or damaged */ }
+    return { kind: kind as PhotoKind, jpeg };
+  });
 }
 
 /**

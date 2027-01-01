@@ -60,6 +60,7 @@ The PAN isn't checked with the tax department: that lookup is off for customers 
 - With onboarding on, super distributors and distributors can't add partners directly or by sheet any more. The Super Admin can still upload the sheet, and those partners work at once, without a form.
 - Without an OTP a form only opens while nothing personal is in it, or on the phone where it was opened before (for 7 days). In every other case the OTP comes first.
 - After the approval the Super Admin opens the form and the documents from the partner's page ("Form and documents").
+- **All of them at once:** Partners > Download report > **Excel: onboarding with photos**, for the Super Admin only. See "The Excel file".
 
 ## What is kept, and how
 
@@ -67,9 +68,22 @@ The PAN isn't checked with the tax department: that lookup is off for customers 
 - **Details and photos are encrypted** in the database, next to the credit report PDFs, with the `DATA_ENCRYPTION_KEY` the server already has for mobile numbers, each one sealed to its own row. Photos are made smaller in the browser (at most 1600 pixels, about 300 KB, never more than 900 KB) and are only accepted as JPEG, up to 3 MB. A small photo of a document (under 800 pixels) is taken with a note to check that it can be read; only tiny ones (under 160 pixels) are refused.
 - PAN and account number are also kept as a hash, to find the same one with someone else.
 - The consent is recorded with its time and version (`partner-onboarding-v1`).
-- The audit log records what was done and by whom (`ONBOARDING_ADDED`, `_OPENED`, `_SUBMITTED`, `_OTP_SENT`, `_CONFIRMED`, `_MOBILE_CORRECTED`, `_VIEWED`, `_EDITED`, `_PHOTO_VIEWED`, `_PLACED`, `_SENT_BACK`, `_APPROVED`, `_REMOVED`), never what is in the form.
+- The audit log records what was done and by whom (`ONBOARDING_ADDED`, `_OPENED`, `_SUBMITTED`, `_OTP_SENT`, `_CONFIRMED`, `_MOBILE_CORRECTED`, `_VIEWED`, `_EDITED`, `_PHOTO_VIEWED`, `_REPORT_DOWNLOADED`, `_PLACED`, `_SENT_BACK`, `_APPROVED`, `_REMOVED`), never what is in the form.
 - Removing someone deletes their details and photos for good.
 - **Nothing is deleted by itself.** How long to keep the documents of people who never finish still has to be decided.
+
+## The Excel file
+
+Added 1 January 2027. Two tabs:
+
+| Tab | What is in it |
+|---|---|
+| Onboarding | One row per partner: how far they are, who they work under, and everything they filled in, with the full PAN and account number. Partners added without the form (by the Super Admin or the sheet) are in it as "Added without the form" |
+| Photos | One row per partner with their photos in the cells. Zoom in to read them. "Not added" where a needed one is missing |
+
+- **The file isn't locked:** whoever has it sees every Aadhaar card, PAN and bank account. Every download is recorded in the audit log.
+- It is about 2 MB for each partner. The server reads and sends one partner's photos at a time, so a big file doesn't fill its memory. With several hundred partners Excel itself gets slow: then it has to be split, for example by month.
+- Code: `backend/src/services/onboarding-report.ts`.
 
 ## The PIN code and bank lists
 

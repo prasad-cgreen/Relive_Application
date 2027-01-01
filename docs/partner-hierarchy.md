@@ -112,6 +112,7 @@ Added 28 December 2026. Every level has **Download report** at the top of their 
 | Choice | What is in it |
 |---|---|
 | Excel: full report | Tabs: Summary, Partners, Customers, Last 30 days. A CSP has QR codes instead of Partners |
+| Excel: onboarding with photos | Only for the Super Admin, on the Partners page: what partners filled in when they joined, and their photos ([partner-onboarding.md](partner-onboarding.md), "The Excel file") |
 | CSV: partners | The Partners tab. Not for a CSP |
 | CSV: customers | The Customers tab: all of them, not only the newest 10 as on the page |
 

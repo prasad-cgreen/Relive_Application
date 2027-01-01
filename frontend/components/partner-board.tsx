@@ -287,7 +287,7 @@ export function PartnerBoard({ viewer, base, agents, load, fail, title, intro, s
             back={switcher} title={title} below={<p className="mt-1.5 max-w-2xl text-sm text-white/65">{intro}</p>}
             actions={(
               <>
-                <DownloadReport path={`${base}/report`} everyone={viewer === "ADMIN"} fail={fail} />
+                <DownloadReport path={`${base}/report`} everyone={viewer === "ADMIN"} onboarding={viewer === "ADMIN" ? `${base}/onboardings/report` : undefined} fail={fail} />
                 {uploads && <button type="button" onClick={() => add("csv")} className={onDark.secondary}><Upload className="size-4" aria-hidden="true" /> Upload sheet</button>}
                 <button type="button" disabled={newPartners.on === null} onClick={() => add("one")} className={onDark.primary}><Plus className="size-4" aria-hidden="true" /> Add {kinds.length > 1 ? "partner" : kindNoun(kinds[0]!)}</button>
               </>
