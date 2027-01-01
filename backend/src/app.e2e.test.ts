@@ -40,6 +40,16 @@ afterAll(async () => {
 });
 
 describe("Relive end-to-end member workflow", () => {
+  it("answers the server's health check without waking the database", async () => {
+    const asked = [vi.spyOn(production, "$queryRaw"), vi.spyOn(audit, "$queryRaw")];
+    const health = await request(app).get("/health");
+    expect(health.status).toBe(200);
+    expect(health.body).toMatchObject({ status: "ok", services: { api: "ok" }, providers: { otp: "mock" } });
+    for (const query of asked) expect(query).not.toHaveBeenCalled();
+    expect((await request(app).get("/health/database")).body.services).toEqual({ api: "ok", productionDatabase: "ok", auditDatabase: "ok" });
+    for (const query of asked) { expect(query).toHaveBeenCalledOnce(); query.mockRestore(); }
+  });
+
   it("rejects invalid mobile numbers and missing consent", async () => {
     await request(app).post("/api/v1/auth/request-otp").send({ mobile: "123", consent: true }).expect(400);
     await request(app).post("/api/v1/auth/request-otp").send({ mobile: "9123456780", consent: false }).expect(400);
