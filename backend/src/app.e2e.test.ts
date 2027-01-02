@@ -628,7 +628,7 @@ describe("Relive end-to-end member workflow", () => {
     await production.creditReport.update({ where: { id }, data: big });
     await production.creditReport.create({ data: { ...saved, ...big, reportJson: saved.reportJson!, dpdDays: saved.dpdDays!, insightEn: undefined, insightHi: undefined, idempotencyKey: randomUUID(), retrievedAt: new Date(saved.retrievedAt.getTime() - 86_400_000) } });
     expect((await agent.get("/api/v1/dashboard").expect(200)).body).toMatchObject({ bureau: "CRIF", score: 731 });
-    expect((await agent.get("/api/v1/credit/overview").expect(200)).body).toBeTruthy();
+    expect((await agent.get("/api/v1/credit/overview").expect(200)).body.report.enquiries).toMatchObject([{ lender: "Demo Finance" }, { lender: "Demo Bank" }]);
     expect((await agent.get("/api/v1/credit/report-pdf").expect(200)).body).toHaveLength(pdf.length);
     expect((await customerDetails(userId))!.report).toMatchObject({ bureau: "CRIF", score: 731, pdf: true });
     expect((await customerReportPdf(userId))!.content).toHaveLength(pdf.length);

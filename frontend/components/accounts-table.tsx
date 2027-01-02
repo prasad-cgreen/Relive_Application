@@ -21,11 +21,22 @@ export interface AccountItem {
   history?: HistoryMonth[];
 }
 
+/** A lender that looked at the customer's credit report. purpose: the kind of loan or card they asked it for. */
+export interface Enquiry {
+  lender: string;
+  date: string | null; // YYYY-MM-DD
+  purpose: string | null;
+  amount: number | null;
+}
+
+export type AccountsFilter = "all" | "negative" | "enquiries";
+
 interface AccountsTableProps {
   accounts: AccountItem[];
-  enquiries: number | null;
+  enquiries: number | null; // in the last 6 months
+  enquiryList: Enquiry[]; // all of them, newest first
   bureauLabel: string;
-  defaultFilter?: "all" | "negative";
+  defaultFilter?: AccountsFilter;
   /** Open this account's details and scroll to them (from "View account" on the overview). */
   focus?: AccountItem | null;
   /** Shows "Get help with this account" under each account's details. */
@@ -74,13 +85,13 @@ function CardUsage({ account }: { account: AccountItem }) {
   );
 }
 
-export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defaultFilter = "all", focus = null, onGetHelp }: AccountsTableProps) {
+export function AccountsTable({ accounts: reported, enquiries, enquiryList, bureauLabel, defaultFilter = "all", focus = null, onGetHelp }: AccountsTableProps) {
   const { t } = useTranslation("report");
   const lenderName = useLenderName();
   const typeName = useAccountType();
   const statusText = (status: string) => (Object.prototype.hasOwnProperty.call(STATUS_LABEL, status) ? t(STATUS_LABEL[status]) : status);
   const accounts = [...reported].sort(byPriority);
-  const [activeTab, setActiveTab] = useState<"negative" | "all" | "enquiries">(defaultFilter);
+  const [activeTab, setActiveTab] = useState<AccountsFilter>(defaultFilter);
   const [expanded, setExpanded] = useState<AccountItem | null>(focus ?? accounts[0] ?? null);
 
   // Phones show details inside the card, larger screens below the table: scroll to whichever is visible.
@@ -168,7 +179,7 @@ export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defa
       <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
         {tab("all", t("accounts.tabAll"), accounts.length, "bg-emerald-500")}
         {tab("negative", t("accounts.tabNegative"), negativeAccounts.length, "bg-rose-500")}
-        {tab("enquiries", t("accounts.tabEnquiries"), enquiries ?? "—", "bg-amber-500")}
+        {tab("enquiries", t("accounts.tabEnquiries"), enquiryList.length || (enquiries ?? "—"), "bg-amber-500")}
       </div>
 
       {activeTab === "enquiries" && (
@@ -177,8 +188,27 @@ export function AccountsTable({ accounts: reported, enquiries, bureauLabel, defa
           <h4 className="mt-2 text-sm font-bold text-[#0c1a13] dark:text-white">
             {enquiries == null ? t("accounts.enquiriesNotReported") : t("accounts.enquiries", { count: enquiries })}
           </h4>
-          <p className="mt-1 text-xs text-[#5d7367] dark:text-[#8ba295]">{t("accounts.asReportedBy", { bureau: bureauLabel })}</p>
+          <p className="mt-1 text-xs text-[#5d7367] dark:text-[#8ba295]">
+            {t("accounts.asReportedBy", { bureau: bureauLabel })}{enquiryList.length > 0 && ` ${t("accounts.enquiriesListed", { count: enquiryList.length })}`}
+          </p>
         </div>
+      )}
+
+      {activeTab === "enquiries" && enquiryList.length > 0 && (
+        <ul className="divide-y divide-[#eef3f0] rounded-xl border border-[#e3ebdc] dark:divide-[#16291e] dark:border-[#162a1f]">
+          {enquiryList.map((enquiry, index) => (
+            <li key={index} className="flex items-center gap-3 px-4 py-3">
+              <LenderAvatar name={enquiry.lender} />
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm font-medium text-[#0c1a13] dark:text-white">{lenderName(enquiry.lender)}</p>
+                <p className="mt-0.5 text-xs text-[#63786d] dark:text-[#8ba295]">
+                  {enquiry.purpose ? typeName(enquiry.purpose) : t("accounts.enquiryTypeNotGiven")}{enquiry.amount != null && ` • ${rupees(enquiry.amount)}`}
+                </p>
+              </div>
+              <span className="shrink-0 text-xs tabular-nums text-[#4e6357] dark:text-[#9bb2a5]">{formatDate(t, enquiry.date ?? undefined)}</span>
+            </li>
+          ))}
+        </ul>
       )}
 
       {activeTab !== "enquiries" && rows.length === 0 && (

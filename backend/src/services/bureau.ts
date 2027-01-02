@@ -35,6 +35,12 @@ export type LoanDpd = { loan: string; open: boolean; dpd_now: number | null; dpd
 /** One month across all accounts: "late" if any account reported days past due that month. */
 export type HistoryMonth = { month: string; status: "ontime" | "late"; daysPastDue: number };
 
+/**
+ * A lender that looked at the customer's credit report, usually because they asked it for a loan or card. purpose: the
+ * kind of loan, as in an account's type. date, purpose and amount are null when the bureau didn't give them.
+ */
+export type Enquiry = { lender: string; date: string | null; purpose: string | null; amount: number | null };
+
 export type NormalizedReport = {
   score: number;
   summary: {
@@ -51,6 +57,9 @@ export type NormalizedReport = {
   accounts: NormalizedAccount[];
   paymentHistory: HistoryMonth[]; // newest first
   insights: string[];
+  // Newest first, also those older than 6 months; null: the bureau's answer has no such list. Missing in reports saved
+  // before 2 January 2027, so read it with enquiriesOf.
+  enquiries?: Enquiry[] | null;
 };
 /**
  * A parsed report plus the customer's loan category and each loan's days past due, which are saved in their own columns
@@ -175,6 +184,35 @@ function finish(
   };
 }
 
+// Experian sends what the customer asked for as a number, and we have no list of them. These four were worked out from the
+// accounts the same lenders then opened (2 January 2027); any other is left out rather than guessed.
+const EXPERIAN_ENQUIRY_REASONS: Record<string, string> = { "6": "Consumer Loan", "7": "Credit Card", "13": "Personal Loan", "18": "Consumer Loan" };
+const ownCase = (text: string) => (/[a-z]/.test(text) ? text : text.charAt(0) + text.slice(1).toLowerCase()); // CRIF: "OTHER" and "Other"
+
+function enquiryList(entries: unknown, read: (entry: any) => { lender: unknown; date: unknown; purpose: string | undefined; asked: unknown }): Enquiry[] {
+  return asList<any>(entries).filter((entry) => entry && typeof entry === "object").map((entry) => {
+    const { lender, date, purpose, asked } = read(entry);
+    return {
+      lender: String(lender ?? "").trim() || "Unknown lender", date: isoDate(date) ?? null, purpose: purpose || null,
+      amount: amount(asked) >= 100 ? amount(asked) : null, // some lenders send 0 or 1 instead of an amount
+    };
+  }).sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+}
+const experianEnquiries = (inprofile: any) => (inprofile?.CAPS ? enquiryList(inprofile.CAPS.CAPS_Application_Details, (entry) => ({
+  lender: entry.Subscriber_Name, date: entry.Date_of_Request, purpose: EXPERIAN_ENQUIRY_REASONS[String(entry.Enquiry_Reason ?? "").trim()], asked: entry.Amount_Financed,
+})) : null);
+const crifEnquiries = (creditReport: any) => (creditReport?.["INQUIRY-HISTORY"] ? enquiryList(creditReport["INQUIRY-HISTORY"].HISTORY, (entry) => ({
+  lender: entry["MEMBER-NAME"], date: entry["INQUIRY-DATE"], purpose: ownCase(String(entry.PURPOSE ?? "").trim()), asked: entry.AMOUNT,
+})) : null);
+
+/** The enquiries of a saved report: as saved with it, or for an older one from the bureau's answer stored beside it. */
+export function enquiriesOf({ bureau, reportJson, rawResponse }: { bureau: string; reportJson: unknown; rawResponse: unknown }): Enquiry[] | null {
+  const saved = (reportJson as NormalizedReport | null)?.enquiries;
+  if (saved !== undefined) return saved;
+  const raw = rawResponse as any;
+  return bureau === "EXPERIAN" ? experianEnquiries(raw?.inprofileResponse) : bureau === "CRIF" ? crifEnquiries(raw?.bureauData?.credit_report) : null;
+}
+
 export function normalizeExperian(inprofile: any, now = new Date()): ParsedReport | null {
   const score = validScore(inprofile?.SCORE?.BureauScore);
   if (score === null) return null;
@@ -216,7 +254,7 @@ export function normalizeExperian(inprofile: any, now = new Date()): ParsedRepor
       history: toHistory(own),
     };
   });
-  return finish(score, accounts, history, count(inprofile?.TotalCAPS_Summary?.TotalCAPSLast180Days), loans, dpdDays, now);
+  return { ...finish(score, accounts, history, count(inprofile?.TotalCAPS_Summary?.TotalCAPSLast180Days), loans, dpdDays, now), enquiries: experianEnquiries(inprofile) };
 }
 
 export function normalizeCrif(creditReport: any, now = new Date()): ParsedReport | null {
@@ -267,7 +305,7 @@ export function normalizeCrif(creditReport: any, now = new Date()): ParsedReport
     };
   });
   const enquiries = count(creditReport?.["ACCOUNTS-SUMMARY"]?.["DERIVED-ATTRIBUTES"]?.["INQURIES-IN-LAST-SIX-MONTHS"]);
-  return finish(score, accounts, history, enquiries, loans, dpdDays, now);
+  return { ...finish(score, accounts, history, enquiries, loans, dpdDays, now), enquiries: crifEnquiries(creditReport) };
 }
 
 /** A report from the bureau answer stored with it (credit_reports.raw_response). Null: none, or not readable. */
@@ -281,9 +319,14 @@ export function demoReport(score: number, now = new Date()): ParsedReport {
     const date = new Date(now.getFullYear(), now.getMonth() - 1 - index, 1);
     return { Year: String(date.getFullYear()), Month: String(date.getMonth() + 1).padStart(2, "0"), Days_Past_Due: late[index] ?? "0" };
   });
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
   const report = normalizeExperian({
     SCORE: { BureauScore: String(score) },
     TotalCAPS_Summary: { TotalCAPSLast180Days: "1" },
+    CAPS: { CAPS_Application_Details: [
+      { Subscriber_Name: "Demo Bank", Date_of_Request: daysAgo(400), Enquiry_Reason: "7", Amount_Financed: "0" },
+      { Subscriber_Name: "Demo Finance", Date_of_Request: daysAgo(40), Enquiry_Reason: "13", Amount_Financed: "200000" },
+    ] },
     CAIS_Account: { CAIS_Account_DETAILS: [
       { Account_Type: "02", Subscriber_Name: "Demo Bank", Account_Number: "HL000004821", Current_Balance: "162000", Highest_Credit_or_Original_Loan_Amount: "2500000",
         Amount_Past_Due: "0", Open_Date: "20210412", Date_Closed: "", CAIS_Account_History: months(24) },

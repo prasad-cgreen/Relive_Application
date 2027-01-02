@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeCrif, normalizeExperian, parseStored } from "./bureau.js";
+import { enquiriesOf, normalizeCrif, normalizeExperian, parseStored } from "./bureau.js";
 
 // Synthetic fixtures shaped like the IndiConnect samples (no real personal data).
 const NOW = new Date("2026-11-15T00:00:00Z");
@@ -62,6 +62,36 @@ describe("bureau normalization", () => {
     });
     expect(report.paymentHistory.map((month) => `${month.month}:${month.status}`)).toEqual(["2026-10:ontime", "2026-09:ontime", "2024-09:late"]);
     expect(report.accounts[0]).toMatchObject({ balance: 3864, creditLimit: 41000, openDate: "2026-09-08" });
+  });
+
+  it("lists who looked at the report, newest first, and leaves out what the bureau didn't say", () => {
+    const asked = (Subscriber_Name: string, Date_of_Request: string, Enquiry_Reason: string, Amount_Financed: string) =>
+      ({ Subscriber_Name, Date_of_Request, Enquiry_Reason, Amount_Financed, CAPS_Applicant_Details: { IncomeTaxPan: "ABCDE1234F" } });
+    const inprofile = { ...experian, CAPS: { CAPS_Application_Details: [asked("Demo Bank", "20250301", "7", "0"), asked("Demo Finance", "20261020", "13", "50000"), asked("Demo Capital", "20260105", "2", "1")] } };
+    const fromExperian = [
+      { lender: "Demo Finance", date: "2026-10-20", purpose: "Personal Loan", amount: 50_000 },
+      { lender: "Demo Capital", date: "2026-01-05", purpose: null, amount: null }, // a code we can't name, and no real amount
+      { lender: "Demo Bank", date: "2025-03-01", purpose: "Credit Card", amount: null },
+    ];
+    expect(normalizeExperian(inprofile, NOW)!.enquiries).toEqual(fromExperian); // and nothing of the applicant's details
+    const creditReport = { ...crif, "INQUIRY-HISTORY": { HISTORY: [
+      { "MEMBER-NAME": "Demo Bank", "INQUIRY-DATE": "08-09-2025", PURPOSE: "OTHER", AMOUNT: "0", REMARK: "" },
+      { "MEMBER-NAME": "", "INQUIRY-DATE": "01-10-2026", PURPOSE: "Credit Card", AMOUNT: "9,99,000", REMARK: "" },
+    ] } };
+    const fromCrif = [{ lender: "Unknown lender", date: "2026-10-01", purpose: "Credit Card", amount: 999_000 }, { lender: "Demo Bank", date: "2025-09-08", purpose: "Other", amount: null }];
+    expect(normalizeCrif(creditReport, NOW)!.enquiries).toEqual(fromCrif);
+
+    // One enquiry comes without a list around it, none as nothing at all. No such part in the answer: not known.
+    expect(normalizeExperian({ ...experian, CAPS: { CAPS_Application_Details: asked("Demo Bank", "20250301", "7", "0") } }, NOW)!.enquiries).toHaveLength(1);
+    expect(normalizeExperian({ ...experian, CAPS: { CAPS_Summary: {} } }, NOW)!.enquiries).toEqual([]);
+    expect(normalizeCrif({ ...crif, "INQUIRY-HISTORY": { HISTORY: [] } }, NOW)!.enquiries).toEqual([]);
+    expect([normalizeExperian(experian, NOW)!.enquiries, normalizeCrif(crif, NOW)!.enquiries]).toEqual([null, null]);
+
+    // A report saved before the list was: read from the bureau's answer beside it.
+    expect(enquiriesOf({ bureau: "EXPERIAN", reportJson: { score: 745 }, rawResponse: { inprofileResponse: inprofile } })).toEqual(fromExperian);
+    expect(enquiriesOf({ bureau: "CRIF", reportJson: { score: 702 }, rawResponse: { bureauData: { credit_report: creditReport } } })).toEqual(fromCrif);
+    expect(enquiriesOf({ bureau: "CRIF", reportJson: { score: 702, enquiries: [] }, rawResponse: { bureauData: { credit_report: creditReport } } })).toEqual([]);
+    expect(enquiriesOf({ bureau: "EXPERIAN", reportJson: { score: 745 }, rawResponse: null })).toBeNull();
   });
 
   it("reports missing data as null, never as a placeholder", () => {

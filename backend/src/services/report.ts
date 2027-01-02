@@ -6,7 +6,7 @@ import { LEVEL_KINDS, LEVEL_NAME, PARTNER_KINDS, refersCustomers } from "@relive
 import { production } from "../database/clients.js";
 import { indianDay, type Cell, type Table } from "../lib/spreadsheet.js";
 import { LOAN_LABEL, type LoanCategory } from "./bureau.js";
-import { allCustomers } from "./customer.js";
+import { allCustomers, allEnquiries, allHelpRequests } from "./customer.js";
 import { allSheetDetails, commissionOf, type Manager } from "./hierarchy.js";
 import { customersOf, everyNoReportReason, listAgents, networkDays, noReportReasons, partnerActivity, partnerPerformance, type NoReportReason } from "./referral.js";
 
@@ -14,8 +14,8 @@ export type Report = { tables: Table[]; partners?: Table; customers: Table };
 type Partner = Awaited<ReturnType<typeof listAgents>>[number];
 /** One line of the Customers tab. partnerId null: they came without a partner. */
 type Customer = {
-  signedUpAt?: Date; registeredAt: Date | null; name: string | null; mobile: string; status: keyof typeof PROGRESS; category: LoanCategory | null;
-  partnerId: string | null; cameFrom: string | null; notOnboarded: string | null;
+  id?: string; signedUpAt?: Date; registeredAt: Date | null; name: string | null; mobile: string; status: keyof typeof PROGRESS; category: LoanCategory | null;
+  partnerId: string | null; cameFrom: string | null; notOnboarded: string | null; enquiriesLast6Months?: number | null;
 };
 type Figures = Awaited<ReturnType<typeof commissionOf>>;
 
@@ -61,6 +61,41 @@ const loanRows = (by: { writeOff: number; npa: number; other: number; unclassifi
   ["   Write-off", by.writeOff], ["   NPA", by.npa], ["   Other", by.other], ...(by.unclassified ? [["   Not classified yet", by.unclassified]] : []),
 ];
 const summary = (who: string, rows: Cell[][]): Table => ({ name: "Summary", columns: [{ title: "Report for", width: 40 }, { title: who, width: 40 }], rows: [["Made on", madeOn()], ...rows] });
+/** Super Admin only: the customers who asked for help on their dashboard, one line per request, newest first. */
+async function helpTable(customers: Customer[], partnerName: (id: string) => string | null): Promise<Table> {
+  const byId = new Map(customers.map((customer) => [customer.id, customer]));
+  return {
+    name: "Asked for help", filter: true,
+    columns: [
+      { title: "Asked on", width: 14 }, { title: "Customer", width: 26 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Brought in by", width: 30 }, { title: "Help with", width: 32 },
+      { title: "About", width: 36 }, { title: "What they wrote", width: 70 }, { title: "Best time to call", width: 20 }, { title: "Language", width: 12 },
+    ],
+    rows: (await allHelpRequests()).map(({ userId, at, topic, account, question, time, language }) => {
+      const customer = byId.get(userId);
+      return [
+        at, customer?.name ?? "No name saved", customer?.mobile ?? null, customer ? loanStatus(customer) : null, customer?.partnerId ? partnerName(customer.partnerId) : "Relive directly", topic,
+        account ?? "Overall debt situation", question, time === "No preference" ? "Any time" : time, language,
+      ];
+    }),
+  };
+}
+/** Super Admin only: who was looked up by which lender. One line per enquiry, the customer with the newest one first. */
+async function enquiryTable(customers: Customer[], partnerName: (id: string) => string | null): Promise<Table> {
+  const enquiries = await allEnquiries();
+  const asked = customers.flatMap((customer) => { const list = enquiries.get(customer.id!) ?? []; return list.length ? [{ customer, list }] : []; })
+    .sort((a, b) => (b.list[0]!.date ?? "").localeCompare(a.list[0]!.date ?? ""));
+  return {
+    name: "Credit enquiries", filter: true,
+    columns: [
+      { title: "Customer", width: 26 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Brought in by", width: 30 }, { title: "Lender who checked", width: 42 },
+      { title: "Loan type", width: 20 }, { title: "Amount asked for", width: 18 }, { title: "Date", width: 14 }, { title: "In the last 6 months", width: 21 },
+    ],
+    rows: asked.flatMap(({ customer, list }) => list.map(({ lender, purpose, amount, date, recent }) => [
+      customer.name ?? "No name saved", customer.mobile, loanStatus(customer), customer.partnerId ? partnerName(customer.partnerId) : "Relive directly", lender,
+      purpose ?? "Not given", rupees(amount), date ? new Date(`${date}T00:00:00+05:30`) : null, recent ? "Yes" : "No",
+    ])),
+  };
+}
 /** `everyone`: the Super Admin's, with everyone who signed up each day beside those the partners brought in. */
 const daily = (days: { day: string; scans: number; registrations: number }[], everyone?: Customer[]): Table => ({
   name: "Last 30 days",
@@ -115,14 +150,17 @@ export async function networkReport(manager: Manager): Promise<Report> {
   const customerTable: Table = {
     name: "Customers", filter: true,
     columns: [
-      ...(manager ? [] : [{ title: "Signed up on", width: 15 }]), { title: "Registered on", width: 15 }, { title: "Customer", width: 26 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 }, { title: "Progress", width: 15 }, { title: "Brought in by", width: 30 },
+      ...(manager ? [] : [{ title: "Signed up on", width: 15 }]), { title: "Registered on", width: 15 }, { title: "Customer", width: 26 }, { title: "Mobile", width: 13 }, { title: "Loan status", width: 18 },
+      // Lenders who looked at their credit: for the Super Admin only. Not the commission sheet's enquiries.
+      ...(manager ? [] : [{ title: "Credit enquiries, last 6 months", width: 29 }]), { title: "Progress", width: 15 }, { title: "Brought in by", width: 30 },
       ...(hasLevel.distributor ? [{ title: "Distributor", width: 28 }] : []), ...(hasLevel.superDistributor ? [{ title: "Super distributor", width: 28 }] : []), { title: "Came from", width: 24 },
       { title: "Why not onboarded yet", width: 28 },
     ],
     rows: customers.map((customer) => {
       const csp = customer.partnerId ? byId.get(customer.partnerId) : undefined;
       return [
-        ...(manager ? [] : [customer.signedUpAt ?? null]), customer.registeredAt, customer.name ?? "No name saved", customer.mobile, loanStatus(customer), PROGRESS[customer.status],
+        ...(manager ? [] : [customer.signedUpAt ?? null]), customer.registeredAt, customer.name ?? "No name saved", customer.mobile, loanStatus(customer),
+        ...(manager ? [] : [customer.enquiriesLast6Months ?? null]), PROGRESS[customer.status],
         customer.partnerId ? csp?.name ?? null : "Relive directly",
         ...(hasLevel.distributor ? [above(csp)?.name ?? null] : []), ...(hasLevel.superDistributor ? [above(above(csp))?.name ?? null] : []), customer.cameFrom, customer.notOnboarded,
       ];
@@ -156,7 +194,7 @@ export async function networkReport(manager: Manager): Promise<Report> {
         ? { total: add(given.map(({ total }) => total)), paid: add(given.map(({ paid }) => paid)), pending: add(given.map(({ pending }) => pending)) } : null),
       ...(manager?.kind === "DISTRIBUTOR" ? [] : [[null], ["In the Partners tab, a distributor's scans and customers include everyone under them. For totals, use the figures above."]]),
     ]),
-    partners, customerTable, daily(days, manager ? undefined : customers),
+    partners, customerTable, ...(manager ? [] : await Promise.all([helpTable, enquiryTable].map((table) => table(customers, (id) => byId.get(id)?.name ?? null)))), daily(days, manager ? undefined : customers),
   ];
   return { tables, partners, customers: customerTable };
 }

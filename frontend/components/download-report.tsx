@@ -34,7 +34,7 @@ export function DownloadReport({ path, csp, everyone, onboarding, fail }: { path
     finally { setBusy(false); }
   };
   const hint = (file: File) => {
-    if (file === "excel") return `Summary, ${csp ? "customers, QR codes" : everyone ? "partners, all customers" : "partners, customers"} and the last 30 days`;
+    if (file === "excel") return `Summary, ${csp ? "customers, QR codes" : everyone ? "partners, all customers, who asked for help, credit enquiries" : "partners, customers"} and the last 30 days`;
     return file === "customers" && everyone ? "Everyone, with or without a partner" : CHOICES[file].hint;
   };
   return (

@@ -314,6 +314,8 @@ describe("Partner hierarchy", () => {
       fetches: [{ outcome: "READY" }], report: { noHistory: false, bureau: "EXPERIAN", score: 782, category: "OTHER" },
     });
     expect(body.report.loans.length).toBeGreaterThan(0);
+    // Who looked at their credit report, newest first; the older one isn't in the number for the last 6 months.
+    expect(body.report).toMatchObject({ enquiriesLast6Months: 1, enquiries: [{ lender: "Demo Finance", purpose: "Personal Loan", amount: 200_000 }, { lender: "Demo Bank", purpose: "Credit Card", amount: null }] });
     // The bureau's PDF, once there is one (the mock bureau has none).
     expect(body.report.pdf).toBe(false);
     await staff.get(`${page}/report-pdf`).expect(404);
@@ -343,7 +345,7 @@ describe("Partner hierarchy", () => {
     const { customers } = (await staff.get("/api/v1/admin/customers").expect(200)).body as { customers: { id: string; mobile: string }[] };
     expect(customers.find((one) => one.id === userId)).toEqual({
       id: userId, name: "NEHA RAVI Kulkarni", mobile: customerNo, mobileLast4: customerNo.slice(-4), signedUpAt: expect.any(String), registeredAt: expect.any(String),
-      status: "COMPLETED", category: "OTHER", partnerId: ids.c1, partner: "Partner c1", source: "QR", qrLabel: "Default", askedForHelp: true,
+      status: "COMPLETED", category: "OTHER", partnerId: ids.c1, partner: "Partner c1", source: "QR", qrLabel: "Default", askedForHelp: true, enquiriesLast6Months: 1,
     });
     expect(customers.some((one) => one.mobile === typedOnly)).toBe(false);
   }, 60_000);
@@ -391,6 +393,12 @@ describe("Partner hierarchy", () => {
     expect([...column(all.Partners!, "Name")].sort()).toEqual(await namesIn(staff, ADMIN));
     expect(all.Customers![0]).toEqual(expect.arrayContaining(["Signed up on", "Super distributor", "Why not onboarded yet"]));
     expect(all.Customers!.find((cells) => cells[3] === spaced)).toEqual(expect.arrayContaining(["NEHA Kulkarni", "Partner c1", "Partner d1", "Partner sd1"]));
+    expect(all.Customers!.find((cells) => cells[3] === spaced)![all.Customers![0]!.indexOf("Credit enquiries, last 6 months")]).toBe(1); // read from their saved report
+    expect(all["Credit enquiries"]!.slice(1).filter((cells) => cells[1] === spaced).map((cells) => [cells[0], cells[3], ...cells.slice(4, 7), cells[8]]))
+      .toEqual([["NEHA Kulkarni", "Partner c1", "Demo Finance", "Personal Loan", 200_000, "Yes"], ["NEHA Kulkarni", "Partner c1", "Demo Bank", "Credit Card", null, "No"]]);
+    expect(all["Asked for help"]!.find((cells) => cells[2] === spaced)).toEqual([
+      expect.any(Date), "NEHA Kulkarni", spaced, "Other", "Partner c1", "Review a notice or disputed detail", "Overall debt situation", "What does this notice mean?", "Evening", "Hindi",
+    ]);
     // Also those who came without a partner: the same people as on the Customers page.
     const { customers } = (await staff.get("/api/v1/admin/customers").expect(200)).body as { customers: { mobile: string; partner: string | null }[] };
     expect(column(all.Customers!, "Mobile")).toEqual(customers.map(({ mobile }) => `${mobile.slice(0, 5)} ${mobile.slice(5)}`));

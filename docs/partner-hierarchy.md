@@ -99,6 +99,7 @@ Added 28 December 2026, for the Super Admin only. A click on a customer opens it
 - **What they need:** their answers at signup, and their requests for help with the best time to call and the language. The team gets those requests by email too. Whether someone has called isn't recorded.
 - **Where they signed up:** the address and GPS of their phone when they opened the QR link. It isn't always the shop, and a customer can refuse to share it.
 - **Loans and cards:** the open ones, most overdue first, and the closed ones.
+- **Credit enquiries** (added 2 January 2027): the lenders who checked their credit, newest first, with the date, the kind of loan and the amount asked for, where the bureau gave them. CRIF sends the kind of loan in words, Experian as a number without a list of what it means: only the four kinds we could work out are named (`EXPERIAN_ENQUIRY_REASONS` in `backend/src/services/bureau.ts`), others show "Loan type not given". Customers see the same list on their dashboard, under Accounts → Enquiries. Partners don't.
 - **What happened:** every visit through a QR link with its city, when they signed up, and every try for a credit report with why it failed.
 
 It only shows what is already saved: opening it asks no bureau and costs nothing. Every look is recorded in the audit log (`CUSTOMER_VIEWED`), and every PDF downloaded (`REPORT_PDF_EXPORTED`).
@@ -111,12 +112,15 @@ Added 28 December 2026. Every level has **Download report** at the top of their 
 
 | Choice | What is in it |
 |---|---|
-| Excel: full report | Tabs: Summary, Partners, Customers, Last 30 days. A CSP has QR codes instead of Partners |
+| Excel: full report | Tabs: Summary, Partners, Customers, Last 30 days. The Super Admin also gets Asked for help and Credit enquiries. A CSP has QR codes instead of Partners |
 | Excel: onboarding with photos | Only for the Super Admin, on the Partners page: what partners filled in when they joined, and their photos ([partner-onboarding.md](partner-onboarding.md), "The Excel file") |
 | CSV: partners | The Partners tab. Not for a CSP |
 | CSV: customers | The Customers tab: all of them, not only the newest 10 as on the page |
 
 - It shows nothing the person can't see on their pages. The Super Admin: every partner and **every customer, also those who came without a partner** ("Relive directly"), with full names and numbers, and the sheet's other columns. The same file is on their Partners and Customers pages. Distributors: only the people under them. For distributors and CSPs, customers show as "Neha ####" and "###### 6009".
+- Only the Super Admin's Excel has the tab **Asked for help**: one line for each "Get help" request from a customer's dashboard, newest first, with what they need, what they wrote, the best time to call and the language.
+- Only the Super Admin's Excel has the tab **Credit enquiries**: one line for each enquiry, with the customer, the lender who checked, the kind of loan, the amount asked for and the date.
+- Only the Super Admin's Customers tab has **Credit enquiries, last 6 months**: how many lenders checked the customer's credit in the 6 months before their latest report. 0: none did; empty: no report, or the bureau didn't say. The Partners tab's "Enquiries" are something else: the number in the commission sheet.
 - In the Partners tab a distributor's numbers include everyone under them, as on the page, so adding up that column counts people twice. The Summary has the right totals. The Super Admin's Summary counts all customers, and those brought in by partners apart.
 - Every download is recorded in the audit log (`REPORT_DOWNLOADED`: who, which file, how many customers).
 - Code: `backend/src/services/report.ts` (what is in it), `backend/src/lib/spreadsheet.ts` (writes the files), `frontend/components/download-report.tsx`.

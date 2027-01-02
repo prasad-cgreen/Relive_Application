@@ -5,7 +5,7 @@ import { production } from "../database/clients.js";
 import { rowsOf } from "../database/sql.js";
 import { Prisma } from "../generated/relive/client.js";
 import { decrypt } from "../lib/crypto.js";
-import { parseStored, type LoanCategory, type LoanMark, type NormalizedAccount, type NormalizedReport } from "./bureau.js";
+import { enquiriesOf, parseStored, type Enquiry, type LoanCategory, type LoanMark, type NormalizedAccount, type NormalizedReport } from "./bureau.js";
 import { scoreBandLabel } from "./credit-score.js";
 import { placeName } from "./geocode.js";
 import { TOPIC_LABEL } from "./lead-email.js";
@@ -30,18 +30,19 @@ export async function allCustomers() {
   const rows = await rowsOf<{
     id: string; first_name: string | null; last_name: string | null; mobile: string | null; mobile_encrypted: string | null; mobile_last4: string; created_at: Date;
     registered_at: Date | null; onboarded: 0 | 1; category: LoanCategory | null; partner_id: string | null; partner: string | null; source: string | null; qr_label: string | null; asked_for_help: 0 | 1;
+    enquiries: number | null;
   }>(Prisma.sql`
     SELECT u.id, u.first_name, u.last_name, u.mobile, CASE WHEN u.mobile IS NULL THEN u.mobile_encrypted END AS mobile_encrypted, u.mobile_last4, u.created_at,
            -- A partner's customer: as on the partner's page, also when their name is no longer saved.
            coalesce(CASE WHEN r.partner_id IS NOT NULL THEN r.created_at END, u.profile_saved_at) AS registered_at,
-           c.user_id IS NOT NULL AS onboarded, c.category, a.id AS partner_id, a.name AS partner, r.source, q.label AS qr_label,
+           c.user_id IS NOT NULL AS onboarded, c.category, c.enquiries, a.id AS partner_id, a.name AS partner, r.source, q.label AS qr_label,
            EXISTS (SELECT 1 FROM support_requests s WHERE s.user_id = u.id) AS asked_for_help
     FROM users u
     LEFT JOIN referrals r ON r.referred_user_id = u.id
     LEFT JOIN agents a ON a.id = r.partner_id
     LEFT JOIN qr_codes q ON q.id = r.qr_code_id
     LEFT JOIN LATERAL (
-      SELECT cr.user_id, cr.loan_category AS category FROM credit_reports cr WHERE cr.user_id = u.id ORDER BY cr.retrieved_at DESC LIMIT 1
+      SELECT cr.user_id, cr.loan_category AS category, JSON_VALUE(cr.report_json, '$.summary.enquiriesLast6Months' RETURNING SIGNED) AS enquiries FROM credit_reports cr WHERE cr.user_id = u.id ORDER BY cr.retrieved_at DESC LIMIT 1
     ) c ON true
     WHERE u.profile_saved_at IS NOT NULL OR r.partner_id IS NOT NULL OR EXISTS (SELECT 1 FROM otp_transactions o WHERE o.user_id = u.id AND o.purpose = 'LOGIN' AND o.verified_at IS NOT NULL)
     ORDER BY u.created_at DESC`);
@@ -51,6 +52,39 @@ export async function allCustomers() {
     // As on a partner's page. SIGNED_IN: confirmed their number, then stopped before giving their name.
     status: row.onboarded ? "COMPLETED" as const : row.registered_at ? "REGISTERED" as const : "SIGNED_IN" as const,
     category: row.category, partnerId: row.partner_id, partner: row.partner, source: row.source, qrLabel: row.qr_label, askedForHelp: Boolean(row.asked_for_help),
+    // How many lenders looked at their credit in the 6 months before their latest report. Null: no report, or the bureau didn't say.
+    enquiriesLast6Months: row.enquiries === null ? null : Number(row.enquiries),
+  }));
+}
+
+/** Every "Get help" request customers sent from their dashboard, newest first, as on their page. */
+export async function allHelpRequests() {
+  const requests = await production.supportRequest.findMany({
+    orderBy: { createdAt: "desc" }, select: { userId: true, topic: true, accountLabel: true, question: true, preferredTime: true, preferredLanguage: true, createdAt: true },
+  });
+  return requests.map(({ userId, topic, accountLabel, question, preferredTime, preferredLanguage, createdAt }) => ({
+    userId, at: createdAt, topic: TOPIC_LABEL[topic] ?? topic, account: accountLabel, question, time: preferredTime, language: preferredLanguage,
+  }));
+}
+
+/** Each customer's credit enquiries, as on their page, by customer. recent: in the 6 months before their latest report. */
+export async function allEnquiries() {
+  // Of the bureau's answer (up to 0.5 MB each) only the part with the enquiries.
+  const rows = await rowsOf<{ user_id: string; bureau: string; retrieved_at: Date; saved: unknown; experian: unknown; crif: unknown }>(Prisma.sql`
+    SELECT c.user_id, c.bureau, c.retrieved_at, JSON_EXTRACT(c.report_json, '$.enquiries') AS saved,
+           JSON_EXTRACT(c.raw_response, '$.inprofileResponse.CAPS') AS experian, JSON_EXTRACT(c.raw_response, '$.bureauData.credit_report."INQUIRY-HISTORY"') AS crif
+    FROM users u
+    JOIN LATERAL (SELECT cr.id FROM credit_reports cr WHERE cr.user_id = u.id ORDER BY cr.retrieved_at DESC LIMIT 1) latest ON true
+    JOIN credit_reports c ON c.id = latest.id`);
+  return new Map(rows.map((row) => {
+    const since = new Date(row.retrieved_at);
+    since.setMonth(since.getMonth() - 6);
+    const from = since.toISOString().slice(0, 10);
+    const list = enquiriesOf({
+      bureau: row.bureau, reportJson: { enquiries: row.saved ?? undefined },
+      rawResponse: { inprofileResponse: { CAPS: row.experian }, bureauData: { credit_report: { "INQUIRY-HISTORY": row.crif } } },
+    }) ?? [];
+    return [row.user_id, list.map((one): Enquiry & { recent: boolean } => ({ ...one, recent: one.date !== null && one.date >= from }))] as const;
   }));
 }
 
@@ -130,9 +164,10 @@ export async function customerDetails(userId: string) {
       ...(data ? {
         bureau: report.bureau, score: report.score, band: scoreBandLabel(report.bureau, report.score),
         totalBalance: data.summary.totalBalance,
+        enquiriesLast6Months: data.summary.enquiriesLast6Months ?? null, enquiries: enquiriesOf(report),
         // Open ones first, most overdue on top. Of the closed ones, those that were written off or settled first.
         loans: loans.sort((a, b) => Number(b.open) - Number(a.open) || (a.open ? 0 : Number(Boolean(b.mark)) - Number(Boolean(a.mark))) || b.overdue - a.overdue || b.balance - a.balance),
-      } : { bureau: null, score: null, band: null, totalBalance: 0, loans: [] }),
+      } : { bureau: null, score: null, band: null, totalBalance: 0, enquiriesLast6Months: null, enquiries: null, loans: [] }),
     } : null,
   };
 }

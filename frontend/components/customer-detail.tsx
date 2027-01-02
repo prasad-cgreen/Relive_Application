@@ -26,9 +26,11 @@ type Customer = {
   helpRequests: { id: string; at: string; topic: string; account: string | null; question: string; time: string; language: string }[]; // newest first
   visits: { id: string; at: string; partner: string; place: Spot | null }[]; // newest first
   fetches: { at: string; outcome: "READY" | NoReportReason }[]; // newest first
+  // enquiries: the lenders who looked at their credit report, newest first; null: the bureau gave no list.
   // noHistory: both bureaus know nothing about them. bureau, score and band are null then. pdf: the bureau's own PDF was saved. old: over 30 days.
   report: {
     noHistory: boolean; pdf: boolean; old: boolean; category: LoanCategory | null; retrievedAt: string; bureau: string | null; score: number | null; band: string | null; totalBalance: number; loans: Loan[];
+    enquiriesLast6Months: number | null; enquiries: { lender: string; date: string | null; purpose: string | null; amount: number | null }[] | null;
   } | null;
 };
 
@@ -85,6 +87,7 @@ export function CustomerDetail({ id, backTo, onBack, fail }: { id: string; backT
             <div className="grid min-w-0 gap-5 lg:col-span-2">
               <Needs customer={customer} />
               <Loans loans={report?.loans ?? []} hasReport={Boolean(report)} />
+              {report && !report.noHistory && <Enquiries report={report} />}
               <History customer={customer} />
             </div>
           </Row>
@@ -252,6 +255,33 @@ function Loans({ loans, hasReport }: { loans: Loan[]; hasReport: boolean }) {
                 {(loan.open || loan.balance > 0) && <p className="tabular-nums"><span className={`text-xs ${ui.muted}`}>To pay</span> <span className="font-semibold">{rupees(loan.balance)}</span></p>}
                 {loan.overdue > 0 && <p className="text-xs font-medium tabular-nums text-red-700">{rupees(loan.overdue)} overdue{loan.daysLate > 0 && `, ${plural(loan.daysLate, "day")} late`}</p>}
               </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+/** Lenders who looked at their credit report, usually because they asked for a loan or card there. */
+function Enquiries({ report: { enquiries, enquiriesLast6Months: recent } }: { report: NonNullable<Customer["report"]> }) {
+  const all = enquiries ?? [];
+  return (
+    <Section
+      title="Credit enquiries" hint={all.length ? "Lenders who checked their credit, newest first" : undefined}
+      aside={recent !== null && <span className={`text-xs tabular-nums ${ui.muted}`}>{num(recent)} in the 6 months before the report</span>}
+    >
+      {all.length === 0 ? (
+        <p className={`mt-4 text-sm ${ui.muted}`}>{enquiries ? "No lender has checked their credit." : "The bureau gave no list of enquiries."}</p>
+      ) : (
+        <ul className="relative mt-3 max-h-[32rem] divide-y divide-[#eef3f0] overflow-y-auto">
+          {all.map((enquiry, index) => (
+            <li key={index} className="flex items-start justify-between gap-4 py-3 pr-2 text-sm">
+              <div className="min-w-0">
+                <p className="font-medium break-words">{enquiry.lender}</p>
+                <p className={`text-xs ${ui.muted}`}>{[enquiry.purpose ?? "Loan type not given", enquiry.amount && `asked for ${rupees(enquiry.amount)}`].filter(Boolean).join(" · ")}</p>
+              </div>
+              <p className={`shrink-0 text-xs tabular-nums ${ui.muted}`}>{enquiry.date ? day(enquiry.date) : "No date"}</p>
             </li>
           ))}
         </ul>

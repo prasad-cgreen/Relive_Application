@@ -1,4 +1,5 @@
 import { production } from "../database/clients.js";
+import { enquiriesOf } from "./bureau.js";
 import { getWorkflow } from "./workflow.js";
 
 type ScoreBand = {
@@ -96,7 +97,7 @@ export async function getCreditOverview(userId: string) {
     expiresAt: latestReport.expiresAt,
     // Change since the previous report; null when this is the first one (never a made-up number).
     scoreChange: previousReport ? latestReport.score - previousReport.score : null,
-    report: latestReport.reportJson,
+    report: { ...(latestReport.reportJson as object), enquiries: enquiriesOf(latestReport) },
     nextStage: workflow.stage,
   };
 }

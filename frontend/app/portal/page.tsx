@@ -5,7 +5,7 @@ import { AlertTriangle, CalendarCheck, CircleAlert, FileSearch, Wallet } from "l
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccountSummaryCards } from "../../components/account-summary-cards";
-import { AccountsTable } from "../../components/accounts-table";
+import { AccountsTable, type AccountsFilter, type Enquiry } from "../../components/accounts-table";
 import { AssessmentCard, type PersonalInsight } from "../../components/assessment-card";
 import { type ScoreBand } from "../../components/credit-score-gauge";
 import { DebtSummaryCard } from "../../components/debt-summary-card";
@@ -72,6 +72,7 @@ type CreditReportData = {
   accounts?: CreditAccountItem[];
   paymentHistory?: HistoryMonth[];
   insights?: string[];
+  enquiries?: Enquiry[] | null; // newest first
 };
 
 type CreditOverview = {
@@ -128,7 +129,7 @@ export default function PortalPage() {
   const [error, setError] = useState<unknown>(null);
   const [activeTab, setActiveTab] = useState<SidebarTab>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [accountsFilter, setAccountsFilter] = useState<"all" | "negative">("all");
+  const [accountsFilter, setAccountsFilter] = useState<AccountsFilter>("all");
   const [focusAccount, setFocusAccount] = useState<CreditAccountItem | null>(null);
   // AI summary written from the customer's own answers; null keeps the rule-based summary.
   const [insight, setInsight] = useState<PersonalInsight | null>(null);
@@ -254,7 +255,7 @@ export default function PortalPage() {
 
   const retrieveReport = useCallback(() => run(postReport), [run]);
 
-  const changeTab = (tab: SidebarTab, filter: "all" | "negative" = "all", account: CreditAccountItem | null = null) => {
+  const changeTab = (tab: SidebarTab, filter: AccountsFilter = "all", account: CreditAccountItem | null = null) => {
     if (tab !== tabFromUrl()) window.history.pushState(null, "", tab === "overview" ? "/portal" : `/portal?tab=${tab}`);
     setActiveTab(tab);
     setAccountsFilter(filter);
@@ -441,7 +442,7 @@ export default function PortalPage() {
                         onClick: () => changeTab("accounts", "negative"),
                       },
                       { label: t("portal.stats.onTime"), value: `${onTimePayments}%`, hint: t("portal.stats.onTimeHint"), icon: CalendarCheck, onClick: () => changeTab("analysis") },
-                      { label: t("portal.stats.enquiries"), value: enquiries == null ? "—" : String(enquiries), hint: t("portal.stats.enquiriesHint"), icon: FileSearch, onClick: () => changeTab("analysis") },
+                      { label: t("portal.stats.enquiries"), value: enquiries == null ? "—" : String(enquiries), hint: t("portal.stats.enquiriesHint"), icon: FileSearch, onClick: () => changeTab("accounts", "enquiries") },
                     ].map(({ label, value, hint, icon: Icon, alert, onClick }) => (
                       <div key={label} className={`relative min-w-0 rounded-2xl border border-[#e1e9e4] bg-white p-4 shadow-xs sm:p-5 dark:border-[#162a1f] dark:bg-[#0c1a12] ${onClick ? "transition duration-200 hover:-translate-y-0.5 hover:border-[#b8cdb0] hover:shadow-md hover:shadow-black/5 dark:hover:border-emerald-800" : ""}`}>
                         <dt className="flex items-center justify-between gap-2 text-xs text-[#63786d] dark:text-[#8ba295]">
@@ -499,6 +500,7 @@ export default function PortalPage() {
                       key={`${accountsFilter}-${focusAccount ? accounts.indexOf(focusAccount) : ""}`}
                       accounts={accounts}
                       enquiries={enquiries}
+                      enquiryList={overview?.report?.enquiries ?? []}
                       bureauLabel={bureauLabel}
                       defaultFilter={accountsFilter}
                       focus={focusAccount}

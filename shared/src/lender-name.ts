@@ -126,7 +126,7 @@ const ACCOUNT_TYPES: Record<string, string> = {
   "tractor loan": "ट्रैक्टर लोन", "business loan": "बिज़नेस लोन", "business loan (secured)": "बिज़नेस लोन (गिरवी पर)",
   "business loan - general": "बिज़नेस लोन", "business loan general": "बिज़नेस लोन", "short-term personal loan": "छोटी अवधि का पर्सनल लोन",
   "microfinance - business loan": "माइक्रोफाइनेंस बिज़नेस लोन", "microfinance - personal loan": "माइक्रोफाइनेंस पर्सनल लोन",
-  "microfinance - housing loan": "माइक्रोफाइनेंस होम लोन", "microfinance - others": "माइक्रोफाइनेंस लोन", "jlg group": "समूह लोन (JLG)",
+  "microfinance - housing loan": "माइक्रोफाइनेंस होम लोन", "microfinance - others": "माइक्रोफाइनेंस लोन", "microfinance other": "माइक्रोफाइनेंस लोन", "jlg group": "समूह लोन (JLG)",
   "jlg individual": "समूह लोन (JLG)", "shg group": "स्वयं सहायता समूह लोन", "shg individual": "स्वयं सहायता समूह लोन",
   "credit account": "क्रेडिट खाता", "other": "अन्य", "others": "अन्य", "mudra loans - shishu / kishor / tarun": "मुद्रा लोन",
   "pradhan mantri awas yojana - credit link subsidy scheme may clss": "प्रधानमंत्री आवास योजना लोन",
