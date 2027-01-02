@@ -31,6 +31,7 @@ import { placeName, scansByCity } from "./services/geocode.js";
 import { cspReport, networkReport, type Report } from "./services/report.js";
 import { allTickets, closeTicket, emailTicket, markRead, openTicket, ticketsOf, writeMessage } from "./services/tickets.js";
 import { allCustomers, customerDetails, customerPlaces, customerReportPdf } from "./services/customer.js";
+import { loanReport } from "./services/loan-report.js";
 import { commissionOf, importPartners, movePartner, networkOf, placeUnder, savePartner, setPartnerActive, sheetDetails } from "./services/hierarchy.js";
 import {
   activeReferrer, agentQr, createPamphlet, deletePamphlet, firstTouch, linkVisit, listAgents, markOtpRequested, networkDays, partnerActivity, partnerPerformance, publicPartner, recordVisit, referralLink, removeAgent,
@@ -1040,6 +1041,12 @@ partners.get("/:id/places", superAdminOnly, async (req, res) => {
 
 // ---- Every customer, also those who came without a partner: the Super Admin only. ----
 app.get("/api/v1/admin/customers", requireAdmin, async (_req, res) => res.json({ customers: await allCustomers() }));
+// Every loan of every onboarded customer, as one Excel file.
+app.get("/api/v1/admin/customers/loans-report", requireAdmin, reportLimiter, async (req, res) => {
+  const { tables, customers } = await loanReport();
+  await writeAudit({ eventType: "REPORT_DOWNLOADED", status: "SUCCESS", requestId: req.requestId, metadata: { file: "loans", customers, by: "ADMIN" } });
+  res.attachment("relive-loans.xlsx").send(toXlsx(tables));
+});
 
 // ---- One customer in full: the Super Admin only. Partners see theirs masked, in the performance above. Each look is
 // recorded, as it shows a credit report. ----

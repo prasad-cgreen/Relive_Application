@@ -114,6 +114,7 @@ Added 28 December 2026. Every level has **Download report** at the top of their 
 |---|---|
 | Excel: full report | Tabs: Summary, Partners, Customers, Last 30 days. The Super Admin also gets Asked for help and Credit enquiries. A CSP has QR codes instead of Partners |
 | Excel: onboarding with photos | Only for the Super Admin, on the Partners page: what partners filled in when they joined, and their photos ([partner-onboarding.md](partner-onboarding.md), "The Excel file") |
+| Excel: loans of all customers | Only for the Super Admin: every loan of every onboarded customer. See "The loan report" below |
 | CSV: partners | The Partners tab. Not for a CSP |
 | CSV: customers | The Customers tab: all of them, not only the newest 10 as on the page |
 
@@ -123,6 +124,19 @@ Added 28 December 2026. Every level has **Download report** at the top of their 
 - Only the Super Admin's Customers tab has **Credit enquiries, last 6 months**: how many lenders checked the customer's credit in the 6 months before their latest report. 0: none did; empty: no report, or the bureau didn't say. The Partners tab's "Enquiries" are something else: the number in the commission sheet.
 - In the Partners tab a distributor's numbers include everyone under them, as on the page, so adding up that column counts people twice. The Summary has the right totals. The Super Admin's Summary counts all customers, and those brought in by partners apart.
 - Every download is recorded in the audit log (`REPORT_DOWNLOADED`: who, which file, how many customers).
+
+### The loan report
+
+Added 2 January 2027, for the Super Admin only: **Excel: loans of all customers**, on the Partners and Customers pages. It is the Excel that CGreen's "CRIF PDF to Excel" tool makes of one report, but for every onboarded customer at once. Nothing is uploaded: it reads the bureau's answer that is saved with each customer's latest report.
+
+- **Loan accounts**: one line for each loan, with the tool's 16 columns in the same order and with the same headings. Active loans are on yellow, overdue amounts in red.
+- **Primary Account Summary**: one line for each customer, with the tool's 15 columns. "CRIF Score" is called "Credit Score" here, as many customers have an Experian report.
+- Both end with **Mobile** (two customers can have the same name) and **Bureau**. A customer neither bureau knows has one line of zeros and "No credit history".
+- As in the tool, 0 can also mean that the bureau left it empty. An empty "Last Payment Amount" means that Experian never gives it.
+- The totals are the bureau's own, as in its PDF, so they can differ a little from the loans added up. Worked out from the loans: for CRIF the secured and unsecured balance (its PDF has only a dash there); for Experian the overdue, secured and unsecured numbers and the sanctioned, disbursed and overdue amounts (it gives one amount for a loan, used for both sanctioned and disbursed).
+- Names, mobile numbers and account numbers are in full. Keep the file safe.
+
+Code: `backend/src/services/loan-report.ts`, `reportedLoans` in `bureau.ts`.
 - Code: `backend/src/services/report.ts` (what is in it), `backend/src/lib/spreadsheet.ts` (writes the files), `frontend/components/download-report.tsx`.
 
 ## Help tickets

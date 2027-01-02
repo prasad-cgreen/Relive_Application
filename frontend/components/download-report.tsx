@@ -2,7 +2,8 @@
 
 // "Download report" on every partner dashboard and on the Super Admin's Customers page: Excel with everything, or one list
 // as CSV. The server decides whose data it is and what they may see (backend/src/services/report.ts). The Super Admin also gets
-// what partners filled in when they joined, with their photos (backend/src/services/onboarding-report.ts).
+// what partners filled in when they joined, with their photos (backend/src/services/onboarding-report.ts), and every customer's
+// loans (backend/src/services/loan-report.ts).
 
 import { ChevronDown, Download, FileSpreadsheet, Loader2, Table2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
@@ -12,12 +13,13 @@ import { downloadFile } from "../lib/api";
 import { ui, type Fail } from "./agent-admin-dialogs";
 import { onDark } from "./dashboard-ui";
 
-type File = "excel" | "partners" | "customers" | "onboarding";
+type File = "excel" | "partners" | "customers" | "onboarding" | "loans";
 const CHOICES: Record<File, { title: string; hint: string }> = {
   excel: { title: "Excel: full report", hint: "" }, // the hint depends on whose it is
   partners: { title: "CSV: partners", hint: "Their numbers and commission" },
   customers: { title: "CSV: customers", hint: "Who registered and how far they are" },
   onboarding: { title: "Excel: onboarding with photos", hint: "Every partner's details, Aadhaar, PAN and bank photos. Keep this file safe" },
+  loans: { title: "Excel: loans of all customers", hint: "Every loan in their CRIF or Experian report, and one summary line each. Keep this file safe" },
 };
 
 /** `path`: the API path the report is at. `csp`: a CSP's own, who has no partners. `everyone`: the Super Admin's, with every customer. `onboarding`: where the Super Admin's file with the onboarding forms is. */
@@ -28,6 +30,7 @@ export function DownloadReport({ path, csp, everyone, onboarding, fail }: { path
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); // 2026-12-28
     try {
       if (file === "onboarding") await downloadFile(onboarding!, `Relive onboarding ${today}.xlsx`, 15 * 60_000); // about 2 MB of photos for each partner
+      else if (file === "loans") await downloadFile("/admin/customers/loans-report", `Relive loans ${today}.xlsx`, 5 * 60_000);
       else await downloadFile(`${path}?file=${file}`, file === "excel" ? `Relive report ${today}.xlsx` : `Relive ${file} ${today}.csv`);
       toast.success("Your report is downloaded");
     } catch (error) { toast.error(fail(error)); }
@@ -45,8 +48,8 @@ export function DownloadReport({ path, csp, everyone, onboarding, fail }: { path
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={6} collisionPadding={16} className="z-50 w-72 rounded-xl border border-[#e1e9e4] bg-white p-1 text-[#0c1a13] shadow-lg data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
-          {(csp ? ["excel", "customers"] as const : ["excel", ...(onboarding ? ["onboarding"] as const : []), "partners", "customers"] as const).map((file) => {
-            const Icon = file === "excel" || file === "onboarding" ? FileSpreadsheet : Table2;
+          {(csp ? ["excel", "customers"] as const : ["excel", ...(everyone ? ["loans"] as const : []), ...(onboarding ? ["onboarding"] as const : []), "partners", "customers"] as const).map((file) => {
+            const Icon = file === "partners" || file === "customers" ? Table2 : FileSpreadsheet;
             return (
               <DropdownMenu.Item
                 key={file} onSelect={() => void download(file)}

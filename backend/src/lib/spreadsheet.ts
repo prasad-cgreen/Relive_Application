@@ -1,7 +1,9 @@
 // Writes tables to a file people download: an Excel workbook (.xlsx, one tab per table, also with pictures) or one table as CSV.
 import { strToU8, Zip, ZipDeflate, zipSync } from "fflate";
 
-export type Cell = string | number | Date | { rupees: number } | null;
+/** look "amount": whole rupees, minus in red; "alarm": the same, red on pink; "active": on yellow; "missing": a 0 that stands for nothing, on the left like text and dates. */
+type Look = "amount" | "alarm" | "active" | "missing";
+export type Cell = string | number | Date | { rupees: number } | { value: string | number; look: Look } | null;
 /** filter: Excel's filter buttons on the first row. keepFirst: the first column stays while scrolling sideways. rowHeight: of every row under the headings, in points. */
 export type Table = { name: string; columns: { title: string; width: number }[]; rows: Cell[][]; filter?: boolean; keepFirst?: boolean; rowHeight?: number };
 
@@ -17,10 +19,11 @@ const DAY_MS = 24 * 3_600_000;
 export const indianDay = (date: Date) => new Date(date.getTime() + IST_MS).toISOString().slice(0, 10);
 
 export function toCsv({ columns, rows }: Table) {
-  const cell = (value: Cell) => {
+  const cell = (value: Cell): string => {
     if (typeof value === "number") return String(value);
     if (value instanceof Date) return indianDay(value);
-    return value && typeof value === "object" ? String(value.rupees) : csvCell(value);
+    if (value && typeof value === "object") return "rupees" in value ? String(value.rupees) : cell(value.value);
+    return csvCell(value);
   };
   // The BOM makes Excel read the file as UTF-8.
   return Buffer.from(`\uFEFF${[columns.map(({ title }) => csvCell(title)), ...rows.map((row) => row.map(cell))].map((row) => row.join(",")).join("\r\n")}\r\n`, "utf8");
@@ -40,22 +43,23 @@ const xml = (text: string) => text
 const letters = (index: number): string => (index >= 26 ? letters(Math.floor(index / 26) - 1) : "") + String.fromCharCode(65 + (index % 26));
 
 // Cell looks, by their place in <cellXfs>. Rupees are grouped the Indian way: ₹1,85,000.00.
-const LOOK = { header: 1, date: 2, rupees: 3, count: 4, top: 5 };
+const LOOK = { header: 1, date: 2, rupees: 3, count: 4, top: 5, amount: 6, alarm: 7, active: 8, missing: 9 };
 const RUPEES = String.raw`[>=10000000]"₹"##\,##\,##\,##0.00;[>=100000]"₹"##\,##\,##0.00;"₹"##,##0.00`;
-const STYLES = `${XML}<styleSheet xmlns="${MAIN}"><numFmts count="2"><numFmt numFmtId="164" formatCode="dd mmm yyyy"/><numFmt numFmtId="165" formatCode="${xml(RUPEES)}"/></numFmts>`
-  + `<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>`
-  + `<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD9F2E6"/></patternFill></fill></fills>`
-  + `<borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6">`
+const STYLES = `${XML}<styleSheet xmlns="${MAIN}"><numFmts count="3"><numFmt numFmtId="164" formatCode="dd mmm yyyy"/><numFmt numFmtId="165" formatCode="${xml(RUPEES)}"/><numFmt numFmtId="166" formatCode="#,##0;[Red]-#,##0"/></numFmts>`
+  + `<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF9C0006"/><name val="Calibri"/></font></fonts>`
+  + `<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD9F2E6"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFCE8E6"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/></patternFill></fill></fills>`
+  + `<borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="10">`
   + [[0, 0, 0], [0, 1, 2], [164, 0, 0], [165, 0, 0], [3, 0, 0]].map(([format, font, fill]) => `<xf numFmtId="${format}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="${format === 164 ? "left" : "general"}"/></xf>`).join("")
-  + `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs></styleSheet>`;
+  + `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>`
+  + [[166, 0, 0, "right"], [166, 2, 3, "right"], [0, 0, 4, "left"], [0, 0, 0, "left"]].map(([format, font, fill, side]) => `<xf numFmtId="${format}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="${side}"/></xf>`).join("") + `</cellXfs></styleSheet>`;
 
 function sheetXml({ columns, rows, filter, keepFirst, rowHeight }: Table, pictures = false) {
-  const cell = (value: Cell, at: string, look?: number) => {
+  const cell = (value: Cell, at: string, look?: number): string => {
     const style = (n: number) => ` s="${look ?? n}"`;
     if (value === null || value === "") return "";
     if (typeof value === "number") return `<c r="${at}"${style(LOOK.count)}><v>${value}</v></c>`;
     if (value instanceof Date) return `<c r="${at}"${style(LOOK.date)}><v>${Math.floor((value.getTime() + IST_MS) / DAY_MS) + 25_569}</v></c>`; // days since 30 Dec 1899
-    if (typeof value === "object") return `<c r="${at}"${style(LOOK.rupees)}><v>${value.rupees}</v></c>`;
+    if (typeof value === "object") return "rupees" in value ? `<c r="${at}"${style(LOOK.rupees)}><v>${value.rupees}</v></c>` : cell(value.value, at, LOOK[value.look]);
     return `<c r="${at}"${look ? style(look) : ""} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
   };
   const line = (cells: Cell[], n: number, look?: number, height?: number) => `<row r="${n}"${height ? ` ht="${height}" customHeight="1"` : ""}>${cells.map((value, index) => cell(value, `${letters(index)}${n}`, look)).join("")}</row>`;

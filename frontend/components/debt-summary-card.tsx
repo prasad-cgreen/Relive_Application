@@ -5,9 +5,9 @@ import { useAccountType } from "../lib/lender-name";
 
 type Account = { type: string; balance: number; status: string };
 
-// Secured = backed by an asset (bureau names: "Housing Loan", "Property Loan", "Auto Loan", "Gold Loan", "Business Loan (Secured)"...).
+// Secured = backed by an asset (bureau names: "Housing Loan", "Property Loan", "Auto Loan", "Gold Loan", "Secured Credit Card"...).
 // \bcar\b keeps "Credit Card" unsecured.
-const SECURED = /hous|home|property|mortgage|auto|\bcar\b|vehicle|two-wheeler|gold|against shares|\(secured\)/i;
+const SECURED = /hous|home|property|mortgage|auto|\bcar\b|vehicle|two-wheeler|gold|against shares|\bsecured\b/i;
 const COLORS = ["bg-emerald-500", "bg-sky-500", "bg-violet-500", "bg-amber-500", "bg-rose-500", "bg-teal-500"];
 const rupees = (value: number) => `₹${value.toLocaleString("en-IN")}`;
 

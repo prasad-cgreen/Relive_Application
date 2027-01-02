@@ -26,6 +26,18 @@ describe("downloaded files", () => {
     expect(sheets[2]!.data).toHaveLength(1);
   });
 
+  it("Excel: a cell with its own look keeps its value, also in a CSV", async () => {
+    const marked: Table = { name: "Loans", columns: ["a", "b", "c", "d"].map((title) => ({ title, width: 9 })), rows: [[{ value: "ACTIVE", look: "active" }, { value: -1200, look: "amount" }, { value: 700, look: "alarm" }, { value: 0, look: "missing" }]] };
+    const made = toXlsx([marked]);
+    expect((await readXlsxFile(made))[0]!.data[1]).toEqual(["ACTIVE", -1200, 700, 0]);
+    const parts = unzipSync(made);
+    const looks = [...strFromU8(parts["xl/worksheets/sheet1.xml"]!).matchAll(/<c r="[A-D]2" s="(\d+)"/g)].map((found) => Number(found[1]));
+    const styles = strFromU8(parts["xl/styles.xml"]!).split("<cellXfs")[1]!.match(/<xf .*?<\/xf>/g)!;
+    expect(new Set(looks).size).toBe(4);
+    expect(looks.every((look) => look < styles.length)).toBe(true); // else Excel calls the file damaged
+    expect(toCsv(marked).toString("utf8")).toContain('"ACTIVE",-1200,700,0');
+  });
+
   it("Excel with pictures: each is whole, in its own cell, in its own proportions, and the cells can be filled in meanwhile", async () => {
     const photos: Table = { name: "Photos", keepFirst: true, rowHeight: 190, columns: [{ title: "Who", width: 20 }, { title: "A", width: 46 }, { title: "B", width: 46 }], rows: [["Asha", null, null], ["Ravi", null, null]] };
     const [tall, wide] = [Buffer.from("tall picture"), Buffer.from("wide picture")];

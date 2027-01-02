@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enquiriesOf, normalizeCrif, normalizeExperian, parseStored } from "./bureau.js";
+import { enquiriesOf, normalizeCrif, normalizeExperian, parseStored, reportedLoans } from "./bureau.js";
 
 // Synthetic fixtures shaped like the IndiConnect samples (no real personal data).
 const NOW = new Date("2026-11-15T00:00:00Z");
@@ -92,6 +92,50 @@ describe("bureau normalization", () => {
     expect(enquiriesOf({ bureau: "CRIF", reportJson: { score: 702 }, rawResponse: { bureauData: { credit_report: creditReport } } })).toEqual(fromCrif);
     expect(enquiriesOf({ bureau: "CRIF", reportJson: { score: 702, enquiries: [] }, rawResponse: { bureauData: { credit_report: creditReport } } })).toEqual([]);
     expect(enquiriesOf({ bureau: "EXPERIAN", reportJson: { score: 745 }, rawResponse: null })).toBeNull();
+  });
+
+  it("gives every loan in full for the Super Admin's loan report, with the bureau's own totals", () => {
+    const primary = Object.fromEntries(Object.entries({
+      "NUMBER-OF-ACCOUNTS": "3", "ACTIVE-NUMBER-OF-ACCOUNTS": "2", "OVERDUE-NUMBER-OF-ACCOUNTS": "1", "SECURED-NUMBER-OF-ACCOUNTS": "1", "UNSECURED-NUMBER-OF-ACCOUNTS": "2", "UNTAGGED-NUMBER-OF-ACCOUNTS": "0",
+      "CURRENT-BALANCE": "1,03,864", "SANCTIONED-AMOUNT": "3,50,000", "DISBURSED-AMOUNT": "3,00,000", "OVERDUE-AMOUNT": "",
+    }).map(([name, value]) => [`PRIMARY-${name}`, value]));
+    const [card, education] = crif.RESPONSES.RESPONSE.map((one) => one["LOAN-DETAILS"]);
+    const creditReport = {
+      HEADER: { STATUS: "SUCCESS", "DATE-OF-ISSUE": "30-12-2026" }, "ACCOUNTS-SUMMARY": { "PRIMARY-ACCOUNTS-SUMMARY": primary },
+      RESPONSES: { RESPONSE: [
+        { "LOAN-DETAILS": { ...card, "ACCT-NUMBER": "0004321", "SECURITY-STATUS": "", "OWNERSHIP-IND": "Individual", "LAST-PAYMENT-DATE": "", "LAST-PAID-AMOUNT": null, "OVERDUE-AMT": "1,200" } },
+        { "LOAN-DETAILS": { ...education, "SECURITY-STATUS": "Un-Secured", "OWNERSHIP-IND": "Guarantor", "LAST-PAYMENT-DATE": "01-09-2024", "LAST-PAID-AMOUNT": "2,500", "WRITE-OFF-AMT": "40,000", "PRINCIPAL-WRITE-OFF-AMT": "35,000", "SETTLEMENT-AMT": null } },
+        { "LOAN-DETAILS": { "ACCT-TYPE": "Gold Loan", "CURRENT-BAL": "1,00,000", "SECURITY-STATUS": "Secured", "ACCOUNT-STATUS": "Active" } },
+      ] },
+    };
+    const report = reportedLoans("CRIF", { bureauData: { credit_report: creditReport } })!;
+    expect(report.madeOn).toBe("2026-12-30");
+    expect(report.totals).toEqual({
+      loans: 3, active: 2, overdueLoans: 1, secured: 1, unsecured: 2, untagged: 0, balance: 103_864, balanceSecured: 100_000, balanceUnsecured: 3864, sanctioned: 350_000, disbursed: 300_000, overdue: 0,
+    });
+    expect(report.loans[0]).toEqual({ // the account number in full, with its zeros; nothing where CRIF left it empty
+      type: "Credit Card", lender: "Demo Bank", accountNumber: "0004321", status: "ACTIVE", ownership: "Individual", openedOn: "2026-09-08", amount: 0, closedOn: null, balance: 3864,
+      lastPaidOn: null, lastPaid: 0, overdue: 1200, settled: 0, writtenOff: 0, writtenOffPrincipal: 0,
+    });
+    expect(report.loans[1]).toMatchObject({ status: "CLOSED", ownership: "Guarantor", amount: 250_000, closedOn: "2024-09-13", lastPaidOn: "2024-09-01", lastPaid: 2500, writtenOff: 40_000, writtenOffPrincipal: 35_000 });
+
+    const [first, second] = experian.CAIS_Account.CAIS_Account_DETAILS;
+    const inprofile = { CreditProfileHeader: { ReportDate: "20261231" }, CAIS_Account: {
+      CAIS_Summary: { Credit_Account: { CreditAccountTotal: "3", CreditAccountActive: "1" }, Total_Outstanding_Balance: { Outstanding_Balance_Secured: "0", Outstanding_Balance_UnSecured: "4000", Outstanding_Balance_All: "4000" } },
+      CAIS_Account_DETAILS: [
+        { ...first, AccountHoldertypeCode: "1", Date_of_Last_Payment: "20261101", Amount_Past_Due: "700", Highest_Credit_or_Original_Loan_Amount: "9000" },
+        { ...second, AccountHoldertypeCode: "2", Date_of_Last_Payment: "", Written_Off_Amt_Total: "5000", Written_Off_Amt_Principal: "4500", Settlement_Amount: "1000" }, { ...second, Account_Type: "07", AccountHoldertypeCode: "" },
+      ],
+    } };
+    const other = reportedLoans("EXPERIAN", { inprofileResponse: inprofile })!;
+    expect(other.madeOn).toBe("2026-12-31");
+    expect(other.totals).toEqual({
+      loans: 3, active: 1, overdueLoans: 1, secured: 1, unsecured: 2, untagged: 0, balance: 4000, balanceSecured: 0, balanceUnsecured: 4000, sanctioned: 59_000, disbursed: 59_000, overdue: 700,
+    });
+    expect(other.loans[0]).toMatchObject({ accountNumber: "1234567890123456", status: "ACTIVE", ownership: "Individual", lastPaidOn: "2026-11-01", lastPaid: null, overdue: 700 }); // Experian never gives the last amount
+    expect(other.loans[1]).toMatchObject({ type: "Consumer Loan", status: "CLOSED", ownership: "Joint", closedOn: "2026-01-02", writtenOff: 5000, writtenOffPrincipal: 4500, settled: 1000 });
+    expect(other.loans[2]).toMatchObject({ type: "Gold Loan", ownership: "" });
+    expect([reportedLoans("CRIF", null), reportedLoans("EXPERIAN", { mock: true }), reportedLoans("NONE", {})]).toEqual([null, null, null]);
   });
 
   it("reports missing data as null, never as a placeholder", () => {

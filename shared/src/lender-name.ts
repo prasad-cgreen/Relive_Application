@@ -124,6 +124,7 @@ const ACCOUNT_TYPES: Record<string, string> = {
   "secured credit card": "सिक्योर्ड क्रेडिट कार्ड", "leasing": "लीज़", "overdraft": "ओवरड्राफ्ट", "two-wheeler loan": "दोपहिया लोन",
   "two wheeler loan": "दोपहिया लोन", "commercial vehicle loan": "कमर्शियल गाड़ी लोन", "used car loan": "पुरानी कार लोन",
   "tractor loan": "ट्रैक्टर लोन", "business loan": "बिज़नेस लोन", "business loan (secured)": "बिज़नेस लोन (गिरवी पर)",
+  "business loan (unsecured)": "बिज़नेस लोन (बिना गिरवी)", "loan on credit card": "क्रेडिट कार्ड पर लोन",
   "business loan - general": "बिज़नेस लोन", "business loan general": "बिज़नेस लोन", "short-term personal loan": "छोटी अवधि का पर्सनल लोन",
   "microfinance - business loan": "माइक्रोफाइनेंस बिज़नेस लोन", "microfinance - personal loan": "माइक्रोफाइनेंस पर्सनल लोन",
   "microfinance - housing loan": "माइक्रोफाइनेंस होम लोन", "microfinance - others": "माइक्रोफाइनेंस लोन", "microfinance other": "माइक्रोफाइनेंस लोन", "jlg group": "समूह लोन (JLG)",

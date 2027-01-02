@@ -405,6 +405,30 @@ describe("Partner hierarchy", () => {
     expect(column(all.Customers!, "Brought in by")).toEqual(customers.map(({ partner }) => partner ?? "Relive directly"));
     expect(figure(all.Summary!, "All customers, with or without a partner")).toBe(customers.length);
 
+    // Every loan of every onboarded customer, from the bureau's own answer: for the Super Admin only.
+    const loansPath = "/api/v1/admin/customers/loans-report";
+    for (const client of [request.agent(app), signedIn.sd1, signedIn.d1, signedIn.c1]) await client.get(loansPath).expect(401);
+    const saved = await production.creditReport.findFirstOrThrow({ where: { userId }, orderBy: { retrievedAt: "desc" }, select: { id: true, bureau: true, rawResponse: true } });
+    const loan = (number: string, more: object) => ({ "LOAN-DETAILS": { "ACCT-TYPE": "Personal Loan", "CREDIT-GUARANTOR": "DEMO BANK", "ACCT-NUMBER": number, "ACCOUNT-STATUS": "Active", "DISBURSED-DT": "08-09-2025", "DISBURSED-AMT": "1,00,000", "CURRENT-BAL": "60,000", "SECURITY-STATUS": "Un-Secured", ...more } });
+    await production.creditReport.update({ where: { id: saved.id }, data: { bureau: "CRIF", rawResponse: { bureauData: { credit_report: {
+      HEADER: { "DATE-OF-ISSUE": "30-12-2026" }, "ACCOUNTS-SUMMARY": { "PRIMARY-ACCOUNTS-SUMMARY": { "PRIMARY-NUMBER-OF-ACCOUNTS": "2", "PRIMARY-CURRENT-BALANCE": "60,000" } },
+      RESPONSES: { RESPONSE: [loan("00123", { "OVERDUE-AMT": "5,000" }), loan("456", { "ACCOUNT-STATUS": "Closed", "CURRENT-BAL": "0", "CLOSED-DATE": "01-10-2026" })] },
+    } } } } });
+    const loansFile = async () => {
+      const { body } = await staff.get(loansPath).buffer(true).parse((res, done) => { const parts: Buffer[] = []; res.on("data", (part: Buffer) => parts.push(part)).on("end", () => done(null, Buffer.concat(parts))); }).expect(200).expect("Content-Disposition", /relive-loans\.xlsx/);
+      return Object.fromEntries((await readXlsxFile(body as Buffer)).map(({ sheet, data }) => [sheet, data]));
+    };
+    const file = await loansFile();
+    expect(Object.keys(file)).toEqual(["Loan accounts", "Primary Account Summary"]);
+    expect(file["Loan accounts"]!.filter((cells) => cells[16] === spaced)).toEqual([
+      ["NEHA Kulkarni", "Personal Loan", "DEMO BANK", "00123", "ACTIVE", 0, new Date("2025-09-08"), 100_000, 0, 60_000, 0, 0, 5000, 0, 0, 0, spaced, "CRIF"],
+      ["NEHA Kulkarni", "Personal Loan", "DEMO BANK", "456", "CLOSED", 0, new Date("2025-09-08"), 100_000, new Date("2026-10-01"), 0, 0, 0, 0, 0, 0, 0, spaced, "CRIF"],
+    ]);
+    const lines = file["Primary Account Summary"]!;
+    expect(lines.find((cells) => cells[15] === spaced)).toEqual(["NEHA Kulkarni", new Date("2026-12-30"), expect.any(Number), 2, 0, 0, 0, 0, 0, 60_000, 0, 60_000, 0, 0, 0, spaced, "CRIF"]);
+    expect(lines.slice(1).map((cells) => cells[15])).toEqual(column(all.Customers!, "Mobile").filter((_, at) => column(all.Customers!, "Progress")[at] === "Onboarded")); // everyone who is onboarded, once
+    await production.creditReport.update({ where: { id: saved.id }, data: { bureau: saved.bureau, rawResponse: saved.rawResponse as object } });
+
     // A CSP: masked the same way. Nobody gets another level's report.
     const csp = await excel(signedIn.c1, "/api/v1/merchant/report");
     expect(Object.keys(csp)).toEqual(["Summary", "Customers", "QR codes", "Last 30 days"]);

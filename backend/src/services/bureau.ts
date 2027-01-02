@@ -118,8 +118,11 @@ const EXPERIAN_ACCOUNT_TYPES: Record<string, string> = {
   "01": "Auto Loan", "02": "Housing Loan", "03": "Property Loan", "04": "Loan Against Shares", "05": "Personal Loan",
   "06": "Consumer Loan", "07": "Gold Loan", "08": "Education Loan", "09": "Loan to Professional", "10": "Credit Card",
   "11": "Leasing", "12": "Overdraft", "13": "Two-Wheeler Loan", "17": "Commercial Vehicle Loan", "32": "Used Car Loan",
-  "51": "Business Loan", "61": "Business Loan (Secured)", "69": "Short-Term Personal Loan",
+  "31": "Secured Credit Card", "37": "Loan on Credit Card", "41": "Microfinance - Personal Loan",
+  "51": "Business Loan", "61": "Business Loan (Unsecured)", "69": "Short-Term Personal Loan",
 };
+// Backed by something the lender can take. Checked against Experian's own secured and unsecured totals (2 January 2027).
+const EXPERIAN_SECURED = new Set(["01", "02", "03", "04", "07", "11", "13", "15", "17", "31", "32", "33", "34"]);
 
 function monthsSince(isoDay: string, now = new Date()) {
   const [year, month] = isoDay.split("-").map(Number);
@@ -311,6 +314,78 @@ export function normalizeCrif(creditReport: any, now = new Date()): ParsedReport
 /** A report from the bureau answer stored with it (credit_reports.raw_response). Null: none, or not readable. */
 export function parseStored(bureau: string, raw: any): ParsedReport | null {
   return bureau === "EXPERIAN" ? normalizeExperian(raw?.inprofileResponse) : bureau === "CRIF" ? normalizeCrif(raw?.bureauData?.credit_report) : null;
+}
+
+/**
+ * One loan as the bureau gave it, in full, for the Super Admin's loan report (loan-report.ts). Left empty by the bureau: ""
+ * for text, null for a date, 0 for an amount. lastPaid null: this bureau never gives it.
+ */
+export type ReportedLoan = {
+  type: string; lender: string; accountNumber: string; status: string; ownership: string; openedOn: string | null; amount: number; closedOn: string | null; balance: number;
+  lastPaidOn: string | null; lastPaid: number | null; overdue: number; settled: number; writtenOff: number; writtenOffPrincipal: number;
+};
+/** The bureau's own totals of those loans. */
+export type ReportedTotals = {
+  loans: number; active: number; overdueLoans: number; secured: number; unsecured: number; untagged: number;
+  balance: number; balanceSecured: number; balanceUnsecured: number; sanctioned: number; disbursed: number; overdue: number;
+};
+export type ReportedLoans = { madeOn: string | null; loans: ReportedLoan[]; totals: ReportedTotals };
+const EXPERIAN_OWNERSHIP: Record<string, string> = { "1": "Individual", "2": "Joint", "3": "Authorised User", "7": "Guarantor" };
+const words = (value: unknown) => String(value ?? "").trim();
+const totalOf = <T>(list: T[], value: (one: T) => number) => list.reduce((sum, one) => sum + value(one), 0);
+
+/** The loans of a saved report, from the bureau's answer stored with it. Null: none there. */
+export function reportedLoans(bureau: string, raw: any): ReportedLoans | null {
+  return bureau === "EXPERIAN" ? experianLoans(raw?.inprofileResponse) : bureau === "CRIF" ? crifLoans(raw?.bureauData?.credit_report) : null;
+}
+
+/** The same figures as in CRIF's own PDF. Only the two balances by kind aren't in there: added up from the loans. */
+function crifLoans(creditReport: any): ReportedLoans | null {
+  if (!creditReport?.["ACCOUNTS-SUMMARY"]) return null;
+  const entries = asList<any>(creditReport.RESPONSES?.RESPONSE).map((entry) => entry?.["LOAN-DETAILS"] ?? {});
+  const total = (name: string) => amount(creditReport["ACCOUNTS-SUMMARY"]["PRIMARY-ACCOUNTS-SUMMARY"]?.[`PRIMARY-${name}`]);
+  const balanceOf = (fits: (security: string) => boolean) => totalOf(entries.filter((loan) => fits(words(loan["SECURITY-STATUS"]))), (loan) => amount(loan["CURRENT-BAL"]));
+  return {
+    madeOn: isoDate(creditReport.HEADER?.["DATE-OF-ISSUE"]) ?? null,
+    loans: entries.map((loan) => ({
+      type: words(loan["ACCT-TYPE"]), lender: words(loan["CREDIT-GUARANTOR"]), accountNumber: words(loan["ACCT-NUMBER"]), status: words(loan["ACCOUNT-STATUS"]).toUpperCase(),
+      ownership: words(loan["OWNERSHIP-IND"]), openedOn: isoDate(loan["DISBURSED-DT"]) ?? null, amount: amount(loan["DISBURSED-AMT"]), closedOn: isoDate(loan["CLOSED-DATE"]) ?? null,
+      balance: amount(loan["CURRENT-BAL"]), lastPaidOn: isoDate(loan["LAST-PAYMENT-DATE"]) ?? null, lastPaid: amount(loan["LAST-PAID-AMOUNT"]), overdue: amount(loan["OVERDUE-AMT"]),
+      settled: amount(loan["SETTLEMENT-AMT"]), writtenOff: amount(loan["WRITE-OFF-AMT"]), writtenOffPrincipal: amount(loan["PRINCIPAL-WRITE-OFF-AMT"]),
+    })),
+    totals: {
+      loans: total("NUMBER-OF-ACCOUNTS"), active: total("ACTIVE-NUMBER-OF-ACCOUNTS"), overdueLoans: total("OVERDUE-NUMBER-OF-ACCOUNTS"),
+      secured: total("SECURED-NUMBER-OF-ACCOUNTS"), unsecured: total("UNSECURED-NUMBER-OF-ACCOUNTS"), untagged: total("UNTAGGED-NUMBER-OF-ACCOUNTS"),
+      balance: total("CURRENT-BALANCE"), balanceSecured: balanceOf((security) => security === "Secured"), balanceUnsecured: balanceOf((security) => security !== "Secured" && security !== "Un-Tagged"),
+      sanctioned: total("SANCTIONED-AMOUNT"), disbursed: total("DISBURSED-AMOUNT"), overdue: total("OVERDUE-AMOUNT"),
+    },
+  };
+}
+
+/** Experian gives one amount for a loan, which its PDF calls the sanctioned amount, and no last payment amount. */
+function experianLoans(inprofile: any): ReportedLoans | null {
+  const cais = inprofile?.CAIS_Account;
+  if (!cais) return null;
+  const entries = asList<any>(cais.CAIS_Account_DETAILS);
+  const loans = entries.map((loan): ReportedLoan => ({
+    type: EXPERIAN_ACCOUNT_TYPES[String(loan.Account_Type)] ?? "Credit Account", lender: words(loan.Subscriber_Name), accountNumber: words(loan.Account_Number),
+    status: words(loan.Date_Closed) ? "CLOSED" : "ACTIVE", ownership: EXPERIAN_OWNERSHIP[words(loan.AccountHoldertypeCode)] ?? "",
+    openedOn: isoDate(loan.Open_Date) ?? null, amount: amount(loan.Highest_Credit_or_Original_Loan_Amount), closedOn: isoDate(loan.Date_Closed) ?? null,
+    balance: amount(loan.Current_Balance), lastPaidOn: isoDate(loan.Date_of_Last_Payment) ?? null, lastPaid: null, overdue: amount(loan.Amount_Past_Due),
+    settled: amount(loan.Settlement_Amount), writtenOff: amount(loan.Written_Off_Amt_Total), writtenOffPrincipal: amount(loan.Written_Off_Amt_Principal),
+  }));
+  const secured = entries.filter((loan) => EXPERIAN_SECURED.has(String(loan.Account_Type))).length;
+  const { Credit_Account: counted, Total_Outstanding_Balance: owed } = cais.CAIS_Summary ?? {};
+  const lent = totalOf(loans, (loan) => loan.amount);
+  return {
+    madeOn: isoDate(inprofile.CreditProfileHeader?.ReportDate) ?? null, loans,
+    totals: {
+      loans: amount(counted?.CreditAccountTotal), active: amount(counted?.CreditAccountActive), overdueLoans: loans.filter((loan) => loan.overdue > 0).length,
+      secured, unsecured: loans.length - secured, untagged: 0,
+      balance: amount(owed?.Outstanding_Balance_All), balanceSecured: amount(owed?.Outstanding_Balance_Secured), balanceUnsecured: amount(owed?.Outstanding_Balance_UnSecured),
+      sanctioned: lent, disbursed: lent, overdue: totalOf(loans, (loan) => loan.overdue),
+    },
+  };
 }
 
 /** Demo report for mock mode and seeding: a synthetic Experian response run through the real parser (no personal data). */
